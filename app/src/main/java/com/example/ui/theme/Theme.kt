@@ -1,0 +1,159 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.example.data.prefs.ThemeMode
+
+@Immutable
+data class QuranExtendedColors(
+    val background: Color,
+    val surface: Color,
+    val paper: Color,
+    val primary: Color,
+    val primaryDark: Color,
+    val primarySoft: Color,
+    val gold: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textTertiary: Color,
+    val divider: Color,
+    val chip: Color,
+    val isDark: Boolean
+)
+
+val LocalQuranColors = staticCompositionLocalOf {
+    QuranExtendedColors(
+        background = BackgroundLight,
+        surface = SurfaceLight,
+        paper = PaperLight,
+        primary = PrimaryGreen,
+        primaryDark = PrimaryDarkGreen,
+        primarySoft = PrimarySoftLight,
+        gold = GoldAccent,
+        textPrimary = TextPrimaryLight,
+        textSecondary = TextSecondaryLight,
+        textTertiary = TextTertiaryLight,
+        divider = DividerLight,
+        chip = ChipLight,
+        isDark = false
+    )
+}
+
+private val LightExtendedColors = QuranExtendedColors(
+    background = BackgroundLight,
+    surface = SurfaceLight,
+    paper = PaperLight,
+    primary = PrimaryGreen,
+    primaryDark = PrimaryDarkGreen,
+    primarySoft = PrimarySoftLight,
+    gold = GoldAccent,
+    textPrimary = TextPrimaryLight,
+    textSecondary = TextSecondaryLight,
+    textTertiary = TextTertiaryLight,
+    divider = DividerLight,
+    chip = ChipLight,
+    isDark = false
+)
+
+private val DarkExtendedColors = QuranExtendedColors(
+    background = BackgroundDark,
+    surface = SurfaceDark,
+    paper = PaperDark,
+    primary = PrimaryGreenDarkTheme,
+    primaryDark = PrimaryDarkGreenDarkTheme,
+    primarySoft = PrimarySoftDark,
+    gold = GoldAccentDark,
+    textPrimary = TextPrimaryDark,
+    textSecondary = TextSecondaryDark,
+    textTertiary = TextTertiaryDark,
+    divider = DividerDark,
+    chip = ChipDark,
+    isDark = true
+)
+
+private val AppLightColorScheme = lightColorScheme(
+    primary = PrimaryGreen,
+    onPrimary = Color.White,
+    primaryContainer = PrimarySoftLight,
+    onPrimaryContainer = PrimaryDarkGreen,
+    secondary = GoldAccent,
+    onSecondary = Color.White,
+    background = BackgroundLight,
+    onBackground = TextPrimaryLight,
+    surface = SurfaceLight,
+    onSurface = TextPrimaryLight,
+    surfaceVariant = ChipLight,
+    onSurfaceVariant = TextSecondaryLight,
+    outline = DividerLight,
+    error = ErrorRed
+)
+
+private val AppDarkColorScheme = darkColorScheme(
+    primary = PrimaryGreenDarkTheme,
+    onPrimary = Color.White,
+    primaryContainer = PrimarySoftDark,
+    onPrimaryContainer = TextPrimaryDark,
+    secondary = GoldAccentDark,
+    onSecondary = Color.Black,
+    background = BackgroundDark,
+    onBackground = TextPrimaryDark,
+    surface = SurfaceDark,
+    onSurface = TextPrimaryDark,
+    surfaceVariant = ChipDark,
+    onSurfaceVariant = TextSecondaryDark,
+    outline = DividerDark,
+    error = ErrorRed
+)
+
+val AppShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp)
+)
+
+object QuranDimens {
+    val ScreenHorizontalPadding = 20.dp
+    val CardRadius = 16.dp
+    val SheetTopRadius = 24.dp
+    val CardGap = 10.dp
+    val TopBarHeight = 56.dp
+    val BottomTabBarHeight = 64.dp
+    val IconCircleSize = 44.dp
+    val PrimaryButtonHeight = 52.dp
+    val PlayButtonSize = 56.dp
+    val RowHeight = 56.dp
+    val SettingsRowHeight = 52.dp
+}
+
+@Composable
+fun QuranAppTheme(
+    themeMode: ThemeMode = ThemeMode.LIGHT,
+    content: @Composable () -> Unit
+) {
+    val useDark = when (themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val extended = if (useDark) DarkExtendedColors else LightExtendedColors
+    val m3Scheme = if (useDark) AppDarkColorScheme else AppLightColorScheme
+
+    CompositionLocalProvider(LocalQuranColors provides extended) {
+        MaterialTheme(
+            colorScheme = m3Scheme,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
+}

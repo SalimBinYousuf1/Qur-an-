@@ -1,0 +1,42 @@
+[
+  {
+    "id": "alafasy",
+    "nameEnglish": "Mishary Rashid Alafasy",
+    "nameArabic": "مشاري راشد العفاسي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Alafasy_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "husary",
+    "nameEnglish": "Mahmoud Khalil Al-Husary",
+    "nameArabic": "محمود خليل الحصري",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Husary_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "abdul_basit",
+    "nameEnglish": "Abdul Basit Abdus Samad",
+    "nameArabic": "عبد الباسط عبد الصمد",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Abdul_Basit_Murattal_64kbps/",
+    "bitrateKbps": 64,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 64kbps)"
+  },
+  {
+    "id": "muaiqly",
+    "nameEnglish": "Maher Al-Muaiqly",
+    "nameArabic": "ماهر المعيقلي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/MaherAlMuaiqly128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  }
+]

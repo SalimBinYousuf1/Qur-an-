@@ -1,0 +1,432 @@
+package com.example
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.data.prefs.ReadingMode
+import com.example.data.prefs.UserSettings
+import com.example.feature.about.AboutScreen
+import com.example.feature.audio.AudioHomeScreen
+import com.example.feature.audio.AudioPlayerScreen
+import com.example.feature.audio.DownloadsScreen
+import com.example.feature.audio.ReciterScreen
+import com.example.feature.bookmarks.BookmarksScreen
+import com.example.feature.home.HomeScreen
+import com.example.feature.more.MoreScreen
+import com.example.feature.notes.NotesScreen
+import com.example.feature.qibla.QiblaScreen
+import com.example.feature.quran.QuranTabScreen
+import com.example.feature.reader.ReaderScreen
+import com.example.feature.search.SearchScreen
+import com.example.feature.settings.CalculationMethodScreen
+import com.example.feature.settings.SettingsScreen
+import com.example.feature.settings.TranslationScreen
+import com.example.feature.splash.SplashScreen
+import com.example.feature.welcome.WelcomeScreen
+import com.example.ui.components.BottomTabBar
+import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.TabItem
+import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.QuranAppTheme
+import java.util.Locale
+
+private class LocalizedContextWrapper(
+    base: Context,
+    private val localizedResources: Resources
+) : ContextWrapper(base) {
+    override fun getResources(): Resources = localizedResources
+}
+
+private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findComponentActivity()
+    else -> null
+}
+
+object Routes {
+    const val SPLASH = "splash"
+    const val WELCOME = "welcome"
+    const val HOME = "home"
+    const val QURAN = "quran"
+    const val QIBLA = "qibla"
+    const val MORE = "more"
+    const val READER = "reader/{surah}/{ayah}/{page}"
+    const val SEARCH = "search?surah={surah}&query={query}"
+    const val BOOKMARKS = "bookmarks"
+    const val NOTES = "notes"
+    const val AUDIO_HOME = "audio_home?promptSurah={promptSurah}"
+    const val AUDIO_PLAYER = "audio_player"
+    const val DOWNLOADS = "downloads"
+    const val RECITER = "reciter"
+    const val SETTINGS = "settings"
+    const val TRANSLATION = "translation"
+    const val CALCULATION_METHOD = "calculation_method"
+    const val ABOUT = "about"
+
+    fun reader(surah: Int, ayah: Int, page: Int) = "reader/$surah/$ayah/$page"
+    fun search(surah: Int? = null, query: String? = null) =
+        "search?surah=${surah ?: -1}&query=${android.net.Uri.encode(query ?: "")}"
+    fun audioHome(promptSurah: Int? = null) = "audio_home?promptSurah=${promptSurah ?: -1}"
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val appContainer = (application as QuranApp).container
+        setContent {
+            QuranRootApp(container = appContainer)
+        }
+    }
+}
+
+@Composable
+fun QuranRootApp(container: AppContainer) {
+    val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
+    val audioState by container.audioController.state.collectAsStateWithLifecycle()
+    val baseContext = LocalContext.current
+    val activity = remember(baseContext) { baseContext.findComponentActivity() }
+    val isArabic = settings.language == "ar"
+
+    val localizedConfigContext = remember(settings.language, baseContext) {
+        val locale = Locale(settings.language)
+        Locale.setDefault(locale)
+        val config = Configuration(baseContext.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        baseContext.createConfigurationContext(config)
+    }
+    val wrappedContext = remember(baseContext, localizedConfigContext) {
+        LocalizedContextWrapper(baseContext, localizedConfigContext.resources)
+    }
+
+    val layoutDir = if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val providedValues = remember(wrappedContext, localizedConfigContext, layoutDir, activity) {
+        buildList {
+            add(LocalContext provides wrappedContext)
+            add(LocalConfiguration provides localizedConfigContext.resources.configuration)
+            add(LocalLayoutDirection provides layoutDir)
+            if (activity != null) {
+                add(LocalActivityResultRegistryOwner provides activity)
+                add(LocalOnBackPressedDispatcherOwner provides activity)
+            }
+        }.toTypedArray()
+    }
+
+    CompositionLocalProvider(*providedValues) {
+        QuranAppTheme(themeMode = settings.themeMode) {
+            val navController = rememberNavController()
+            val navBackStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoute = navBackStackEntry?.destination?.route
+
+            val tabs = remember {
+                listOf(
+                    TabItem(Routes.HOME, R.string.tab_home, Icons.Outlined.Home, Icons.Filled.Home),
+                    TabItem(Routes.QURAN, R.string.tab_quran, Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Filled.MenuBook),
+                    TabItem(Routes.QIBLA, R.string.tab_qibla, Icons.Outlined.Explore, Icons.Filled.Explore),
+                    TabItem(Routes.MORE, R.string.tab_more, Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
+                )
+            }
+
+            val showBottomChrome = currentRoute in setOf(
+                Routes.HOME, Routes.QURAN, Routes.QIBLA, Routes.MORE
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LocalQuranColors.current.background)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.SPLASH
+                    ) {
+                        composable(Routes.SPLASH) {
+                            SplashScreen(
+                                container = container,
+                                onNavigateToWelcome = {
+                                    navController.navigate(Routes.WELCOME) {
+                                        popUpTo(Routes.SPLASH) { inclusive = true }
+                                    }
+                                },
+                                onNavigateToHome = {
+                                    navController.navigate(Routes.HOME) {
+                                        popUpTo(Routes.SPLASH) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Routes.WELCOME) {
+                            WelcomeScreen(
+                                container = container,
+                                onDone = {
+                                    navController.navigate(Routes.HOME) {
+                                        popUpTo(Routes.WELCOME) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Routes.HOME) {
+                            HomeScreen(
+                                container = container,
+                                onOpenSearch = { navController.navigate(Routes.search()) },
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenReader = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                },
+                                onOpenQuranTab = {
+                                    navController.navigate(Routes.QURAN) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                onOpenAudio = { navController.navigate(Routes.audioHome()) },
+                                onOpenBookmarks = { navController.navigate(Routes.BOOKMARKS) },
+                                onOpenNotes = { navController.navigate(Routes.NOTES) },
+                                onOpenMore = {
+                                    navController.navigate(Routes.MORE) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Routes.QURAN) {
+                            QuranTabScreen(
+                                container = container,
+                                onOpenSearch = { navController.navigate(Routes.search()) },
+                                onOpenReader = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                },
+                                onOpenPage = { page ->
+                                    navController.navigate(Routes.reader(-1, 1, page))
+                                }
+                            )
+                        }
+
+                        composable(Routes.QIBLA) {
+                            QiblaScreen(
+                                container = container,
+                                onBack = null,
+                                onOpenCalculationMethod = { navController.navigate(Routes.CALCULATION_METHOD) },
+                                onOpenReader = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                }
+                            )
+                        }
+
+                        composable(Routes.MORE) {
+                            MoreScreen(
+                                onOpenAudio = { navController.navigate(Routes.audioHome()) },
+                                onOpenBookmarks = { navController.navigate(Routes.BOOKMARKS) },
+                                onOpenNotes = { navController.navigate(Routes.NOTES) },
+                                onOpenSearch = { navController.navigate(Routes.search()) },
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenAbout = { navController.navigate(Routes.ABOUT) }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.READER,
+                            arguments = listOf(
+                                navArgument("surah") { type = NavType.IntType },
+                                navArgument("ayah") { type = NavType.IntType },
+                                navArgument("page") { type = NavType.IntType }
+                            )
+                        ) { entry ->
+                            val surah = entry.arguments?.getInt("surah") ?: 1
+                            val ayah = entry.arguments?.getInt("ayah") ?: 1
+                            val page = entry.arguments?.getInt("page") ?: 1
+                            ReaderScreen(
+                                container = container,
+                                surahId = surah,
+                                ayahNumber = ayah,
+                                page = page,
+                                modeOverride = null,
+                                onBack = { navController.popBackStack() },
+                                onOpenSearchForSurah = { sId -> navController.navigate(Routes.search(surah = sId)) },
+                                onOpenAudio = { promptSurah -> navController.navigate(Routes.audioHome(promptSurah)) },
+                                onOpenTranslation = { navController.navigate(Routes.TRANSLATION) },
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.SEARCH,
+                            arguments = listOf(
+                                navArgument("surah") { type = NavType.IntType; defaultValue = -1 },
+                                navArgument("query") { type = NavType.StringType; defaultValue = "" }
+                            )
+                        ) { entry ->
+                            val surahArg = entry.arguments?.getInt("surah")?.takeIf { it in 1..114 }
+                            val queryArg = entry.arguments?.getString("query")?.takeIf { it.isNotBlank() }
+                            SearchScreen(
+                                container = container,
+                                filterSurahId = surahArg,
+                                initialQuery = queryArg,
+                                onBack = { navController.popBackStack() },
+                                onOpenHit = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                }
+                            )
+                        }
+
+                        composable(Routes.BOOKMARKS) {
+                            BookmarksScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() },
+                                onOpenReader = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                }
+                            )
+                        }
+
+                        composable(Routes.NOTES) {
+                            NotesScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.AUDIO_HOME,
+                            arguments = listOf(
+                                navArgument("promptSurah") { type = NavType.IntType; defaultValue = -1 }
+                            )
+                        ) { entry ->
+                            val prompt = entry.arguments?.getInt("promptSurah")?.takeIf { it in 1..114 }
+                            AudioHomeScreen(
+                                container = container,
+                                promptSurahId = prompt,
+                                onBack = { navController.popBackStack() },
+                                onOpenReciters = { navController.navigate(Routes.RECITER) },
+                                onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
+                                onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) }
+                            )
+                        }
+
+                        composable(Routes.AUDIO_PLAYER) {
+                            AudioPlayerScreen(
+                                container = container,
+                                onMinimize = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.DOWNLOADS) {
+                            DownloadsScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.RECITER) {
+                            ReciterScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.SETTINGS) {
+                            SettingsScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() },
+                                onOpenReciter = { navController.navigate(Routes.RECITER) },
+                                onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                                onOpenTranslation = { navController.navigate(Routes.TRANSLATION) },
+                                onOpenCalculationMethod = { navController.navigate(Routes.CALCULATION_METHOD) },
+                                onOpenAbout = { navController.navigate(Routes.ABOUT) }
+                            )
+                        }
+
+                        composable(Routes.TRANSLATION) {
+                            TranslationScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.CALCULATION_METHOD) {
+                            CalculationMethodScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.ABOUT) {
+                            AboutScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                    }
+                }
+
+                if (showBottomChrome) {
+                    MiniPlayerBar(
+                        state = audioState,
+                        isArabicUi = isArabic,
+                        onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
+                        onTogglePlay = { container.audioController.togglePlayPause() },
+                        onStop = { container.audioController.stop() }
+                    )
+                    BottomTabBar(
+                        tabs = tabs,
+                        selectedRoute = currentRoute ?: Routes.HOME,
+                        onSelect = { tab ->
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

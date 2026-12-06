@@ -1,0 +1,988 @@
+package com.example.feature.reader
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.example.AppContainer
+import com.example.R
+import com.example.data.prefs.ReadingMode
+import com.example.data.quran.AyahBoxEntity
+import com.example.data.quran.AyahWithTranslation
+import com.example.domain.model.formatNumber
+import com.example.domain.usecase.ArabicNormalizer
+import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranPrimaryButton
+import com.example.ui.theme.AyahHighlightColor
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.NightOverlayColor
+import com.example.ui.theme.PaperLight
+import com.example.ui.theme.QuranDimens
+import com.example.ui.theme.QuranTypographyTokens
+import com.example.ui.theme.ReaderNightNeutral
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+@Composable
+fun ReaderScreen(
+    container: AppContainer,
+    surahId: Int,
+    ayahNumber: Int,
+    page: Int,
+    modeOverride: ReadingMode?,
+    onBack: () -> Unit,
+    onOpenSearchForSurah: (Int) -> Unit,
+    onOpenAudio: (Int) -> Unit,
+    onOpenTranslation: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val viewModel: ReaderViewModel = viewModel(
+        factory = ReaderViewModel.Factory(container, surahId, ayahNumber, page, modeOverride)
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val audioState by container.audioController.state.collectAsStateWithLifecycle()
+    val colors = LocalQuranColors.current
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isPortraitLocked by remember { mutableStateOf(true) }
+
+    // Keep screen on while reader is open if setting is enabled (Section 6)
+    DisposableEffect(state.settings.keepScreenOn, activity) {
+        if (state.settings.keepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Orientation lock management (Section 8.5)
+    DisposableEffect(isPortraitLocked, activity) {
+        runCatching {
+            activity?.requestedOrientation = if (isPortraitLocked) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+        onDispose {
+            runCatching {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    val bookmarkAddedMsg = stringResource(R.string.bookmark_added)
+    val bookmarkRemovedMsg = stringResource(R.string.bookmark_removed)
+    val undoLabel = stringResource(R.string.action_undo)
+    val tafsirMissingMsg = stringResource(R.string.tafsir_missing_msg)
+    val copiedMsg = stringResource(R.string.copied_to_clipboard)
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collectLatest { event ->
+            when (event) {
+                is ReaderEvent.BookmarkToggled -> {
+                    val res = snackbarHostState.showSnackbar(
+                        message = if (event.added) bookmarkAddedMsg else bookmarkRemovedMsg,
+                        actionLabel = undoLabel,
+                        duration = SnackbarDuration.Short
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        viewModel.undoBookmarkToggle(event)
+                    }
+                }
+                ReaderEvent.ShowTafsirMissing -> {
+                    snackbarHostState.showSnackbar(tafsirMissingMsg)
+                }
+            }
+        }
+    }
+
+    val isNight = state.settings.nightMode
+    val readerBg = if (isNight) ReaderNightNeutral else colors.background
+    val barBg = if (isNight) ReaderNightNeutral else colors.surface
+    val barText = if (isNight) Color.White else colors.textPrimary
+    val barSubText = if (isNight) Color(0xFFB4BBB6) else colors.textSecondary
+    val barDivider = if (isNight) Color(0xFF2D332F) else colors.divider
+    val isArabic = state.settings.language == "ar"
+
+    val pagerState = rememberPagerState(
+        initialPage = (state.currentPage - 1).coerceIn(0, 603),
+        pageCount = { 604 }
+    )
+
+    // Sync external page jumps into pager
+    LaunchedEffect(state.currentPage) {
+        val target = (state.currentPage - 1).coerceIn(0, 603)
+        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(target)
+        }
+    }
+
+    // Notify ViewModel when pager settles on a new page
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { zeroBased ->
+                viewModel.onPageSelected(zeroBased + 1)
+            }
+    }
+
+    Scaffold(
+        containerColor = readerBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("reader_screen")
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Main Reading Content
+            if (state.settings.readingMode == ReadingMode.MUSHAF) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    val isLandscapeTwoPage = state.settings.twoPageLandscape && maxWidth > maxHeight
+                    if (isLandscapeTwoPage) {
+                        val rightPage = if (state.currentPage % 2 == 1) state.currentPage else (state.currentPage - 1).coerceAtLeast(1)
+                        val leftPage = (rightPage + 1).coerceAtMost(604)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            MushafPageCard(
+                                page = leftPage,
+                                boxes = if (leftPage == state.currentPage) state.pageBoxes else emptyList(),
+                                highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
+                                isNight = isNight,
+                                onToggleBars = { viewModel.toggleBars() },
+                                onTapPageNormalized = { nx, ny ->
+                                    if (leftPage == state.currentPage && viewModel.selectAyahByTap(nx, ny)) Unit
+                                    else viewModel.toggleBars()
+                                },
+                                onLongPressNormalized = { nx, ny ->
+                                    if (leftPage == state.currentPage) viewModel.selectAyahByTap(nx, ny)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            if (leftPage != rightPage) {
+                                MushafPageCard(
+                                    page = rightPage,
+                                    boxes = if (rightPage == state.currentPage) state.pageBoxes else emptyList(),
+                                    highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
+                                    isNight = isNight,
+                                    onToggleBars = { viewModel.toggleBars() },
+                                    onTapPageNormalized = { nx, ny ->
+                                        if (rightPage == state.currentPage && viewModel.selectAyahByTap(nx, ny)) Unit
+                                        else viewModel.toggleBars()
+                                    },
+                                    onLongPressNormalized = { nx, ny ->
+                                        if (rightPage == state.currentPage) viewModel.selectAyahByTap(nx, ny)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    } else {
+                        // Force LTR on HorizontalPager so swipe left ALWAYS advances to next page per Section 6
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("mushaf_pager")
+                            ) { index ->
+                                val pg = index + 1
+                                val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
+                                val highlighted = when {
+                                    state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
+                                    audioState.isActive -> audioState.currentAyahGlobalIndex
+                                    else -> null
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    MushafPageCard(
+                                        page = pg,
+                                        boxes = boxes,
+                                        highlightedAyahGlobal = highlighted,
+                                        isNight = isNight,
+                                        onToggleBars = { viewModel.toggleBars() },
+                                        onTapPageNormalized = { nx, ny ->
+                                            if (!viewModel.selectAyahByTap(nx, ny)) {
+                                                viewModel.toggleBars()
+                                            }
+                                        },
+                                        onLongPressNormalized = { nx, ny ->
+                                            viewModel.selectAyahByTap(nx, ny)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Text Mode Reader (Section 8.5.1)
+                TextModeReaderContent(
+                    state = state,
+                    highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
+                    isNight = isNight,
+                    onTapBackground = { viewModel.toggleBars() },
+                    onTapAyah = { ayahId ->
+                        val found = state.pageAyahs.firstOrNull { it.globalIndex == ayahId }
+                        if (found != null) {
+                            viewModel.selectAyah(found)
+                        } else {
+                            scope.launch {
+                                container.quranRepository.getAyah(ayahId)?.let { viewModel.selectAyah(it) }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Bottom center page pill while bars are visible
+            AnimatedVisibility(
+                visible = state.barsVisible && state.settings.readingMode == ReadingMode.MUSHAF,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colors.primarySoft,
+                    border = BorderStroke(1.dp, colors.divider)
+                ) {
+                    Text(
+                        text = formatNumber(state.currentPage, isArabic),
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.primary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Top Bar (56dp + statusBarsPadding)
+            AnimatedVisibility(
+                visible = state.barsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                val surahTitle = state.currentSurah?.let {
+                    if (isArabic) it.nameArabic else it.nameTransliteration
+                } ?: ""
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(barBg.copy(alpha = 0.96f))
+                        .statusBarsPadding()
+                        .height(QuranDimens.TopBarHeight)
+                        .padding(horizontal = 16.dp)
+                        .testTag("reader_top_bar"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircleIconButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        onClick = onBack,
+                        containerColor = barBg,
+                        iconTint = barText,
+                        borderColor = barDivider,
+                        modifier = Modifier.testTag("reader_back_button")
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { viewModel.setShowJumpToSurah(true) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("reader_surah_picker"),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = surahTitle,
+                                style = QuranTypographyTokens.SectionTitle,
+                                color = barText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = barText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.page_of_604, state.currentPage, state.currentJuz),
+                            style = QuranTypographyTokens.Caption,
+                            color = barSubText,
+                            maxLines = 1
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircleIconButton(
+                            icon = if (state.isPageBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = stringResource(R.string.sheet_bookmark),
+                            onClick = { viewModel.togglePageBookmark() },
+                            containerColor = barBg,
+                            iconTint = if (state.isPageBookmarked) colors.primary else barText,
+                            borderColor = barDivider,
+                            modifier = Modifier.testTag("reader_bookmark_button")
+                        )
+                        CircleIconButton(
+                            icon = Icons.Outlined.MoreVert,
+                            contentDescription = stringResource(R.string.reader_more),
+                            onClick = { viewModel.setShowReaderSheet(true) },
+                            containerColor = barBg,
+                            iconTint = barText,
+                            borderColor = barDivider,
+                            modifier = Modifier.testTag("reader_more_button")
+                        )
+                    }
+                }
+            }
+
+            // Bottom Bar (72dp + navigationBarsPadding)
+            AnimatedVisibility(
+                visible = state.barsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(barBg.copy(alpha = 0.98f))
+                        .navigationBarsPadding()
+                        .testTag("reader_bottom_bar")
+                ) {
+                    HorizontalDivider(color = barDivider)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        ReaderBottomAction(
+                            icon = Icons.Outlined.ScreenRotation,
+                            label = stringResource(R.string.reader_rotate),
+                            tint = barText,
+                            onClick = { isPortraitLocked = !isPortraitLocked },
+                            modifier = Modifier.testTag("reader_rotate_button")
+                        )
+                        ReaderBottomAction(
+                            icon = Icons.Outlined.Search,
+                            label = stringResource(R.string.reader_search),
+                            tint = barText,
+                            onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
+                            modifier = Modifier.testTag("reader_search_button")
+                        )
+
+                        // Center 56dp Play circle
+                        Surface(
+                            onClick = {
+                                viewModel.playFromPageTop { needsDownloadSurah ->
+                                    onOpenAudio(needsDownloadSurah)
+                                }
+                            },
+                            shape = CircleShape,
+                            color = colors.primary,
+                            modifier = Modifier
+                                .size(QuranDimens.PlayButtonSize)
+                                .testTag("reader_play_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.reader_play),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+
+                        ReaderBottomAction(
+                            icon = Icons.Outlined.GridView,
+                            label = stringResource(R.string.reader_go_to),
+                            tint = barText,
+                            onClick = { viewModel.setShowGoToPage(true) },
+                            modifier = Modifier.testTag("reader_go_to_button")
+                        )
+                        ReaderBottomAction(
+                            icon = Icons.Outlined.MoreHoriz,
+                            label = stringResource(R.string.reader_more),
+                            tint = barText,
+                            onClick = { viewModel.setShowReaderSheet(true) },
+                            modifier = Modifier.testTag("reader_bottom_more_button")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Reader More Sheet
+    if (state.showReaderSheet) {
+        ReaderMoreBottomSheet(
+            state = state,
+            onDismiss = { viewModel.setShowReaderSheet(false) },
+            onToggleBookmark = { viewModel.togglePageBookmark() },
+            onAddNote = { viewModel.openNoteEditorForSelectedOrPage() },
+            onShare = {
+                val shareText = viewModel.buildShareTextForPageOrAyah()
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                val chooser = Intent.createChooser(intent, null).apply {
+                    if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { (activity ?: context).startActivity(chooser) }
+            },
+            onCopyText = {
+                val txt = viewModel.buildCopyTextForPageOrAyah()
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Quran", txt))
+                viewModel.setShowReaderSheet(false)
+                scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+            },
+            onOpenTranslation = {
+                viewModel.setShowReaderSheet(false)
+                onOpenTranslation()
+            },
+            onOpenTafsir = { viewModel.openTafsir() },
+            onToggleNightMode = { viewModel.toggleNightMode() },
+            onOpenSettings = {
+                viewModel.setShowReaderSheet(false)
+                onOpenSettings()
+            },
+            onOpenGoToPage = {
+                viewModel.setShowReaderSheet(false)
+                viewModel.setShowGoToPage(true)
+            },
+            onOpenJumpToSurah = {
+                viewModel.setShowReaderSheet(false)
+                viewModel.setShowJumpToSurah(true)
+            },
+            onTogglePageView = { viewModel.togglePageView() }
+        )
+    }
+
+    // Ayah Action Sheet
+    state.selectedAyah?.let { sel ->
+        AyahActionBottomSheet(
+            info = sel,
+            onDismiss = { viewModel.dismissSelectedAyah() },
+            onPlayFromHere = {
+                viewModel.dismissSelectedAyah()
+                viewModel.playFromAyah(sel.ayah) { needsDownloadSurah ->
+                    onOpenAudio(needsDownloadSurah)
+                }
+            },
+            onToggleBookmark = { viewModel.toggleSelectedAyahBookmark() },
+            onEditNote = { viewModel.openNoteEditorForSelectedOrPage() },
+            onCopy = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Quran", sel.ayah.textUthmani))
+                viewModel.dismissSelectedAyah()
+                scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+            },
+            onShare = {
+                val shareText = viewModel.buildShareTextForPageOrAyah()
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                val chooser = Intent.createChooser(intent, null).apply {
+                    if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { (activity ?: context).startActivity(chooser) }
+            }
+        )
+    }
+
+    if (state.showGoToPage) {
+        GoToPageDialog(
+            currentPage = state.currentPage,
+            onConfirm = { pg ->
+                viewModel.setShowGoToPage(false)
+                viewModel.onPageSelected(pg)
+            },
+            onDismiss = { viewModel.setShowGoToPage(false) }
+        )
+    }
+
+    if (state.showJumpToSurah) {
+        JumpToSurahSheet(
+            surahs = state.allSurahs,
+            isArabicUi = isArabic,
+            onSelectSurah = { sId -> viewModel.openSurah(sId) },
+            onDismiss = { viewModel.setShowJumpToSurah(false) }
+        )
+    }
+
+    state.editingNoteAyah?.let { info ->
+        NoteEditorDialog(
+            info = info,
+            onSave = { txt -> viewModel.saveNote(txt) },
+            onDismiss = { viewModel.dismissNoteEditor() }
+        )
+    }
+
+    state.tafsirContent?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissTafsir() },
+            containerColor = colors.surface,
+            title = { Text(title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = body,
+                    style = QuranTypographyTokens.Body,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.End
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.dismissTafsir() }) {
+                    Text(stringResource(R.string.action_close), color = colors.primary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReaderBottomAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = QuranTypographyTokens.Caption,
+            color = tint,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun MushafPageCard(
+    page: Int,
+    boxes: List<AyahBoxEntity>,
+    highlightedAyahGlobal: Int?,
+    isNight: Boolean,
+    onToggleBars: () -> Unit,
+    onTapPageNormalized: (Float, Float) -> Unit,
+    onLongPressNormalized: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val assetUri = "file:///android_asset/pages/page${page.toString().padStart(3, '0')}.png"
+    var scale by remember(page) { mutableFloatStateOf(1f) }
+    var offset by remember(page) { mutableStateOf(Offset.Zero) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var loadError by remember(page) { mutableStateOf(false) }
+    var retryTick by remember(page) { mutableStateOf(0) }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1024f / 1656f)
+            .background(PaperLight)
+            .border(1.5.dp, GoldAccent.copy(alpha = 0.65f))
+            .padding(4.dp)
+            .border(0.8.dp, GoldAccent.copy(alpha = 0.45f))
+            .onSizeChanged { boxSize = it }
+            .pointerInput(page) {
+                detectTapGestures(
+                    onTap = { tapOffset ->
+                        if (boxSize.width > 0 && boxSize.height > 0) {
+                            val nx = (tapOffset.x / boxSize.width.toFloat()).coerceIn(0f, 1f)
+                            val ny = (tapOffset.y / boxSize.height.toFloat()).coerceIn(0f, 1f)
+                            onTapPageNormalized(nx, ny)
+                        } else {
+                            onToggleBars()
+                        }
+                    },
+                    onDoubleTap = {
+                        if (scale > 1.1f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2f
+                        }
+                    },
+                    onLongPress = { tapOffset ->
+                        if (boxSize.width > 0 && boxSize.height > 0) {
+                            val nx = (tapOffset.x / boxSize.width.toFloat()).coerceIn(0f, 1f)
+                            val ny = (tapOffset.y / boxSize.height.toFloat()).coerceIn(0f, 1f)
+                            onLongPressNormalized(nx, ny)
+                        }
+                    }
+                )
+            }
+            .pointerInput(page) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pointerCount = event.changes.count { it.pressed }
+                        if (pointerCount >= 2 || scale > 1.02f) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scale * zoomChange).coerceIn(1f, 3f)
+                            scale = newScale
+                            if (newScale > 1.02f) {
+                                val maxOffsetX = (boxSize.width * (newScale - 1f)) / 2f
+                                val maxOffsetY = (boxSize.height * (newScale - 1f)) / 2f
+                                offset = Offset(
+                                    x = (offset.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
+                                    y = (offset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                )
+                                event.changes.forEach { it.consume() }
+                            } else {
+                                offset = Offset.Zero
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+        ) {
+            if (loadError) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.reader_missing_page),
+                        style = QuranTypographyTokens.Body,
+                        textAlign = TextAlign.Center,
+                        color = Color(0xFF161B17)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    QuranPrimaryButton(
+                        text = stringResource(R.string.action_retry),
+                        onClick = {
+                            loadError = false
+                            retryTick++
+                        }
+                    )
+                }
+            } else {
+                SubcomposeAsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data("$assetUri?retry=$retryTick")
+                        .build(),
+                    contentDescription = "Quran page $page",
+                    contentScale = ContentScale.Fit,
+                    loading = {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(strokeWidth = 2.dp)
+                        }
+                    },
+                    error = {
+                        loadError = true
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Ayah highlight overlay from verified ayah_box coordinates
+            if (highlightedAyahGlobal != null && boxes.isNotEmpty()) {
+                val activeBoxes = boxes.filter { it.ayahGlobalIndex == highlightedAyahGlobal }
+                if (activeBoxes.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        activeBoxes.forEach { box ->
+                            drawRect(
+                                color = AyahHighlightColor,
+                                topLeft = Offset(box.x * size.width, box.y * size.height),
+                                size = Size(box.width * size.width, box.height * size.height)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Night mode dims the page with NightOverlay without inverting calligraphy (Section 6)
+            if (isNight) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(NightOverlayColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextModeReaderContent(
+    state: ReaderUiState,
+    highlightedAyahGlobal: Int?,
+    isNight: Boolean,
+    onTapBackground: () -> Unit,
+    onTapAyah: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalQuranColors.current
+    val paperBg = if (isNight) Color(0xFF202421) else colors.paper
+    val inkColor = if (isNight) Color(0xFFE7EAE6) else colors.textPrimary
+    val secondaryInk = if (isNight) Color(0xFFA7B0AA) else colors.textSecondary
+    val surah = state.currentSurah
+    val showBismillah = surah != null && surah.id != 1 && surah.id != 9
+
+    LazyColumn(
+        modifier = modifier
+            .background(paperBg)
+            .clickable(onClick = onTapBackground)
+            .testTag("text_reader_list"),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 84.dp,
+            bottom = 104.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (surah != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.primarySoft.copy(alpha = if (isNight) 0.25f else 1f),
+                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = surah.nameArabic,
+                            style = QuranTypographyTokens.ArabicListName,
+                            color = inkColor
+                        )
+                        Text(
+                            text = surah.nameTransliteration,
+                            style = QuranTypographyTokens.SectionTitle,
+                            color = inkColor
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showBismillah) {
+            item {
+                Text(
+                    text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+                    style = QuranTypographyTokens.quranText(state.settings.fontSize.arabicSp),
+                    color = inkColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                )
+            }
+        }
+
+        items(state.textModeAyahs, key = { it.globalIndex }) { ayah: AyahWithTranslation ->
+            val isHighlighted = ayah.globalIndex == highlightedAyahGlobal
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isHighlighted) AyahHighlightColor else Color.Transparent)
+                    .clickable { onTapAyah(ayah.globalIndex) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .testTag("text_ayah_${ayah.surahId}_${ayah.number}")
+            ) {
+                val ornamentNum = ArabicNormalizer.toArabicIndic(ayah.number)
+                Text(
+                    text = "${ayah.textUthmani}  \uFD3F$ornamentNum\uFD3E",
+                    style = QuranTypographyTokens.quranText(state.settings.fontSize.arabicSp),
+                    color = inkColor,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.settings.showTranslationInTextMode &&
+                    state.settings.selectedTranslationId != "none" &&
+                    !ayah.translationText.isNullOrBlank()
+                ) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = ayah.translationText,
+                        style = QuranTypographyTokens.translationText(state.settings.fontSize.translationSp),
+                        color = secondaryInk,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

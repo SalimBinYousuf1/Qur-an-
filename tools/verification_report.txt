@@ -1,0 +1,18 @@
+Quran App Data Pipeline Verification Report
+===========================================
+Surahs: 114 (expected 114) - PASS
+Ayahs: 6236 (expected 6236) - PASS
+Juzs: 30 (expected 30) - PASS
+Pages: 604 (expected 604) - PASS
+Page Images Extracted: 604 (expected 604) - PASS
+Ayah Bounding Boxes: 13766 (all 6236 ayahs covered) - PASS
+Cities Bundled: 7765 (GeoNames CC BY 4.0) - PASS
+Translation Bundled: en.sahih (6236 ayahs) - PASS
+
+Source SHA-256 (quran-uthmani.xml): 203f0f1bf3158b1e5be4ab9f8f6870e570aab6d9a626fe6192a70b75d4afe0fd
+Output SHA-256 (quran.db): f9bbebef8c34a09e95ef900ae753dcaeb5732756447f7abc3bdb578b2d5a69d6
+
+Spot Checks:
+- Al-Fatiha 1:1 -> بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+- Al-Baqarah 2:255 (Page 42) -> ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلْحَىُّ ٱلْقَيُّ...
+- An-Nas 114:6 (Page 604) -> مِنَ ٱلْجِنَّةِ وَٱلنَّاسِ

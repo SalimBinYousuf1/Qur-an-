@@ -1,0 +1,146 @@
+<resources>
+    <string name="app_name">القرآن الكريم</string>
+    <string name="splash_calligraphy">القرآن الكريم</string>
+    <string name="splash_title">القرآن</string>
+    <string name="splash_subtitle">القرآن الكريم</string>
+    <string name="splash_tagline">اقرأ  •  استمع  •  تدبر</string>
+    <string name="splash_preparing">جارٍ تجهيز نص القرآن الكريم. يحدث هذا مرة واحدة.</string>
+
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_quran">القرآن</string>
+    <string name="tab_qibla">القبلة</string>
+    <string name="tab_more">المزيد</string>
+
+    <string name="welcome_title">مرحباً</string>
+    <string name="welcome_arabic">أهلاً</string>
+    <string name="welcome_language">اللغة</string>
+    <string name="welcome_location_prompt">استخدام موقعي لمواقيت الصلاة والقبلة</string>
+    <string name="welcome_allow_location">السماح بالموقع</string>
+    <string name="welcome_choose_city">اختر مدينة</string>
+    <string name="action_continue">متابعة</string>
+    <string name="action_skip">تخطي</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_go">انتقال</string>
+    <string name="action_undo">تراجع</string>
+    <string name="action_back">رجوع</string>
+
+    <string name="greeting_title">السلام عليكم</string>
+    <string name="greeting_subtitle">تقبل الله منا ومنكم صالح الأعمال</string>
+    <string name="continue_reading">متابعة القراءة</string>
+    <string name="start_reading">ابدأ القراءة</string>
+    <string name="open_reading">فتح القراءة</string>
+    <string name="quick_access">وصول سريع</string>
+    <string name="see_all">عرض الكل</string>
+    <string name="tile_read_quran">قراءة القرآن</string>
+    <string name="tile_listen">استماع</string>
+    <string name="tile_bookmarks">العلامات</string>
+    <string name="tile_notes">الملاحظات</string>
+    <string name="surah_list">فهرس السور</string>
+
+    <string name="seg_surah">السور</string>
+    <string name="seg_juz">الأجزاء</string>
+    <string name="seg_page">صفحة</string>
+    <string name="go_to_page_hint">الانتقال إلى صفحة (1 إلى 604)</string>
+    <string name="go_to_page_invalid">أدخل رقم صفحة من 1 إلى 604.</string>
+
+    <string name="page_of_604">صفحة %1$d من 604 • الجزء %2$d</string>
+    <string name="page_juz_short">صفحة %1$d • الجزء %2$d</string>
+    <string name="surah_meta">%1$d آية • %2$s</string>
+    <string name="meccan">مكية</string>
+    <string name="medinan">مدنية</string>
+
+    <string name="reader_rotate">تدوير</string>
+    <string name="reader_search">بحث</string>
+    <string name="reader_play">تشغيل</string>
+    <string name="reader_go_to">انتقال</string>
+    <string name="reader_more">المزيد</string>
+    <string name="reader_missing_page">هذه الصفحة غير موجودة في الحزمة المثبتة.</string>
+
+    <string name="sheet_bookmark">إشارة مرجعية</string>
+    <string name="sheet_bookmarked">محفوظة</string>
+    <string name="sheet_add_note">إضافة ملاحظة</string>
+    <string name="sheet_share">مشاركة</string>
+    <string name="sheet_copy_text">نسخ النص</string>
+    <string name="sheet_translation">الترجمة</string>
+    <string name="sheet_tafsir">التفسير</string>
+    <string name="sheet_night_mode">الوضع الليلي</string>
+    <string name="sheet_settings">الإعدادات</string>
+    <string name="sheet_go_to_page">الانتقال إلى صفحة</string>
+    <string name="sheet_jump_to_surah">الانتقال إلى سورة</string>
+    <string name="sheet_page_view">عرض الصفحة</string>
+    <string name="page_view_single">صفحة واحدة</string>
+    <string name="page_view_two">صفحتان</string>
+    <string name="tafsir_missing_msg">قم بتنزيل حزمة التفسير من الإعدادات لقراءة التفسير.</string>
+
+    <string name="ayah_play_from">التشغيل من هذه الآية</string>
+    <string name="ayah_bookmark">حفظ هذه الآية</string>
+    <string name="ayah_edit_note">إضافة أو تعديل ملاحظة</string>
+    <string name="ayah_copy">نسخ</string>
+    <string name="ayah_share">مشاركة</string>
+    <string name="bookmark_added">تمت إضافة العلامة</string>
+    <string name="bookmark_removed">تمت إزالة العلامة</string>
+    <string name="copied_to_clipboard">تم النسخ</string>
+
+    <string name="qibla_title">القبلة ومواقيت الصلاة</string>
+    <string name="qibla_at_kaaba">أنت عند الكعبة المشرفة. كل الاتجاهات تواجه القبلة.</string>
+    <string name="qibla_no_sensor">لا يحتوي هذا الجهاز على بوصلة. استخدم الزاوية مع الخريطة.</string>
+    <string name="qibla_calibrate">حرّك هاتفك على شكل رقم 8 للمعايرة.</string>
+    <string name="qibla_using_city">يتم استخدام %1$s. فعّل الموقع لموقعك الدقيق.</string>
+    <string name="qibla_choose_city_prompt">اختر مدينتك لعرض مواقيت الصلاة.</string>
+    <string name="today">اليوم</string>
+    <string name="sunrise">الشروق %1$s</string>
+    <string name="prayer_fajr">الفجر</string>
+    <string name="prayer_dhuhr">الظهر</string>
+    <string name="prayer_asr">العصر</string>
+    <string name="prayer_maghrib">المغرب</string>
+    <string name="prayer_isha">العشاء</string>
+
+    <string name="audio_title">التلاوات</string>
+    <string name="reciter_label">القارئ</string>
+    <string name="surah_label">السورة</string>
+    <string name="downloaded_label">تم التنزيل</string>
+    <string name="downloaded_audio_size">الملفات الصوتية المنزّلة: %1$s</string>
+    <string name="manage_label">إدارة</string>
+    <string name="download_surah_title">تنزيل %1$s (%2$s)</string>
+    <string name="download_action">تنزيل</string>
+    <string name="offline_download_msg">اتصل بالإنترنت لتنزيل هذا الملف.</string>
+    <string name="download_incomplete_msg">لم يكتمل التنزيل. حاول مرة أخرى.</string>
+    <string name="delete_audio_confirm">حذف هذا الصوت؟ يمكنك تنزيله مرة أخرى.</string>
+    <string name="next_surah_not_downloaded">السورة التالية غير منزّلة.</string>
+    <string name="follow_in_reader">المتابعة في المصحف</string>
+    <string name="auto_advance_surah">الانتقال التلقائي للسورة التالية</string>
+    <string name="downloads_title">التنزيلات</string>
+
+    <string name="bookmarks_title">العلامات المرجعية</string>
+    <string name="bookmarks_empty_title">لا توجد علامات مرجعية بعد</string>
+    <string name="bookmarks_empty_subtitle">اضغط على أيقونة العلامة في القارئ لحفظ موضعك.</string>
+
+    <string name="notes_title">الملاحظات</string>
+    <string name="notes_empty_title">لا توجد ملاحظات بعد</string>
+    <string name="notes_empty_subtitle">أضف ملاحظة من القارئ لحفظ تأملاتك.</string>
+    <string name="note_hint">اكتب تأملك…</string>
+    <string name="note_delete_empty">هل تريد حذف هذه الملاحظة؟</string>
+
+    <string name="search_title">البحث</string>
+    <string name="search_hint">ابحث في القرآن الكريم</string>
+    <string name="search_in_arabic">البحث بالعربية</string>
+    <string name="search_in_translation">البحث في الترجمة</string>
+    <string name="search_empty">لا توجد نتائج لـ \'%1$s\'. جرب كلمة أخرى.</string>
+
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_tagline">اقرأ • استمع • تدبر</string>
+    <string name="section_appearance">المظهر</string>
+    <string name="section_audio">الصوت والتلاوة</string>
+    <string name="section_translation">الترجمة والتفسير</string>
+    <string name="section_prayer">الصلاة والقبلة</string>
+    <string name="section_general">عام</string>
+    <string name="section_about">حول التطبيق</string>
+
+    <string name="about_title">حول تطبيق القرآن</string>
+    <string name="about_privacy">لا حسابات، لا إعلانات. قراءتك وملاحظاتك وموقعك تبقى على جهازك.</string>
+    <string name="support_email">support@quranapp.local</string>
+</resources>

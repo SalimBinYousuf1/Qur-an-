@@ -1,0 +1,134 @@
+package com.example
+
+import com.example.data.download.Sha256Verifier
+import com.example.domain.usecase.ArabicNormalizer
+import com.example.domain.usecase.AsrMethod
+import com.example.domain.usecase.CalculationMethod
+import com.example.domain.usecase.HijriDateFormatter
+import com.example.domain.usecase.PrayerName
+import com.example.domain.usecase.PrayerTimesCalculator
+import com.example.domain.usecase.QiblaCalculator
+import com.example.domain.usecase.VerseOfTheDay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+import java.time.LocalTime
+
+class QuranLogicUnitTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `arabic normalizer strips harakat and unifies letters`() {
+        val raw = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+        val normalized = ArabicNormalizer.normalize(raw)
+        assertEquals("بسم الله الرحمن الرحيم", normalized)
+
+        val variants = "أَإِآٱ ـ مُوسَىٰ رَحْمَةً"
+        assertEquals("اااا موسي رحمه", ArabicNormalizer.normalize(variants))
+    }
+
+    @Test
+    fun `arabic indic digits format numbers accurately`() {
+        assertEquals("٢٨٦", ArabicNormalizer.toArabicIndic(286))
+        assertEquals("٢:٢٥٥", ArabicNormalizer.toArabicIndic("2:255"))
+    }
+
+    @Test
+    fun `qibla calculator computes accurate bearings and proximity`() {
+        val srinagar = QiblaCalculator.calculate(34.0837, 74.7973)
+        assertTrue("Expected WSW bearing ~256, was ${srinagar.bearingDegrees}", srinagar.bearingDegrees in 252..260)
+        assertEquals("WSW", srinagar.compassDirection)
+        assertFalse(srinagar.isAtKaaba)
+
+        val london = QiblaCalculator.calculate(51.5074, -0.1278)
+        assertTrue("Expected ESE bearing ~119, was ${london.bearingDegrees}", london.bearingDegrees in 115..123)
+        assertEquals("ESE", london.compassDirection)
+
+        val newYork = QiblaCalculator.calculate(40.7128, -74.0060)
+        assertTrue("Expected ENE bearing ~58, was ${newYork.bearingDegrees}", newYork.bearingDegrees in 55..62)
+        assertEquals("ENE", newYork.compassDirection)
+
+        val makkah = QiblaCalculator.calculate(QiblaCalculator.KAABA_LAT, QiblaCalculator.KAABA_LON)
+        assertTrue(makkah.isAtKaaba)
+        assertTrue(makkah.distanceKm <= 0.1)
+    }
+
+    @Test
+    fun `prayer times follow chronological order and hanafi asr is later`() {
+        val date = LocalDate.of(2026, 5, 15)
+        val standard = PrayerTimesCalculator.calculate(
+            date = date,
+            latitude = 34.0837,
+            longitude = 74.7973,
+            timezoneId = "Asia/Kolkata",
+            method = CalculationMethod.KARACHI,
+            asrMethod = AsrMethod.STANDARD
+        )
+        val hanafi = PrayerTimesCalculator.calculate(
+            date = date,
+            latitude = 34.0837,
+            longitude = 74.7973,
+            timezoneId = "Asia/Kolkata",
+            method = CalculationMethod.KARACHI,
+            asrMethod = AsrMethod.HANAFI
+        )
+
+        assertFalse(standard.isHighLatitudeAdjusted)
+        assertTrue(standard.fajr.isBefore(standard.sunrise))
+        assertTrue(standard.sunrise.isBefore(standard.dhuhr))
+        assertTrue(standard.dhuhr.isBefore(standard.asr))
+        assertTrue(standard.asr.isBefore(standard.maghrib))
+        assertTrue(standard.maghrib.isBefore(standard.isha))
+        assertTrue("Hanafi Asr should be after Standard Asr", hanafi.asr.isAfter(standard.asr))
+
+        assertEquals(PrayerName.FAJR, PrayerTimesCalculator.currentOrNextPrayer(standard, LocalTime.of(3, 0)))
+        assertEquals(PrayerName.DHUHR, PrayerTimesCalculator.currentOrNextPrayer(standard, standard.fajr.plusMinutes(10)))
+        assertEquals(PrayerName.ISHA, PrayerTimesCalculator.currentOrNextPrayer(standard, standard.maghrib.plusMinutes(5)))
+    }
+
+    @Test
+    fun `high latitude summer solstice triggers fallback adjustment`() {
+        val osloSummer = PrayerTimesCalculator.calculate(
+            date = LocalDate.of(2026, 6, 21),
+            latitude = 59.9139,
+            longitude = 10.7522,
+            timezoneId = "Europe/Oslo",
+            method = CalculationMethod.MWL,
+            asrMethod = AsrMethod.STANDARD
+        )
+        assertTrue(osloSummer.isHighLatitudeAdjusted)
+    }
+
+    @Test
+    fun `hijri date formatter and verse of day return valid outputs`() {
+        val date = LocalDate.of(2026, 5, 15)
+        val en = HijriDateFormatter.format(date, isArabic = false)
+        val ar = HijriDateFormatter.format(date, isArabic = true)
+        assertTrue(en.isNotBlank())
+        assertTrue(ar.isNotBlank())
+
+        val idx1 = VerseOfTheDay.globalIndexForDate(LocalDate.of(2026, 1, 1))
+        val idxLast = VerseOfTheDay.globalIndexForDate(LocalDate.of(2026, 12, 31))
+        assertEquals(1, idx1)
+        assertTrue(idxLast in 1..6236)
+    }
+
+    @Test
+    fun `sha256 verifier detects valid and corrupted files`() {
+        val file = tempFolder.newFile("sample.txt")
+        file.writeText("Alhamdulillah")
+        val digest = Sha256Verifier.sha256(file)
+        assertEquals(64, digest.length)
+        assertTrue(Sha256Verifier.verify(file, digest.uppercase()))
+        assertFalse(Sha256Verifier.verify(file, "0".repeat(64)))
+
+        val missing = tempFolder.newFile("deleted.txt").apply { delete() }
+        assertFalse(Sha256Verifier.verify(missing, digest))
+    }
+}

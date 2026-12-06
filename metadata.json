@@ -1,0 +1,6 @@
+{
+  "name": "Quran App",
+  "description": "Offline-first Quran reader with Madani Mushaf pages, verified Uthmani text, recitations, Qibla compass, and prayer times.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

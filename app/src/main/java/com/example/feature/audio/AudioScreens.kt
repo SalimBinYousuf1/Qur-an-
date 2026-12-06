@@ -1,0 +1,853 @@
+package com.example.feature.audio
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.AppContainer
+import com.example.R
+import com.example.audio.AudioRepeatMode
+import com.example.data.download.NetworkCheckResult
+import com.example.data.prefs.UserSettings
+import com.example.data.quran.SurahEntity
+import com.example.data.user.DownloadEntity
+import com.example.data.user.DownloadStatus
+import com.example.ui.components.CardSection
+import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranPrimaryButton
+import com.example.ui.components.StandardTopBar
+import com.example.ui.components.SurahRow
+import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.QuranDimens
+import com.example.ui.theme.QuranTypographyTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioHomeScreen(
+    container: AppContainer,
+    promptSurahId: Int? = null,
+    onBack: () -> Unit,
+    onOpenReciters: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onOpenDownloads: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
+    val surahs by container.quranRepository.observeAllSurahs().collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloads by container.downloadRepository.observeAudioDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val isArabic = settings.language == "ar"
+    val reciter = remember(settings.selectedReciterId) {
+        container.catalogRepository.getReciter(settings.selectedReciterId)
+    }
+    val downloadMap = remember(downloads) { downloads.associateBy { it.packId } }
+    var downloadPromptSurah by remember { mutableStateOf<SurahEntity?>(null) }
+
+    LaunchedEffect(promptSurahId, surahs) {
+        if (promptSurahId != null && promptSurahId in 1..114 && surahs.isNotEmpty()) {
+            val s = surahs.firstOrNull { it.id == promptSurahId }
+            if (s != null) downloadPromptSurah = s
+        }
+    }
+
+    val offlineMsg = stringResource(R.string.offline_download_msg)
+    val incompleteMsg = stringResource(R.string.download_incomplete_msg)
+    val downloadedAudioBytes = remember(downloads) {
+        container.downloadRepository.calculateDownloadedAudioBytes()
+    }
+
+    Scaffold(
+        containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            StandardTopBar(
+                title = stringResource(R.string.audio_title),
+                onBack = onBack
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .testTag("audio_home_screen")
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(
+                horizontal = QuranDimens.ScreenHorizontalPadding,
+                vertical = 12.dp
+            )
+        ) {
+            item {
+                Text(
+                    text = stringResource(R.string.reciter_label),
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                CardSection(
+                    modifier = Modifier
+                        .clickable(onClick = onOpenReciters)
+                        .testTag("audio_reciter_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = reciter.displayName(isArabic),
+                                style = QuranTypographyTokens.SectionTitle,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "${reciter.displayStyle(isArabic)} • ${reciter.bitrateKbps} kbps",
+                                style = QuranTypographyTokens.Caption,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.surah_label),
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+
+            itemsIndexed(surahs, key = { _, s -> s.id }) { index, surah ->
+                val packId = container.downloadRepository.audioPackId(reciter.id, surah.id)
+                val dl = downloadMap[packId]
+                val status = dl?.status
+                val isFirst = index == 0
+                val isLast = index == surahs.lastIndex
+                val shape = when {
+                    isFirst && isLast -> RoundedCornerShape(QuranDimens.CardRadius)
+                    isFirst -> RoundedCornerShape(topStart = QuranDimens.CardRadius, topEnd = QuranDimens.CardRadius)
+                    isLast -> RoundedCornerShape(bottomStart = QuranDimens.CardRadius, bottomEnd = QuranDimens.CardRadius)
+                    else -> RoundedCornerShape(0.dp)
+                }
+
+                Surface(
+                    shape = shape,
+                    color = colors.surface,
+                    border = BorderStroke(0.5.dp, colors.divider)
+                ) {
+                    Column {
+                        SurahRow(
+                            surah = surah,
+                            isArabicUi = isArabic,
+                            onClick = {
+                                if (status == DownloadStatus.COMPLETED.name) {
+                                    scope.launch {
+                                        val ok = container.audioController.playSurah(surah.id, 1, reciter.id)
+                                        if (ok) withContext(Dispatchers.Main) { onOpenPlayer() }
+                                    }
+                                } else if (status != DownloadStatus.DOWNLOADING.name) {
+                                    downloadPromptSurah = surah
+                                }
+                            },
+                            trailingContent = {
+                                when (status) {
+                                    DownloadStatus.COMPLETED.name -> {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = stringResource(R.string.downloaded_label),
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    DownloadStatus.DOWNLOADING.name -> {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.dp,
+                                            color = colors.primary
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CloudDownload,
+                                            contentDescription = stringResource(R.string.download_action),
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("audio_surah_${surah.id}")
+                        )
+                        if (!isLast) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = colors.divider
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                CardSection {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.downloaded_audio_size,
+                                formatBytesReadable(downloadedAudioBytes)
+                            ),
+                            style = QuranTypographyTokens.Body,
+                            color = colors.textPrimary
+                        )
+                        TextButton(
+                            onClick = onOpenDownloads,
+                            modifier = Modifier.testTag("audio_manage_downloads")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.manage_label),
+                                style = QuranTypographyTokens.Label,
+                                color = colors.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    downloadPromptSurah?.let { surah ->
+        val approxMb = ((surah.ayahCount * 160L * (reciter.bitrateKbps / 128.0)) / 1024.0).coerceAtLeast(0.2)
+        val sizeText = "%.1f MB".format(approxMb)
+        ModalBottomSheet(
+            onDismissRequest = { downloadPromptSurah = null },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("audio_download_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.download_surah_title,
+                        if (isArabic) surah.nameArabic else surah.nameTransliteration,
+                        sizeText
+                    ),
+                    style = QuranTypographyTokens.SectionTitle,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = reciter.displayName(isArabic),
+                    style = QuranTypographyTokens.Body,
+                    color = colors.textSecondary
+                )
+                QuranPrimaryButton(
+                    text = stringResource(R.string.download_action),
+                    onClick = {
+                        downloadPromptSurah = null
+                        val packId = container.downloadRepository.audioPackId(reciter.id, surah.id)
+                        val job = scope.launch {
+                            when (container.downloadRepository.checkNetworkPermission()) {
+                                NetworkCheckResult.OFFLINE -> {
+                                    snackbarHostState.showSnackbar(offlineMsg)
+                                }
+                                NetworkCheckResult.WIFI_REQUIRED -> {
+                                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                                }
+                                NetworkCheckResult.OK -> {
+                                    val result = container.downloadRepository.downloadSurahAudio(reciter, surah.id)
+                                    if (result.isFailure) {
+                                        snackbarHostState.showSnackbar(incompleteMsg)
+                                    }
+                                }
+                            }
+                        }
+                        container.downloadRepository.registerJob(packId, job)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audio_confirm_download")
+                )
+                TextButton(
+                    onClick = { downloadPromptSurah = null },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AudioPlayerScreen(
+    container: AppContainer,
+    onMinimize: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val audioState by container.audioController.state.collectAsStateWithLifecycle()
+    val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
+    val nextNotDownloadedMsg = stringResource(R.string.next_surah_not_downloaded)
+
+    LaunchedEffect(Unit) {
+        container.audioController.messages.collect { msg ->
+            if (msg == "Next surah is not downloaded.") {
+                snackbarHostState.showSnackbar(nextNotDownloadedMsg)
+            } else {
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("audio_player_screen")
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = QuranDimens.ScreenHorizontalPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(QuranDimens.TopBarHeight),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircleIconButton(
+                    icon = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.action_close),
+                    onClick = onMinimize
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = audioState.surahName,
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = audioState.reciterName,
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                CircleIconButton(
+                    icon = Icons.Filled.Stop,
+                    contentDescription = "Stop",
+                    onClick = {
+                        container.audioController.stop()
+                        onMinimize()
+                    },
+                    modifier = Modifier.testTag("audio_player_stop")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Current Ayah card
+            Surface(
+                shape = RoundedCornerShape(QuranDimens.CardRadius),
+                color = colors.paper,
+                border = BorderStroke(1.dp, colors.divider),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.img_quran_book_icon),
+                        contentDescription = audioState.surahName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = audioState.currentAyahText.ifEmpty { "—" },
+                        style = QuranTypographyTokens.quranText(26),
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "${audioState.surahId}:${audioState.currentAyahNumber} / ${audioState.totalAyahsInSurah}",
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Progress Slider within current ayah/surah
+            val dur = audioState.durationMs.coerceAtLeast(1L)
+            val pos = audioState.currentPositionMs.coerceIn(0L, dur)
+            Slider(
+                value = pos.toFloat() / dur.toFloat(),
+                onValueChange = { frac ->
+                    container.audioController.seekToPosition((frac * dur).toLong())
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = colors.primary,
+                    activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.divider
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(formatDurationMs(pos), style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+                Text(formatDurationMs(dur), style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Playback controls row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(onClick = { container.audioController.cycleRepeatMode() }) {
+                        Icon(
+                            imageVector = if (audioState.repeatMode == AudioRepeatMode.AYAH) {
+                                Icons.Outlined.RepeatOne
+                            } else {
+                                Icons.Outlined.Repeat
+                            },
+                            contentDescription = "Repeat",
+                            tint = if (audioState.repeatMode == AudioRepeatMode.OFF) colors.textSecondary else colors.primary
+                        )
+                    }
+                    Text(
+                        text = audioState.repeatMode.name.lowercase().replaceFirstChar { it.uppercase() },
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary
+                    )
+                }
+
+                IconButton(
+                    onClick = { container.audioController.previousAyah() },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SkipPrevious,
+                        contentDescription = "Previous ayah",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Surface(
+                    onClick = { container.audioController.togglePlayPause() },
+                    shape = CircleShape,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .testTag("audio_player_play_pause")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (audioState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(R.string.reader_play),
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { container.audioController.nextAyah() },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SkipNext,
+                        contentDescription = "Next ayah",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                TextButton(
+                    onClick = { container.audioController.cycleSpeed() },
+                    modifier = Modifier.size(width = 56.dp, height = 48.dp)
+                ) {
+                    Text(
+                        text = "${audioState.speed}x",
+                        style = QuranTypographyTokens.Label,
+                        color = colors.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            CardSection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.follow_in_reader),
+                        style = QuranTypographyTokens.Body,
+                        color = colors.textPrimary
+                    )
+                    Switch(
+                        checked = settings.followAudioInReader,
+                        onCheckedChange = { v -> scope.launch { container.preferences.setFollowAudioInReader(v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = colors.divider)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.auto_advance_surah),
+                        style = QuranTypographyTokens.Body,
+                        color = colors.textPrimary
+                    )
+                    Switch(
+                        checked = settings.autoPlay,
+                        onCheckedChange = { v -> scope.launch { container.preferences.setAutoPlay(v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun ReciterScreen(
+    container: AppContainer,
+    onBack: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val scope = rememberCoroutineScope()
+    val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
+    val downloads by container.downloadRepository.observeAudioDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+    val reciters = remember { container.catalogRepository.getReciters() }
+    val isArabic = settings.language == "ar"
+
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            StandardTopBar(
+                title = stringResource(R.string.reciter_label),
+                onBack = onBack
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(reciters, key = { it.id }) { reciter ->
+                val selected = reciter.id == settings.selectedReciterId
+                val hasDownloads = downloads.any {
+                    it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.COMPLETED.name
+                }
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            container.preferences.setReciterId(reciter.id)
+                            withContext(Dispatchers.Main) { onBack() }
+                        }
+                    },
+                    shape = RoundedCornerShape(QuranDimens.CardRadius),
+                    color = if (selected) colors.primarySoft else colors.surface,
+                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.divider),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = reciter.displayName(isArabic),
+                                style = QuranTypographyTokens.Body,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "${reciter.displayStyle(isArabic)} • ${if (hasDownloads) stringResource(R.string.downloaded_label) else "${reciter.bitrateKbps} kbps"}",
+                                style = QuranTypographyTokens.Caption,
+                                color = if (hasDownloads) colors.primary else colors.textSecondary
+                            )
+                        }
+                        if (selected) {
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.primary)
+                        } else if (!hasDownloads) {
+                            Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DownloadsScreen(
+    container: AppContainer,
+    onBack: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val scope = rememberCoroutineScope()
+    val downloads by container.downloadRepository.observeAudioDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+    var confirmDeletePack by remember { mutableStateOf<DownloadEntity?>(null) }
+
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            StandardTopBar(
+                title = stringResource(R.string.downloads_title),
+                onBack = onBack
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .testTag("downloads_screen")
+    ) { padding ->
+        if (downloads.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No downloaded audio packs yet.",
+                    style = QuranTypographyTokens.Body,
+                    color = colors.textSecondary
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(downloads, key = { it.packId }) { item ->
+                    Surface(
+                        shape = RoundedCornerShape(QuranDimens.CardRadius),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.divider),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = QuranTypographyTokens.Body,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "${formatBytesReadable(item.sizeBytes)} • ${item.status}",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            if (item.status == DownloadStatus.DOWNLOADING.name) {
+                                TextButton(onClick = { container.downloadRepository.cancelDownload(item.packId) }) {
+                                    Text(stringResource(R.string.action_cancel), color = colors.primary)
+                                }
+                            } else {
+                                IconButton(onClick = { confirmDeletePack = item }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = colors.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    confirmDeletePack?.let { pack ->
+        AlertDialog(
+            onDismissRequest = { confirmDeletePack = null },
+            containerColor = colors.surface,
+            title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle) },
+            text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        container.downloadRepository.deleteAudioPack(pack.packId)
+                        confirmDeletePack = null
+                    }
+                }) {
+                    Text(stringResource(R.string.action_delete), color = colors.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeletePack = null }) {
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+fun formatBytesReadable(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "%.0f KB".format(kb)
+    val mb = kb / 1024.0
+    return "%.1f MB".format(mb)
+}
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val m = totalSec / 60L
+    val s = totalSec % 60L
+    return "%d:%02d".format(m, s)
+}
