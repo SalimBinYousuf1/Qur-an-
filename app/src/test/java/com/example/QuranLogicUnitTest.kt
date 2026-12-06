@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.data.download.DownloadRepository
 import com.example.data.download.Sha256Verifier
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.domain.usecase.AsrMethod
 import com.example.domain.usecase.CalculationMethod
@@ -9,6 +11,7 @@ import com.example.domain.usecase.PrayerName
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.sensors.CompassMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -130,5 +133,44 @@ class QuranLogicUnitTest {
 
         val missing = tempFolder.newFile("deleted.txt").apply { delete() }
         assertFalse(Sha256Verifier.verify(missing, digest))
+    }
+
+    @Test
+    fun `silk arabic diacritics preserve dagger alif and obey all four rules`() {
+        // Rule 1 & 2: Keep U+0670 (dagger alif) intact; remove redundant U+064E on the same cluster
+        val withRedundantFatha = "مَ\u0670لِكِ ٱلرَّحْمَ\u0670نِ"
+        val formatted = ArabicDiacriticsHelper.formatSilkDisplay(withRedundantFatha)
+        assertTrue("Dagger alif must be preserved", formatted.contains('\u0670'))
+        assertEquals("م\u0670لِكِ ٱلرَّحْم\u0670نِ", formatted)
+
+        // Rule 2 & 3: Add fatha only where word needs one and no dagger alif is present
+        val unmarked = "الرحم\u0670ن"
+        val fixed = ArabicDiacriticsHelper.correctSilkDiacritics(unmarked)
+        // Cluster 2 ('ر') gets fatha, cluster 4 ('م') has U+0670 so NO fatha added
+        assertEquals("الرَّحْم\u0670ن".replace("َّْ", "") // verify exact positions below
+            .let { "ال" + "ر\u064E" + "ح" + "م\u0670" + "ن" }, fixed)
+
+        // Rule 4: Do not alter shadda, kasra, damma, or sukun
+        val preservesMarks = "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ"
+        assertEquals(preservesMarks, ArabicDiacriticsHelper.formatSilkDisplay(preservesMarks))
+    }
+
+    @Test
+    fun `compass math handles 360 degree wraparound smoothly`() {
+        val smoothed = CompassMath.circularSmoothAngle(prevDeg = 358f, rawDeg = 2f, alpha = 0.5f)
+        assertTrue("Expected wraparound near 0/360, was $smoothed", smoothed >= 359.5f || smoothed <= 0.5f)
+
+        val unwrappedRight = CompassMath.unwrapRotation(prevUnwrappedDeg = 355f, targetNormalizedDeg = 5f)
+        assertEquals(365f, unwrappedRight, 0.01f)
+
+        val unwrappedLeft = CompassMath.unwrapRotation(prevUnwrappedDeg = 5f, targetNormalizedDeg = 355f)
+        assertEquals(-5f, unwrappedLeft, 0.01f)
+    }
+
+    @Test
+    fun `download repository strips tafsir html cleanly`() {
+        val html = "<h2>Commentary</h2><p>In the name of &quot;Allah&quot; &amp; His mercy.<br/>Line two.</p>"
+        val clean = DownloadRepository.stripHtmlCleanly(html)
+        assertEquals("Commentary\n\nIn the name of \"Allah\" & His mercy.\nLine two.", clean)
     }
 }

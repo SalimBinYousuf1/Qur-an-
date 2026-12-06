@@ -1,11 +1,16 @@
 package com.example.feature.home
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,7 +39,6 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,11 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,8 +72,14 @@ import com.example.R
 import com.example.data.prefs.UserSettings
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.LocalBottomChromePadding
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.SurahRow
+import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleGlassFillBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -147,14 +160,17 @@ fun HomeScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(appleBackdropBrush())
             .testTag("home_screen")
     ) {
         val isWide = maxWidth >= 600.dp
+        val bottomChromePad = LocalBottomChromePadding.current
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp + bottomChromePad)
         ) {
             item {
                 // Header band with sunlit mosque sky image fading cleanly into background
@@ -245,13 +261,14 @@ fun HomeScreen(
                 }
             }
 
-            // Continue reading card
+            // Continue reading Apple Liquid Glass card
             item {
                 val hasProgress = state.progress != null
                 val savedPage = state.progress?.lastPage ?: 1
                 val savedSurah = state.continueSurah
                 val surahTitle = if (savedSurah != null) {
-                    if (isArabic) savedSurah.nameArabic else "${savedSurah.nameTransliteration}  ${savedSurah.nameArabic}"
+                    if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(savedSurah.nameArabic)
+                    else "${savedSurah.nameTransliteration}  ${ArabicDiacriticsHelper.formatSilkDisplay(savedSurah.nameArabic)}"
                 } else {
                     "Al-Fatiha"
                 }
@@ -261,28 +278,36 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = QuranDimens.ScreenHorizontalPadding)
                         .padding(top = 12.dp)
-                        .height(88.dp)
-                        .clip(RoundedCornerShape(QuranDimens.CardRadius))
+                        .height(92.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable {
                             onOpenReader(savedSurah?.id ?: 1, 1, savedPage)
                         }
                         .testTag("continue_reading_card"),
-                    shape = RoundedCornerShape(QuranDimens.CardRadius),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.divider),
-                    shadowElevation = 0.dp
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
+                    shadowElevation = 7.dp
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(12.dp),
+                            .background(
+                                appleGlassFillBrush(
+                                    topAlphaLight = 0.82f,
+                                    bottomAlphaLight = 0.64f,
+                                    topAlphaDark = 0.70f,
+                                    bottomAlphaDark = 0.54f
+                                )
+                            )
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.paper),
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.paper.copy(alpha = 0.9f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -292,7 +317,7 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (hasProgress) surahTitle else stringResource(R.string.start_reading),
@@ -301,7 +326,7 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = if (hasProgress) {
                                     stringResource(R.string.page_of_604, savedPage, state.continueJuz)
@@ -321,9 +346,18 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         val playEnabled = hasProgress || state.isContinueAudioDownloaded
                         val cd = stringResource(R.string.continue_reading)
+                        val playFill = if (playEnabled) {
+                            Brush.verticalGradient(
+                                colors = listOf(colors.primary.copy(alpha = 0.90f), colors.primaryDark.copy(alpha = 0.96f))
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                colors = listOf(colors.chip.copy(alpha = 0.8f), colors.chip.copy(alpha = 0.65f))
+                            )
+                        }
                         Surface(
                             modifier = Modifier
                                 .size(QuranDimens.PlayButtonSize)
@@ -339,9 +373,19 @@ fun HomeScreen(
                                 )
                                 .testTag("continue_play_button"),
                             shape = CircleShape,
-                            color = if (playEnabled) colors.primary else colors.chip
+                            color = Color.Transparent,
+                            border = BorderStroke(
+                                width = 0.9.dp,
+                                color = if (playEnabled) Color.White.copy(alpha = 0.35f) else colors.divider
+                            ),
+                            shadowElevation = if (playEnabled) 6.dp else 0.dp
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(playFill),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     imageVector = Icons.Filled.PlayArrow,
                                     contentDescription = cd,
@@ -454,15 +498,14 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 4.dp),
+                            .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { surah ->
-                            Surface(
+                            QuranGlassCard(
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(QuranDimens.CardRadius),
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.divider)
+                                shape = RoundedCornerShape(20.dp),
+                                shadowElevation = 4.dp
                             ) {
                                 SurahRow(
                                     surah = surah,
@@ -478,37 +521,19 @@ fun HomeScreen(
                     }
                 }
             } else {
-                itemsIndexed(state.surahs, key = { _, item -> item.id }) { index, surah ->
-                    val isFirst = index == 0
-                    val isLast = index == state.surahs.lastIndex
-                    val shape = when {
-                        isFirst && isLast -> RoundedCornerShape(QuranDimens.CardRadius)
-                        isFirst -> RoundedCornerShape(topStart = QuranDimens.CardRadius, topEnd = QuranDimens.CardRadius)
-                        isLast -> RoundedCornerShape(bottomStart = QuranDimens.CardRadius, bottomEnd = QuranDimens.CardRadius)
-                        else -> RoundedCornerShape(0.dp)
-                    }
-                    Surface(
+                itemsIndexed(state.surahs, key = { _, item -> item.id }) { _, surah ->
+                    QuranGlassCard(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = QuranDimens.ScreenHorizontalPadding),
-                        shape = shape,
-                        color = colors.surface,
-                        border = BorderStroke(0.5.dp, colors.divider)
+                            .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 4.5.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        shadowElevation = 4.dp
                     ) {
-                        Column {
-                            SurahRow(
-                                surah = surah,
-                                isArabicUi = isArabic,
-                                onClick = { onOpenReader(surah.id, 1, surah.startPage) },
-                                modifier = Modifier.testTag("surah_row_${surah.id}")
-                            )
-                            if (!isLast) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = colors.divider
-                                )
-                            }
-                        }
+                        SurahRow(
+                            surah = surah,
+                            isArabicUi = isArabic,
+                            onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                            modifier = Modifier.testTag("surah_row_${surah.id}")
+                        )
                     }
                 }
             }
@@ -524,31 +549,54 @@ private fun QuickAccessTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "quick_tile_scale"
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier.height(84.dp),
-        shape = RoundedCornerShape(QuranDimens.CardRadius),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.divider),
-        shadowElevation = 0.dp
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(92.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(appleGlassFillBrush())
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = colors.primary,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = CircleShape,
+                color = colors.primarySoft.copy(alpha = 0.80f),
+                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f)),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(7.dp))
             Text(
                 text = label,
-                style = QuranTypographyTokens.Caption,
+                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

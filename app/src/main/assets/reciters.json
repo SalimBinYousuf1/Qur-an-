@@ -30,12 +30,122 @@
     "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 64kbps)"
   },
   {
+    "id": "abdul_basit_mujawwad",
+    "nameEnglish": "Abdul Basit Abdus Samad",
+    "nameArabic": "عبد الباسط عبد الصمد",
+    "style": "Mujawwad",
+    "styleArabic": "مجود",
+    "baseUrl": "https://everyayah.com/data/Abdul_Basit_Mujawwad_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Mujawwad 128kbps)"
+  },
+  {
     "id": "muaiqly",
     "nameEnglish": "Maher Al-Muaiqly",
     "nameArabic": "ماهر المعيقلي",
     "style": "Murattal",
     "styleArabic": "مرتل",
     "baseUrl": "https://everyayah.com/data/MaherAlMuaiqly128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "minshawi_murattal",
+    "nameEnglish": "Mohamed Siddiq Al-Minshawi",
+    "nameArabic": "محمد صديق المنشاوي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Minshawy_Murattal_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "minshawi_mujawwad",
+    "nameEnglish": "Mohamed Siddiq Al-Minshawi",
+    "nameArabic": "محمد صديق المنشاوي",
+    "style": "Mujawwad",
+    "styleArabic": "مجود",
+    "baseUrl": "https://everyayah.com/data/Minshawy_Mujawwad_192kbps/",
+    "bitrateKbps": 192,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Mujawwad 192kbps)"
+  },
+  {
+    "id": "sudais",
+    "nameEnglish": "Abdurrahman As-Sudais",
+    "nameArabic": "عبد الرحمن السديس",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/",
+    "bitrateKbps": 192,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 192kbps)"
+  },
+  {
+    "id": "shuraim",
+    "nameEnglish": "Saood Ash-Shuraym",
+    "nameArabic": "سعود الشريم",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Saood_ash-Shuraym_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "dosari",
+    "nameEnglish": "Yasser Ad-Dussary",
+    "nameArabic": "ياسر الدوسري",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "qatami",
+    "nameEnglish": "Nasser Al-Qatami",
+    "nameArabic": "ناصر القطامي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Nasser_Alqatami_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "ghamadi",
+    "nameEnglish": "Saad Al-Ghamdi",
+    "nameArabic": "سعد الغامدي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Ghamadi_40kbps/",
+    "bitrateKbps": 40,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 40kbps)"
+  },
+  {
+    "id": "shatri",
+    "nameEnglish": "Abu Bakr Ash-Shaatree",
+    "nameArabic": "أبو بكر الشاطري",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Abu_Bakr_Ash-Shaatree_128kbps/",
+    "bitrateKbps": 128,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
+  },
+  {
+    "id": "rifai",
+    "nameEnglish": "Hani Ar-Rifai",
+    "nameArabic": "هاني الرفاعي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Hani_Rifai_192kbps/",
+    "bitrateKbps": 192,
+    "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 192kbps)"
+  },
+  {
+    "id": "hudhaify",
+    "nameEnglish": "Ali Al-Hudhaify",
+    "nameArabic": "علي الحذيفي",
+    "style": "Murattal",
+    "styleArabic": "مرتل",
+    "baseUrl": "https://everyayah.com/data/Hudhaify_128kbps/",
     "bitrateKbps": 128,
     "permissionRef": "EveryAyah.com Public Recitation Archive (Murattal 128kbps)"
   }

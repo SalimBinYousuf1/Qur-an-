@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,11 +25,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.EditNote
@@ -38,7 +42,10 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -56,11 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -71,9 +81,12 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.QuranOutlinedButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.SurahRow
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleGlassFillBrush
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -291,15 +304,39 @@ private fun ReaderGridTile(
     active: Boolean = false
 ) {
     val colors = LocalQuranColors.current
+    val fillBrush = if (active) {
+        Brush.verticalGradient(
+            colors = listOf(colors.primarySoft.copy(alpha = 0.88f), colors.primarySoft.copy(alpha = 0.68f))
+        )
+    } else {
+        appleGlassFillBrush(
+            topAlphaLight = 0.78f,
+            bottomAlphaLight = 0.56f,
+            topAlphaDark = 0.60f,
+            bottomAlphaDark = 0.46f
+        )
+    }
     Surface(
         onClick = onClick,
         modifier = modifier.height(76.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) colors.primarySoft else colors.chip,
-        shadowElevation = 0.dp
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 0.85.dp,
+            brush = if (active) {
+                Brush.verticalGradient(
+                    listOf(colors.primary.copy(alpha = 0.48f), colors.primary.copy(alpha = 0.24f))
+                )
+            } else {
+                appleGlassBorderBrush()
+            }
+        ),
+        shadowElevation = 2.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            modifier = Modifier
+                .background(fillBrush)
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -376,6 +413,7 @@ fun AyahActionBottomSheet(
     onPlayFromHere: () -> Unit,
     onToggleBookmark: () -> Unit,
     onEditNote: () -> Unit,
+    onOpenTafsir: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -402,7 +440,7 @@ fun AyahActionBottomSheet(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = info.ayah.textUthmani,
+                text = ArabicDiacriticsHelper.formatSilkDisplay(info.ayah.textUthmani),
                 style = QuranTypographyTokens.quranText(26),
                 color = colors.textPrimary,
                 textAlign = TextAlign.End,
@@ -424,6 +462,13 @@ fun AyahActionBottomSheet(
                 label = stringResource(R.string.ayah_play_from),
                 onClick = onPlayFromHere,
                 modifier = Modifier.testTag("ayah_action_play")
+            )
+            HorizontalDivider(color = colors.divider)
+            AyahActionRow(
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                label = stringResource(R.string.sheet_tafsir),
+                onClick = onOpenTafsir,
+                modifier = Modifier.testTag("ayah_action_tafsir")
             )
             HorizontalDivider(color = colors.divider)
             AyahActionRow(
@@ -466,6 +511,251 @@ fun AyahActionBottomSheet(
                     style = QuranTypographyTokens.Label,
                     color = colors.primary
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TafsirBottomSheet(
+    state: TafsirSheetState,
+    onSelectEdition: (String) -> Unit,
+    onNavigateAyah: (Int) -> Unit,
+    onDownloadOffline: () -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius),
+        containerColor = colors.surface,
+        scrimColor = ScrimColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .navigationBarsPadding()
+                .testTag("tafsir_sheet")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${state.surahName} ${state.surahId}:${state.ayahNumber}",
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "${state.selectedPack.name} • ${state.selectedPack.translator}",
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { onNavigateAyah(-1) },
+                        enabled = state.ayahGlobalIndex > 1
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = "Previous Ayah",
+                            tint = if (state.ayahGlobalIndex > 1) colors.primary else colors.textTertiary
+                        )
+                    }
+                    TextButton(
+                        onClick = { onNavigateAyah(1) },
+                        enabled = state.ayahGlobalIndex < 6236
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Next Ayah",
+                            tint = if (state.ayahGlobalIndex < 6236) colors.primary else colors.textTertiary
+                        )
+                    }
+                }
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(state.availableTafsirs, key = { it.id }) { pack ->
+                    val selected = pack.id == state.selectedPack.id
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectEdition(pack.id) },
+                        label = {
+                            Text(
+                                text = pack.name,
+                                style = QuranTypographyTokens.Caption.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.primarySoft,
+                            selectedLabelColor = colors.primary
+                        ),
+                        modifier = Modifier.testTag("tafsir_chip_${pack.id}")
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.divider)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.paper,
+                    border = BorderStroke(1.dp, colors.divider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = ArabicDiacriticsHelper.formatSilkDisplay(state.arabicText),
+                            style = QuranTypographyTokens.quranText(24),
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!state.translationText.isNullOrBlank()) {
+                            Text(
+                                text = state.translationText,
+                                style = QuranTypographyTokens.translationText(14),
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    state.isLoading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = colors.primary,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.tafsir_loading),
+                                style = QuranTypographyTokens.Body,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                    !state.errorMessage.isNullOrBlank() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = state.errorMessage,
+                                style = QuranTypographyTokens.Body,
+                                color = colors.textSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            QuranPrimaryButton(
+                                text = stringResource(R.string.action_retry),
+                                onClick = onRetry
+                            )
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(state.tafsirBody) else state.tafsirBody,
+                            style = if (isArabicTafsir) QuranTypographyTokens.quranText(20) else QuranTypographyTokens.Body,
+                            color = colors.textPrimary,
+                            textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (!state.isOfflinePackInstalled && !state.isDownloadingPack) {
+                    TextButton(
+                        onClick = onDownloadOffline,
+                        modifier = Modifier.align(Alignment.Start)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudDownload,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.tafsir_download_offline),
+                            style = QuranTypographyTokens.Label,
+                            color = colors.primary
+                        )
+                    }
+                } else if (state.isDownloadingPack) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = colors.primary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.downloading_active_title),
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.primary
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.divider)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = stringResource(R.string.action_close),
+                        style = QuranTypographyTokens.Label,
+                        color = colors.primary
+                    )
+                }
             }
         }
     }
@@ -645,7 +935,7 @@ fun NoteEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = info.ayah.textUthmani,
+                    text = ArabicDiacriticsHelper.formatSilkDisplay(info.ayah.textUthmani),
                     style = QuranTypographyTokens.quranText(22),
                     color = colors.textPrimary,
                     textAlign = TextAlign.End,

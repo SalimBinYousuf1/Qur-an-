@@ -94,12 +94,16 @@ class QuranDatabaseAndRepoTest {
     fun `catalog repository parses bundled reciters and translations`() {
         val catalog = CatalogRepository(context)
         val reciters = catalog.getReciters()
-        assertTrue(reciters.size >= 4)
+        assertTrue("Expected at least 12 reciters, got ${reciters.size}", reciters.size >= 12)
         assertTrue(reciters.any { it.id == "alafasy" })
+        assertTrue(reciters.any { it.id == "dosari" })
 
         val translations = catalog.getTranslations()
         assertTrue(translations.any { it.id == "en.sahih" && it.bundled })
-        assertTrue(catalog.getTafsirs().isNotEmpty())
+        val tafsirs = catalog.getTafsirs()
+        assertTrue("Expected comprehensive tafsir editions, got ${tafsirs.size}", tafsirs.size >= 5)
+        assertTrue(tafsirs.any { it.id == "en.ibnkathir" })
+        assertTrue(tafsirs.any { it.id == "ar.saadi" })
     }
 
     @Test

@@ -60,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.AppContainer
 import com.example.R
 import com.example.data.quran.SearchHit
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
 import com.example.ui.theme.LocalQuranColors
@@ -377,7 +378,7 @@ private fun SearchResultCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = hit.textUthmani,
+                text = ArabicDiacriticsHelper.formatSilkDisplay(hit.textUthmani),
                 style = QuranTypographyTokens.quranText(22),
                 color = colors.textPrimary,
                 textAlign = TextAlign.End,

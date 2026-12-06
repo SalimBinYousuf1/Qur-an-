@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,16 +48,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
 import com.example.data.prefs.UserSettings
 import com.example.domain.model.formatNumber
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.LocalBottomChromePadding
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SurahRow
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -74,6 +80,7 @@ fun QuranTabScreen(
     val juzs by container.quranRepository.observeAllJuzs().collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
     val isArabic = settings.language == "ar"
+    val bottomChromePad = LocalBottomChromePadding.current
 
     var selectedSegment by remember { mutableIntStateOf(0) }
     var pageInput by remember { mutableStateOf("") }
@@ -82,7 +89,7 @@ fun QuranTabScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(appleBackdropBrush())
             .statusBarsPadding()
             .testTag("quran_tab_screen")
     ) {
@@ -121,39 +128,27 @@ fun QuranTabScreen(
         when (selectedSegment) {
             0 -> {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding(),
                     contentPadding = PaddingValues(
-                        horizontal = QuranDimens.ScreenHorizontalPadding,
-                        vertical = 10.dp
-                    )
+                        start = QuranDimens.ScreenHorizontalPadding,
+                        end = QuranDimens.ScreenHorizontalPadding,
+                        top = 10.dp,
+                        bottom = 20.dp + bottomChromePad
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    itemsIndexed(surahs, key = { _, s -> s.id }) { index, surah ->
-                        val isFirst = index == 0
-                        val isLast = index == surahs.lastIndex
-                        val shape = when {
-                            isFirst && isLast -> RoundedCornerShape(QuranDimens.CardRadius)
-                            isFirst -> RoundedCornerShape(topStart = QuranDimens.CardRadius, topEnd = QuranDimens.CardRadius)
-                            isLast -> RoundedCornerShape(bottomStart = QuranDimens.CardRadius, bottomEnd = QuranDimens.CardRadius)
-                            else -> RoundedCornerShape(0.dp)
-                        }
-                        Surface(
-                            shape = shape,
-                            color = colors.surface,
-                            border = BorderStroke(0.5.dp, colors.divider)
+                    itemsIndexed(surahs, key = { _, s -> s.id }) { _, surah ->
+                        QuranGlassCard(
+                            shape = RoundedCornerShape(20.dp),
+                            shadowElevation = 4.dp
                         ) {
-                            Column {
-                                SurahRow(
-                                    surah = surah,
-                                    isArabicUi = isArabic,
-                                    onClick = { onOpenReader(surah.id, 1, surah.startPage) }
-                                )
-                                if (!isLast) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = colors.divider
-                                    )
-                                }
-                            }
+                            SurahRow(
+                                surah = surah,
+                                isArabicUi = isArabic,
+                                onClick = { onOpenReader(surah.id, 1, surah.startPage) }
+                            )
                         }
                     }
                 }
@@ -162,91 +157,89 @@ fun QuranTabScreen(
             1 -> {
                 val surahMap = remember(surahs) { surahs.associateBy { it.id } }
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding(),
                     contentPadding = PaddingValues(
-                        horizontal = QuranDimens.ScreenHorizontalPadding,
-                        vertical = 10.dp
-                    )
+                        start = QuranDimens.ScreenHorizontalPadding,
+                        end = QuranDimens.ScreenHorizontalPadding,
+                        top = 10.dp,
+                        bottom = 20.dp + bottomChromePad
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    itemsIndexed(juzs, key = { _, j -> j.id }) { index, juz ->
-                        val isFirst = index == 0
-                        val isLast = index == juzs.lastIndex
-                        val shape = when {
-                            isFirst && isLast -> RoundedCornerShape(QuranDimens.CardRadius)
-                            isFirst -> RoundedCornerShape(topStart = QuranDimens.CardRadius, topEnd = QuranDimens.CardRadius)
-                            isLast -> RoundedCornerShape(bottomStart = QuranDimens.CardRadius, bottomEnd = QuranDimens.CardRadius)
-                            else -> RoundedCornerShape(0.dp)
-                        }
+                    itemsIndexed(juzs, key = { _, j -> j.id }) { _, juz ->
                         val surahName = surahMap[juz.startSurahId]?.let {
-                            if (isArabic) it.nameArabic else it.nameTransliteration
+                            if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic) else it.nameTransliteration
                         } ?: ""
 
-                        Surface(
-                            shape = shape,
-                            color = colors.surface,
-                            border = BorderStroke(0.5.dp, colors.divider)
+                        QuranGlassCard(
+                            shape = RoundedCornerShape(20.dp),
+                            shadowElevation = 4.dp
                         ) {
-                            Column {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                        .testTag("juz_row_${juz.id}"),
-                                    verticalAlignment = Alignment.CenterVertically
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                                    .testTag("juz_row_${juz.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(38.dp),
+                                    shape = CircleShape,
+                                    color = colors.primarySoft.copy(alpha = 0.82f),
+                                    border = BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.22f)),
+                                    shadowElevation = 0.dp
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.primarySoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                    Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = formatNumber(juz.id, isArabic),
                                             style = QuranTypographyTokens.Label,
                                             color = colors.primary
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${stringResource(R.string.seg_juz)} ${formatNumber(juz.id, isArabic)}",
-                                            style = QuranTypographyTokens.Body,
-                                            color = colors.textPrimary
-                                        )
-                                        Text(
-                                            text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(juz.startPage, isArabic)}",
-                                            style = QuranTypographyTokens.Caption,
-                                            color = colors.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = juz.firstAyahTextArabic,
-                                        style = QuranTypographyTokens.ArabicListName,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 140.dp)
+                                        text = "${stringResource(R.string.seg_juz)} ${formatNumber(juz.id, isArabic)}",
+                                        style = QuranTypographyTokens.Body,
+                                        color = colors.textPrimary
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(20.dp)
+                                    Text(
+                                        text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(juz.startPage, isArabic)}",
+                                        style = QuranTypographyTokens.Caption,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                if (!isLast) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = colors.divider
-                                    )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = ArabicDiacriticsHelper.formatSilkDisplay(juz.firstAyahTextArabic),
+                                    style = QuranTypographyTokens.ArabicListName,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 140.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.chip.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

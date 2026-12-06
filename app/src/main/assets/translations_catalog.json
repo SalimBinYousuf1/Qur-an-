@@ -33,6 +33,28 @@
     "approxSizeKb": 950
   },
   {
+    "id": "en.ibnkathir",
+    "language": "English",
+    "name": "Tafsir Ibn Kathir (Abridged)",
+    "translator": "Hafiz Ibn Kathir",
+    "license": "Quran.com Public API",
+    "url": "https://api.quran.com/api/v4/quran/tafsirs/169",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 6400
+  },
+  {
+    "id": "en.maarif",
+    "language": "English",
+    "name": "Ma'arif al-Qur'an",
+    "translator": "Mufti Muhammad Shafi",
+    "license": "Quran.com Public API",
+    "url": "https://api.quran.com/api/v4/quran/tafsirs/168",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 7200
+  },
+  {
     "id": "ar.muyassar",
     "language": "Arabic",
     "name": "Tafsir Al-Muyassar",
@@ -42,5 +64,38 @@
     "bundled": false,
     "kind": "TAFSIR",
     "approxSizeKb": 1400
+  },
+  {
+    "id": "ar.jalalayn",
+    "language": "Arabic",
+    "name": "Tafsir Al-Jalalayn",
+    "translator": "Al-Mahalli & As-Suyuti",
+    "license": "Tanzil Archive",
+    "url": "https://tanzil.net/trans/ar.jalalayn",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 1650
+  },
+  {
+    "id": "ar.saadi",
+    "language": "Arabic",
+    "name": "Tafsir As-Sa'di",
+    "translator": "Abd al-Rahman al-Sa'di",
+    "license": "Quran.com Public API",
+    "url": "https://api.quran.com/api/v4/quran/tafsirs/91",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 4800
+  },
+  {
+    "id": "ar.ibnkathir",
+    "language": "Arabic",
+    "name": "Tafsir Ibn Kathir",
+    "translator": "Al-Hafiz Ibn Kathir",
+    "license": "Quran.com Public API",
+    "url": "https://api.quran.com/api/v4/quran/tafsirs/14",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 8500
   }
 ]

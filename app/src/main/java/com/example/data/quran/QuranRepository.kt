@@ -61,6 +61,9 @@ class CatalogRepository(private val context: Context) {
     fun getReciter(id: String): Reciter = recitersCache.firstOrNull { it.id == id } ?: recitersCache.first()
     fun getTranslations(): List<TranslationPack> = translationsCache.filter { it.kind == "TRANSLATION" }
     fun getTafsirs(): List<TranslationPack> = translationsCache.filter { it.kind == "TAFSIR" }
+    fun getTafsir(id: String): TranslationPack? =
+        getTafsirs().firstOrNull { it.id == id } ?: getTafsirs().firstOrNull()
+    fun getPack(id: String): TranslationPack? = translationsCache.firstOrNull { it.id == id }
     fun getAllPacks(): List<TranslationPack> = translationsCache
 }
 

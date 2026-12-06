@@ -5,10 +5,15 @@ import android.content.pm.PackageManager
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,10 +73,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -80,6 +92,7 @@ import com.example.data.prefs.UserSettings
 import com.example.data.quran.AyahEntity
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.AsrMethod
 import com.example.domain.usecase.CalculationMethod
 import com.example.domain.usecase.HijriDateFormatter
@@ -87,9 +100,14 @@ import com.example.domain.usecase.PrayerName
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.sensors.CompassMath
 import com.example.sensors.CompassReading
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.LocalBottomChromePadding
+import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleGlassFillBrush
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -99,6 +117,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun QiblaScreen(
@@ -226,7 +245,7 @@ fun QiblaScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(appleBackdropBrush())
             .verticalScroll(rememberScrollState())
             .testTag("qibla_screen")
     ) {
@@ -296,16 +315,31 @@ fun QiblaScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val targetDialTarget = CompassMath.normalizeDegrees(-compassReading.azimuthDegrees)
+                var unwrappedDialDeg by remember { mutableFloatStateOf(targetDialTarget) }
+                SideEffect {
+                    unwrappedDialDeg = CompassMath.unwrapRotation(unwrappedDialDeg, targetDialTarget)
+                }
+                val animatedDialRotation by animateFloatAsState(
+                    targetValue = unwrappedDialDeg,
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = 95f
+                    ),
+                    label = "qibla_dial_rotation"
+                )
+
                 if (compassReading.hasSensor) {
                     QiblaCompassDial(
-                        dialRotationDeg = -compassReading.azimuthDegrees,
+                        dialRotationDeg = animatedDialRotation,
                         qiblaBearingDeg = qibla.exactBearing.toFloat(),
                         isAligned = isAligned,
                         primaryColor = colors.primary,
+                        surfaceColor = colors.surface,
                         ringNeutral = colors.divider,
                         textColor = colors.textPrimary,
                         modifier = Modifier
-                            .size(280.dp)
+                            .size(286.dp)
                             .testTag("qibla_compass")
                     )
                 } else {
@@ -329,21 +363,51 @@ fun QiblaScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val pillBg by animateColorAsState(
+                    targetValue = if (isAligned) colors.primary.copy(alpha = 0.92f) else colors.primarySoft.copy(alpha = 0.80f),
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "qibla_pill_bg"
+                )
+                val pillFg by animateColorAsState(
+                    targetValue = if (isAligned) Color.White else colors.primary,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "qibla_pill_fg"
+                )
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = colors.primarySoft,
+                    color = Color.Transparent,
+                    border = BorderStroke(
+                        width = 0.9.dp,
+                        color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.28f)
+                    ),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.testTag("qibla_bearing_pill")
                 ) {
-                    val pillText = if (qibla.isAtKaaba) {
-                        stringResource(R.string.qibla_at_kaaba)
-                    } else {
-                        "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                    val pillText = when {
+                        qibla.isAtKaaba -> stringResource(R.string.qibla_at_kaaba)
+                        isAligned -> "${stringResource(R.string.qibla_aligned)} • ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                        else -> "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
                     }
                     Text(
                         text = pillText,
-                        style = QuranTypographyTokens.Label,
-                        color = colors.primary,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                        color = pillFg,
+                        modifier = Modifier
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(pillBg, pillBg.copy(alpha = (pillBg.alpha - 0.10f).coerceAtLeast(0.55f)))
+                                )
+                            )
+                            .padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
+
+                if (compassReading.hasSensor && !qibla.isAtKaaba) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.qibla_heading_readout, compassReading.azimuthDegrees.roundToInt() % 360),
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary
                     )
                 }
 
@@ -413,34 +477,48 @@ fun QiblaScreen(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showCityPicker = true }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("qibla_city_button"),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            onClick = { showCityPicker = true },
+                            shape = RoundedCornerShape(50),
+                            color = Color.Transparent,
+                            border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.testTag("qibla_city_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = settings.selectedCityName,
-                                style = QuranTypographyTokens.Label,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .background(
+                                        appleGlassFillBrush(
+                                            topAlphaLight = 0.72f,
+                                            bottomAlphaLight = 0.56f,
+                                            topAlphaDark = 0.58f,
+                                            bottomAlphaDark = 0.44f
+                                        )
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationOn,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = settings.selectedCityName,
+                                    style = QuranTypographyTokens.Label,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
@@ -542,7 +620,7 @@ fun QiblaScreen(
                                 )
                             } else {
                                 Text(
-                                    text = ayah.textUthmani,
+                                    text = ArabicDiacriticsHelper.formatSilkDisplay(ayah.textUthmani),
                                     style = QuranTypographyTokens.quranText(22),
                                     color = colors.textPrimary,
                                     textAlign = TextAlign.End,
@@ -560,7 +638,11 @@ fun QiblaScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(
+                modifier = Modifier
+                    .height(LocalBottomChromePadding.current + 12.dp)
+                    .navigationBarsPadding()
+            )
         }
     }
 
@@ -598,99 +680,202 @@ private fun QiblaCompassDial(
     qiblaBearingDeg: Float,
     isAligned: Boolean,
     primaryColor: Color,
+    surfaceColor: Color,
     ringNeutral: Color,
     textColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val textMeasurer = rememberTextMeasurer()
+    val haloAlpha by animateFloatAsState(
+        targetValue = if (isAligned) 0.28f else 0.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "qibla_halo"
+    )
+    val bezelStrokeColor by animateColorAsState(
+        targetValue = if (isAligned) GoldAccent else primaryColor.copy(alpha = 0.72f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "qibla_bezel_stroke"
+    )
+
+    val northLayout = remember(textColor) {
+        textMeasurer.measure(
+            text = "N",
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD9534F))
+        )
+    }
+    val eastLayout = remember(textColor) {
+        textMeasurer.measure(
+            text = "E",
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+        )
+    }
+    val southLayout = remember(textColor) {
+        textMeasurer.measure(
+            text = "S",
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+        )
+    }
+    val westLayout = remember(textColor) {
+        textMeasurer.measure(
+            text = "W",
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+        )
+    }
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Outer ring with 72 ticks + Qibla needle
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val radius = size.minDimension * 0.44f
+            val center = Offset(cx, cy)
+            val radius = size.minDimension * 0.43f
 
-            // Fixed top alignment triangle
-            val tri = Path().apply {
-                moveTo(cx, cy - radius - 22.dp.toPx())
-                lineTo(cx - 8.dp.toPx(), cy - radius - 6.dp.toPx())
-                lineTo(cx + 8.dp.toPx(), cy - radius - 6.dp.toPx())
-                close()
+            // Alignment ambient halo when pointing toward Qibla
+            if (haloAlpha > 0.005f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = haloAlpha),
+                            GoldAccent.copy(alpha = haloAlpha * 0.45f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = radius + 24.dp.toPx()
+                    ),
+                    radius = radius + 24.dp.toPx(),
+                    center = center
+                )
             }
-            drawPath(tri, primaryColor)
 
-            // Outer ring
+            // Brushed translucent dial plate
             drawCircle(
-                color = if (isAligned) primaryColor else primaryColor.copy(alpha = 0.7f),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        surfaceColor.copy(alpha = 0.94f),
+                        surfaceColor.copy(alpha = 0.80f)
+                    ),
+                    center = center,
+                    radius = radius
+                ),
                 radius = radius,
-                style = Stroke(width = if (isAligned) 3.dp.toPx() else 2.dp.toPx())
+                center = center
             )
 
-            // Rotating dial ticks
-            rotate(degrees = dialRotationDeg, pivot = Offset(cx, cy)) {
+            // Precision outer bezel
+            drawCircle(
+                color = bezelStrokeColor,
+                radius = radius,
+                center = center,
+                style = Stroke(width = if (isAligned) 3.dp.toPx() else 2.dp.toPx())
+            )
+            // Hairline inner metallic track
+            drawCircle(
+                color = ringNeutral.copy(alpha = 0.65f),
+                radius = radius - 14.dp.toPx(),
+                center = center,
+                style = Stroke(width = 0.75.dp.toPx())
+            )
+
+            // Fixed top lubber mark (device 12 o'clock heading)
+            val lubberPath = Path().apply {
+                moveTo(cx, cy - radius - 19.dp.toPx())
+                lineTo(cx - 6.5.dp.toPx(), cy - radius - 5.dp.toPx())
+                lineTo(cx + 6.5.dp.toPx(), cy - radius - 5.dp.toPx())
+                close()
+            }
+            drawPath(lubberPath, if (isAligned) GoldAccent else primaryColor)
+
+            // Rotating compass rose (ticks + cardinal points + Qibla ray)
+            rotate(degrees = dialRotationDeg, pivot = center) {
                 for (i in 0 until 72) {
                     val angleRad = Math.toRadians((i * 5).toDouble())
+                    val isCardinal = i % 18 == 0
                     val isMajor = i % 6 == 0
-                    val innerR = radius - (if (isMajor) 12.dp.toPx() else 6.dp.toPx())
-                    val startX = cx + innerR * kotlin.math.sin(angleRad).toFloat()
-                    val startY = cy - innerR * kotlin.math.cos(angleRad).toFloat()
-                    val endX = cx + (radius - 2.dp.toPx()) * kotlin.math.sin(angleRad).toFloat()
-                    val endY = cy - (radius - 2.dp.toPx()) * kotlin.math.cos(angleRad).toFloat()
+                    val innerR = radius - when {
+                        isCardinal -> 13.dp.toPx()
+                        isMajor -> 10.dp.toPx()
+                        else -> 5.5.dp.toPx()
+                    }
+                    val outerR = radius - 2.dp.toPx()
+                    val sinA = kotlin.math.sin(angleRad).toFloat()
+                    val cosA = kotlin.math.cos(angleRad).toFloat()
                     drawLine(
-                        color = if (isMajor) textColor.copy(alpha = 0.65f) else ringNeutral,
-                        start = Offset(startX, startY),
-                        end = Offset(endX, endY),
-                        strokeWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx(),
+                        color = when {
+                            i == 0 -> Color(0xFFD9534F)
+                            isCardinal -> textColor.copy(alpha = 0.85f)
+                            isMajor -> textColor.copy(alpha = 0.55f)
+                            else -> ringNeutral.copy(alpha = 0.9f)
+                        },
+                        start = Offset(cx + innerR * sinA, cy - innerR * cosA),
+                        end = Offset(cx + outerR * sinA, cy - outerR * cosA),
+                        strokeWidth = when {
+                            isCardinal -> 2.2.dp.toPx()
+                            isMajor -> 1.5.dp.toPx()
+                            else -> 0.9.dp.toPx()
+                        },
                         cap = StrokeCap.Round
                     )
                 }
 
-                // Qibla needle rotating with dial to point to qiblaBearingDeg
-                rotate(degrees = qiblaBearingDeg, pivot = Offset(cx, cy)) {
-                    val needle = Path().apply {
-                        moveTo(cx, cy - radius + 16.dp.toPx())
-                        lineTo(cx - 8.dp.toPx(), cy - radius + 36.dp.toPx())
-                        lineTo(cx + 8.dp.toPx(), cy - radius + 36.dp.toPx())
+                // Rotated cardinal labels inside the compass rose
+                val labelRadius = radius - 25.dp.toPx()
+                val cardinals = listOf(
+                    0.0 to northLayout,
+                    90.0 to eastLayout,
+                    180.0 to southLayout,
+                    270.0 to westLayout
+                )
+                cardinals.forEach { (deg, layout) ->
+                    val rad = Math.toRadians(deg)
+                    val lx = cx + labelRadius * kotlin.math.sin(rad).toFloat()
+                    val ly = cy - labelRadius * kotlin.math.cos(rad).toFloat()
+                    // Keep upright relative to the dial tick or smoothly counter-rotate for legibility
+                    rotate(degrees = -dialRotationDeg, pivot = Offset(lx, ly)) {
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(
+                                x = lx - layout.size.width / 2f,
+                                y = ly - layout.size.height / 2f
+                            )
+                        )
+                    }
+                }
+
+                // Sleek Qibla bearing pointer rotating with the compass rose
+                rotate(degrees = qiblaBearingDeg, pivot = center) {
+                    val pointerColor = if (isAligned) GoldAccent else primaryColor
+                    drawLine(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(pointerColor, pointerColor.copy(alpha = 0.15f)),
+                            startY = cy - radius + 16.dp.toPx(),
+                            endY = cy - 76.dp.toPx()
+                        ),
+                        start = Offset(cx, cy - radius + 18.dp.toPx()),
+                        end = Offset(cx, cy - 76.dp.toPx()),
+                        strokeWidth = 2.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    val needleTip = Path().apply {
+                        moveTo(cx, cy - radius + 8.dp.toPx())
+                        lineTo(cx - 7.5.dp.toPx(), cy - radius + 25.dp.toPx())
+                        lineTo(cx, cy - radius + 21.dp.toPx())
+                        lineTo(cx + 7.5.dp.toPx(), cy - radius + 25.dp.toPx())
                         close()
                     }
-                    drawPath(needle, primaryColor)
+                    drawPath(needleTip, pointerColor)
                 }
             }
         }
 
-        // Cardinal letters positioned around inner edge
-        Box(modifier = Modifier.size(210.dp)) {
-            Text(
-                text = "N",
-                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.Bold),
-                color = textColor,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-            Text(
-                text = "S",
-                style = QuranTypographyTokens.Label,
-                color = textColor,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-            Text(
-                text = "W",
-                style = QuranTypographyTokens.Label,
-                color = textColor,
-                modifier = Modifier.align(Alignment.CenterStart)
-            )
-            Text(
-                text = "E",
-                style = QuranTypographyTokens.Label,
-                color = textColor,
-                modifier = Modifier.align(Alignment.CenterEnd)
-            )
-        }
-
-        // 160dp inner white dial with realistic Holy Kaaba photograph
+        // Inner beveled dial with realistic Holy Kaaba centerpiece
         Surface(
             shape = CircleShape,
-            color = Color.White,
-            border = BorderStroke(1.dp, ringNeutral),
-            modifier = Modifier.size(160.dp)
+            color = surfaceColor,
+            border = BorderStroke(
+                width = if (isAligned) 2.dp else 1.dp,
+                color = if (isAligned) GoldAccent else ringNeutral
+            ),
+            shadowElevation = 2.dp,
+            modifier = Modifier.size(148.dp)
         ) {
             Image(
                 painter = painterResource(R.drawable.img_kaaba_center),
@@ -720,7 +905,15 @@ private fun PrayerColumn(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isActive) colors.primarySoft else Color.Transparent)
+            .then(
+                if (isActive) {
+                    Modifier
+                        .border(0.85.dp, colors.primary.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                        .background(colors.primarySoft.copy(alpha = 0.78f))
+                } else {
+                    Modifier
+                }
+            )
             .padding(vertical = 10.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)

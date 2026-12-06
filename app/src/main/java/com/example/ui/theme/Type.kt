@@ -86,13 +86,13 @@ object QuranTypographyTokens {
         fontFamily = AmiriFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
-        lineHeight = 28.sp
+        lineHeight = 32.sp
     )
     fun quranText(sizeSp: Int) = TextStyle(
         fontFamily = AmiriQuranFamily,
         fontWeight = FontWeight.Normal,
         fontSize = sizeSp.sp,
-        lineHeight = (sizeSp * 1.8f).sp
+        lineHeight = (sizeSp * 1.98f).sp
     )
     fun translationText(sizeSp: Int = 16) = TextStyle(
         fontFamily = InterFamily,

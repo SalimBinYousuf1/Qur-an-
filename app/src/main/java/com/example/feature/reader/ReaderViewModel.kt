@@ -4,12 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.download.NetworkCheckResult
 import com.example.data.prefs.ReadingMode
 import com.example.data.prefs.UserSettings
 import com.example.data.quran.AyahBoxEntity
 import com.example.data.quran.AyahEntity
 import com.example.data.quran.AyahWithTranslation
 import com.example.data.quran.SurahEntity
+import com.example.domain.model.TranslationPack
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,22 @@ data class SelectedAyahInfo(
     val translation: String?,
     val isBookmarked: Boolean,
     val existingNote: String?
+)
+
+data class TafsirSheetState(
+    val surahId: Int,
+    val ayahNumber: Int,
+    val ayahGlobalIndex: Int,
+    val surahName: String,
+    val arabicText: String,
+    val translationText: String?,
+    val selectedPack: TranslationPack,
+    val availableTafsirs: List<TranslationPack>,
+    val tafsirBody: String = "",
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
+    val isOfflinePackInstalled: Boolean = false,
+    val isDownloadingPack: Boolean = false
 )
 
 data class ReaderUiState(
@@ -41,7 +60,7 @@ data class ReaderUiState(
     val showJumpToSurah: Boolean = false,
     val showGoToPage: Boolean = false,
     val editingNoteAyah: SelectedAyahInfo? = null,
-    val tafsirContent: Pair<String, String>? = null, // title to body
+    val tafsirSheet: TafsirSheetState? = null,
     val isTafsirInstalled: Boolean = false,
     val settings: UserSettings = UserSettings()
 )
@@ -62,6 +81,7 @@ class ReaderViewModel(
 
     private var currentTranslationId: String = "en.sahih"
     private var lastLoadedTextSurahId: Int = -1
+    private var tafsirLoadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -85,7 +105,8 @@ class ReaderViewModel(
             container.preferences.settings.collectLatest { settings ->
                 val transChanged = settings.selectedTranslationId != currentTranslationId
                 currentTranslationId = settings.selectedTranslationId
-                val tafsirPack = container.catalogRepository.getTafsirs().firstOrNull()
+                val tafsirPack = container.catalogRepository.getTafsir(settings.selectedTafsirId)
+                    ?: container.catalogRepository.getTafsirs().firstOrNull()
                 val tafsirInstalled = tafsirPack?.let { container.downloadRepository.isPackInstalled(it) } ?: false
                 _uiState.value = _uiState.value.copy(
                     settings = settings,
@@ -273,6 +294,11 @@ class ReaderViewModel(
 
     fun playFromAyah(ayah: AyahEntity, onNeedsDownload: (Int) -> Unit) {
         viewModelScope.launch {
+            val reciterId = _uiState.value.settings.selectedReciterId
+            if (container.downloadRepository.isSurahDownloading(reciterId, ayah.surahId)) {
+                _events.tryEmit(ReaderEvent.AudioDownloadingInProgress)
+                return@launch
+            }
             val played = container.audioController.playSurah(ayah.surahId, ayah.number)
             if (!played) {
                 onNeedsDownload(ayah.surahId)
@@ -348,26 +374,166 @@ class ReaderViewModel(
         }
     }
 
-    fun openTafsir() {
+    fun openTafsir(targetAyah: AyahEntity? = null) {
+        val ayah = targetAyah ?: _uiState.value.selectedAyah?.ayah ?: _uiState.value.pageAyahs.firstOrNull() ?: return
+        val allTafsirs = container.catalogRepository.getTafsirs()
+        val pack = container.catalogRepository.getTafsir(_uiState.value.settings.selectedTafsirId)
+            ?: allTafsirs.firstOrNull()
+        if (pack == null) {
+            _events.tryEmit(ReaderEvent.ShowTafsirMissing)
+            return
+        }
+        val surah = _uiState.value.allSurahs.firstOrNull { it.id == ayah.surahId }
+        val surahName = if (_uiState.value.settings.language == "ar") {
+            surah?.nameArabic ?: ""
+        } else {
+            surah?.nameTransliteration ?: ""
+        }
+        _uiState.value = _uiState.value.copy(
+            showReaderSheet = false,
+            selectedAyah = null,
+            tafsirSheet = TafsirSheetState(
+                surahId = ayah.surahId,
+                ayahNumber = ayah.number,
+                ayahGlobalIndex = ayah.globalIndex,
+                surahName = surahName,
+                arabicText = ayah.textUthmani,
+                translationText = null,
+                selectedPack = pack,
+                availableTafsirs = allTafsirs,
+                isLoading = true
+            )
+        )
+        loadTafsirContent(ayah, pack)
+    }
+
+    fun switchTafsirEdition(packId: String) {
+        val current = _uiState.value.tafsirSheet ?: return
+        val pack = current.availableTafsirs.firstOrNull { it.id == packId }
+            ?: container.catalogRepository.getTafsir(packId)
+            ?: return
         viewModelScope.launch {
-            val tafsirPack = container.catalogRepository.getTafsirs().firstOrNull()
-            val installed = tafsirPack?.let { container.downloadRepository.isPackInstalled(it) } ?: false
-            if (!installed || tafsirPack == null) {
-                _events.tryEmit(ReaderEvent.ShowTafsirMissing)
+            container.preferences.setSelectedTafsirId(pack.id)
+            val ayah = container.quranRepository.getAyah(current.ayahGlobalIndex) ?: return@launch
+            loadTafsirContent(ayah, pack)
+        }
+    }
+
+    fun navigateTafsirAyah(delta: Int) {
+        val current = _uiState.value.tafsirSheet ?: return
+        val nextGlobal = (current.ayahGlobalIndex + delta).coerceIn(1, 6236)
+        if (nextGlobal == current.ayahGlobalIndex) return
+        viewModelScope.launch {
+            val ayah = container.quranRepository.getAyah(nextGlobal) ?: return@launch
+            loadTafsirContent(ayah, current.selectedPack)
+        }
+    }
+
+    fun retryTafsirLoad() {
+        val current = _uiState.value.tafsirSheet ?: return
+        viewModelScope.launch {
+            val ayah = container.quranRepository.getAyah(current.ayahGlobalIndex) ?: return@launch
+            loadTafsirContent(ayah, current.selectedPack)
+        }
+    }
+
+    fun downloadSelectedTafsirOffline() {
+        val current = _uiState.value.tafsirSheet ?: return
+        if (current.isOfflinePackInstalled || current.isDownloadingPack) return
+        val job = viewModelScope.launch {
+            val check = container.downloadRepository.checkNetworkPermission()
+            if (check != NetworkCheckResult.OK) {
+                _uiState.value = _uiState.value.copy(
+                    tafsirSheet = _uiState.value.tafsirSheet?.copy(
+                        errorMessage = if (check == NetworkCheckResult.OFFLINE) {
+                            "Connect to the internet to download this."
+                        } else {
+                            "Wi-Fi required by Settings for downloads."
+                        }
+                    )
+                )
                 return@launch
             }
-            val ayah = _uiState.value.selectedAyah?.ayah ?: _uiState.value.pageAyahs.firstOrNull() ?: return@launch
-            val text = container.quranRepository.getTranslationText(tafsirPack.id, ayah.globalIndex)
-            val surahName = _uiState.value.currentSurah?.nameTransliteration ?: ""
             _uiState.value = _uiState.value.copy(
-                showReaderSheet = false,
-                tafsirContent = "$surahName ${ayah.surahId}:${ayah.number} • ${tafsirPack.name}" to (text ?: "")
+                tafsirSheet = _uiState.value.tafsirSheet?.copy(isDownloadingPack = true)
             )
+            val res = container.downloadRepository.downloadTranslationPack(current.selectedPack)
+            _uiState.value = _uiState.value.copy(
+                tafsirSheet = _uiState.value.tafsirSheet?.copy(
+                    isDownloadingPack = false,
+                    isOfflinePackInstalled = res.isSuccess
+                )
+            )
+            if (res.isSuccess) {
+                retryTafsirLoad()
+            }
+        }
+        container.downloadRepository.registerJob(current.selectedPack.id, job)
+    }
+
+    private fun loadTafsirContent(ayah: AyahEntity, pack: TranslationPack) {
+        tafsirLoadJob?.cancel()
+        tafsirLoadJob = viewModelScope.launch {
+            val surah = _uiState.value.allSurahs.firstOrNull { it.id == ayah.surahId }
+                ?: container.quranRepository.getSurah(ayah.surahId)
+            val surahName = if (_uiState.value.settings.language == "ar") {
+                surah?.nameArabic ?: ""
+            } else {
+                surah?.nameTransliteration ?: ""
+            }
+            val transId = currentTranslationId.let { if (it == "none") "en.sahih" else it }
+            val translation = container.quranRepository.getTranslationText(transId, ayah.globalIndex)
+            val installed = container.downloadRepository.isPackInstalled(pack)
+            val allTafsirs = container.catalogRepository.getTafsirs()
+
+            _uiState.value = _uiState.value.copy(
+                tafsirSheet = TafsirSheetState(
+                    surahId = ayah.surahId,
+                    ayahNumber = ayah.number,
+                    ayahGlobalIndex = ayah.globalIndex,
+                    surahName = surahName,
+                    arabicText = ayah.textUthmani,
+                    translationText = translation,
+                    selectedPack = pack,
+                    availableTafsirs = allTafsirs,
+                    isLoading = true,
+                    errorMessage = null,
+                    isOfflinePackInstalled = installed
+                )
+            )
+
+            val result = container.downloadRepository.fetchOrLoadTafsirForAyah(
+                pack = pack,
+                surahId = ayah.surahId,
+                ayahNumber = ayah.number,
+                globalIndex = ayah.globalIndex
+            )
+
+            val currentSheet = _uiState.value.tafsirSheet
+            if (currentSheet != null && currentSheet.ayahGlobalIndex == ayah.globalIndex && currentSheet.selectedPack.id == pack.id) {
+                result.onSuccess { body ->
+                    _uiState.value = _uiState.value.copy(
+                        tafsirSheet = currentSheet.copy(
+                            tafsirBody = body,
+                            isLoading = false,
+                            errorMessage = null
+                        )
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        tafsirSheet = currentSheet.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Unable to load tafsir. Connect to the internet or download offline."
+                        )
+                    )
+                }
+            }
         }
     }
 
     fun dismissTafsir() {
-        _uiState.value = _uiState.value.copy(tafsirContent = null)
+        tafsirLoadJob?.cancel()
+        _uiState.value = _uiState.value.copy(tafsirSheet = null)
     }
 
     fun buildCopyTextForPageOrAyah(): String {
@@ -426,4 +592,5 @@ sealed interface ReaderEvent {
     ) : ReaderEvent
 
     data object ShowTafsirMissing : ReaderEvent
+    data object AudioDownloadingInProgress : ReaderEvent
 }

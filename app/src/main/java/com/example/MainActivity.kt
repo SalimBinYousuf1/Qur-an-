@@ -28,10 +28,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -61,10 +63,12 @@ import com.example.feature.settings.TranslationScreen
 import com.example.feature.splash.SplashScreen
 import com.example.feature.welcome.WelcomeScreen
 import com.example.ui.components.BottomTabBar
+import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TabItem
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranAppTheme
+import com.example.ui.theme.QuranDimens
 import java.util.Locale
 
 private class LocalizedContextWrapper(
@@ -169,15 +173,22 @@ fun QuranRootApp(container: AppContainer) {
                 Routes.HOME, Routes.QURAN, Routes.QIBLA, Routes.MORE
             )
 
-            Column(
+            val bottomChromePadding = if (showBottomChrome) {
+                QuranDimens.BottomTabBarHeight + 22.dp + if (audioState.isActive) 70.dp else 0.dp
+            } else {
+                0.dp
+            }
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(LocalQuranColors.current.background)
             ) {
-                Box(modifier = Modifier.weight(1f)) {
+                CompositionLocalProvider(LocalBottomChromePadding provides bottomChromePadding) {
                     NavHost(
                         navController = navController,
-                        startDestination = Routes.SPLASH
+                        startDestination = Routes.SPLASH,
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         composable(Routes.SPLASH) {
                             SplashScreen(
@@ -403,28 +414,31 @@ fun QuranRootApp(container: AppContainer) {
                         }
                     }
                 }
-
                 if (showBottomChrome) {
-                    MiniPlayerBar(
-                        state = audioState,
-                        isArabicUi = isArabic,
-                        onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
-                        onTogglePlay = { container.audioController.togglePlayPause() },
-                        onStop = { container.audioController.stop() }
-                    )
-                    BottomTabBar(
-                        tabs = tabs,
-                        selectedRoute = currentRoute ?: Routes.HOME,
-                        onSelect = { tab ->
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        MiniPlayerBar(
+                            state = audioState,
+                            isArabicUi = isArabic,
+                            onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
+                            onTogglePlay = { container.audioController.togglePlayPause() },
+                            onStop = { container.audioController.stop() }
+                        )
+                        BottomTabBar(
+                            tabs = tabs,
+                            selectedRoute = currentRoute ?: Routes.HOME,
+                            onSelect = { tab ->
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

@@ -143,4 +143,17 @@
     <string name="about_title">About Quran App</string>
     <string name="about_privacy">No account. No ads. Your reading, notes, and location stay on this device.</string>
     <string name="support_email">support@quranapp.local</string>
+
+    <string name="downloading_active_title">Active Downloads</string>
+    <string name="downloading_status_pct">Downloading • %1$d%%</string>
+    <string name="already_downloaded_label">Downloaded</string>
+    <string name="qibla_heading_readout">Heading %1$d°</string>
+    <string name="qibla_aligned">Aligned with Qibla</string>
+    <string name="tafsir_loading">Loading tafsir…</string>
+    <string name="tafsir_editions_title">Tafsir Editions</string>
+    <string name="tafsir_download_offline">Download for offline</string>
+    <string name="tafsir_unavailable_offline">This tafsir is not downloaded yet. Connect to the internet to read or download it for offline access.</string>
+    <string name="translations_section_title">Translations</string>
+    <string name="tafsirs_section_title">Tafsir Commentaries</string>
+    <string name="reader_landscape_active">Landscape</string>
 </resources>

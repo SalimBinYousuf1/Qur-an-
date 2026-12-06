@@ -41,6 +41,7 @@ data class UserSettings(
     val followAudioInReader: Boolean = true,
     val allowMobileDataDownloads: Boolean = false,
     val selectedTranslationId: String = "en.sahih",
+    val selectedTafsirId: String = "en.ibnkathir",
     val showTranslationInTextMode: Boolean = true,
     val calculationMethod: String = "KARACHI",
     val asrMethod: String = "STANDARD",
@@ -72,6 +73,7 @@ class AppPreferences(private val context: Context) {
         val FOLLOW_AUDIO = booleanPreferencesKey("follow_audio")
         val ALLOW_MOBILE_DATA = booleanPreferencesKey("allow_mobile_data")
         val TRANSLATION_ID = stringPreferencesKey("translation_id")
+        val TAFSIR_ID = stringPreferencesKey("tafsir_id")
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
         val CALC_METHOD = stringPreferencesKey("calc_method")
         val ASR_METHOD = stringPreferencesKey("asr_method")
@@ -103,6 +105,7 @@ class AppPreferences(private val context: Context) {
             followAudioInReader = prefs[Keys.FOLLOW_AUDIO] ?: true,
             allowMobileDataDownloads = prefs[Keys.ALLOW_MOBILE_DATA] ?: false,
             selectedTranslationId = prefs[Keys.TRANSLATION_ID] ?: "en.sahih",
+            selectedTafsirId = prefs[Keys.TAFSIR_ID] ?: "en.ibnkathir",
             showTranslationInTextMode = prefs[Keys.SHOW_TRANSLATION] ?: true,
             calculationMethod = prefs[Keys.CALC_METHOD] ?: "KARACHI",
             asrMethod = prefs[Keys.ASR_METHOD] ?: "STANDARD",
@@ -173,6 +176,10 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setSelectedTranslationId(id: String) {
         context.dataStore.edit { it[Keys.TRANSLATION_ID] = id }
+    }
+
+    suspend fun setSelectedTafsirId(id: String) {
+        context.dataStore.edit { it[Keys.TAFSIR_ID] = id }
     }
 
     suspend fun setShowTranslationInTextMode(show: Boolean) {

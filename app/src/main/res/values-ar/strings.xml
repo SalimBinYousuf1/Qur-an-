@@ -143,4 +143,17 @@
     <string name="about_title">حول تطبيق القرآن</string>
     <string name="about_privacy">لا حسابات، لا إعلانات. قراءتك وملاحظاتك وموقعك تبقى على جهازك.</string>
     <string name="support_email">support@quranapp.local</string>
+
+    <string name="downloading_active_title">التنزيلات الجارية</string>
+    <string name="downloading_status_pct">جارٍ التنزيل • %1$d%%</string>
+    <string name="already_downloaded_label">مُنزَّل</string>
+    <string name="qibla_heading_readout">الاتجاه %1$d°</string>
+    <string name="qibla_aligned">بمحاذاة القبلة</string>
+    <string name="tafsir_loading">جارٍ تحميل التفسير…</string>
+    <string name="tafsir_editions_title">كتب التفسير</string>
+    <string name="tafsir_download_offline">تنزيل للقراءة دون اتصال</string>
+    <string name="tafsir_unavailable_offline">لم يتم تنزيل هذا التفسير بعد. اتصل بالإنترنت للقراءة أو قم بتنزيله.</string>
+    <string name="translations_section_title">الترجمات</string>
+    <string name="tafsirs_section_title">التفاسير</string>
+    <string name="reader_landscape_active">أفقي</string>
 </resources>

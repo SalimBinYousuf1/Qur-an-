@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
 import com.example.data.user.NoteEntity
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
 import com.example.ui.theme.LocalQuranColors
@@ -102,7 +103,7 @@ fun NotesScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = editingAyahText,
+                            text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
                             style = QuranTypographyTokens.quranText(24),
                             color = colors.textPrimary,
                             textAlign = TextAlign.End,

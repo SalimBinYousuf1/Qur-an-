@@ -24,6 +24,37 @@ data class CompassReading(
     val hasSensor: Boolean
 )
 
+object CompassMath {
+    fun normalizeDegrees(deg: Float): Float {
+        if (deg.isNaN() || deg.isInfinite()) return 0f
+        return ((deg % 360f) + 360f) % 360f
+    }
+
+    fun shortestAngleDiff(fromDeg: Float, toDeg: Float): Float {
+        var diff = normalizeDegrees(toDeg) - normalizeDegrees(fromDeg)
+        if (diff > 180f) diff -= 360f
+        if (diff < -180f) diff += 360f
+        return diff
+    }
+
+    fun circularSmoothAngle(prevDeg: Float?, rawDeg: Float, alpha: Float): Float {
+        val rawNorm = normalizeDegrees(rawDeg)
+        if (prevDeg == null) return rawNorm
+        val a = alpha.coerceIn(0.01f, 1f)
+        val prevRad = Math.toRadians(normalizeDegrees(prevDeg).toDouble())
+        val rawRad = Math.toRadians(rawNorm.toDouble())
+        val x = (1.0 - a) * kotlin.math.cos(prevRad) + a * kotlin.math.cos(rawRad)
+        val y = (1.0 - a) * kotlin.math.sin(prevRad) + a * kotlin.math.sin(rawRad)
+        if (kotlin.math.abs(x) < 1e-6 && kotlin.math.abs(y) < 1e-6) return rawNorm
+        return normalizeDegrees(Math.toDegrees(kotlin.math.atan2(y, x)).toFloat())
+    }
+
+    fun unwrapRotation(prevUnwrappedDeg: Float, targetNormalizedDeg: Float): Float {
+        val diff = shortestAngleDiff(prevUnwrappedDeg, targetNormalizedDeg)
+        return prevUnwrappedDeg + diff
+    }
+}
+
 class CompassSensor(context: Context) {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
@@ -48,8 +79,8 @@ class CompassSensor(context: Context) {
             return@callbackFlow
         }
 
-        val alpha = 0.15f
         var smoothedAzimuth: Float? = null
+        var lastEmittedAzimuth: Float? = null
         var needsCalib = false
         val rotationMatrix = FloatArray(9)
         val orientation = FloatArray(3)
@@ -58,19 +89,15 @@ class CompassSensor(context: Context) {
         var hasAccel = false
         var hasMag = false
 
-        fun updateSmoothed(rawDeg: Float) {
-            val normalized = (rawDeg + 360f) % 360f
-            val prev = smoothedAzimuth
-            val next = if (prev == null) {
-                normalized
-            } else {
-                var diff = normalized - prev
-                if (diff > 180f) diff -= 360f
-                if (diff < -180f) diff += 360f
-                (prev + alpha * diff + 360f) % 360f
-            }
+        fun updateSmoothed(rawDeg: Float, alpha: Float) {
+            if (rawDeg.isNaN() || rawDeg.isInfinite()) return
+            val next = CompassMath.circularSmoothAngle(smoothedAzimuth, rawDeg, alpha)
             smoothedAzimuth = next
-            trySend(CompassReading(next, needsCalibration = needsCalib, hasSensor = true))
+            val last = lastEmittedAzimuth
+            if (last == null || kotlin.math.abs(CompassMath.shortestAngleDiff(last, next)) >= 0.35f) {
+                lastEmittedAzimuth = next
+                trySend(CompassReading(next, needsCalibration = needsCalib, hasSensor = true))
+            }
         }
 
         val listener = object : SensorEventListener {
@@ -80,22 +107,32 @@ class CompassSensor(context: Context) {
                         SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
                         SensorManager.getOrientation(rotationMatrix, orientation)
                         val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                        updateSmoothed(deg)
+                        updateSmoothed(deg, alpha = 0.09f)
                     }
                     Sensor.TYPE_ACCELEROMETER -> {
-                        System.arraycopy(event.values, 0, accelReading, 0, 3)
-                        hasAccel = true
+                        if (!hasAccel) {
+                            System.arraycopy(event.values, 0, accelReading, 0, 3)
+                            hasAccel = true
+                        } else {
+                            val a = 0.08f
+                            for (i in 0..2) accelReading[i] += a * (event.values[i] - accelReading[i])
+                        }
                     }
                     Sensor.TYPE_MAGNETIC_FIELD -> {
-                        System.arraycopy(event.values, 0, magReading, 0, 3)
-                        hasMag = true
+                        if (!hasMag) {
+                            System.arraycopy(event.values, 0, magReading, 0, 3)
+                            hasMag = true
+                        } else {
+                            val a = 0.08f
+                            for (i in 0..2) magReading[i] += a * (event.values[i] - magReading[i])
+                        }
                     }
                 }
                 if (rotationSensor == null && hasAccel && hasMag) {
                     if (SensorManager.getRotationMatrix(rotationMatrix, null, accelReading, magReading)) {
                         SensorManager.getOrientation(rotationMatrix, orientation)
                         val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                        updateSmoothed(deg)
+                        updateSmoothed(deg, alpha = 0.07f)
                     }
                 }
             }
@@ -110,10 +147,10 @@ class CompassSensor(context: Context) {
 
         runCatching {
             if (rotationSensor != null) {
-                sm.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+                sm.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
             } else {
-                accelSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
-                magSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+                accelSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+                magSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
             }
         }
 

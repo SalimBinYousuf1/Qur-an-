@@ -27,7 +27,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -55,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
 import com.example.data.user.BookmarkEntity
+import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldAccent
@@ -92,7 +93,7 @@ fun BookmarksScreen(
 
     Scaffold(
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
         topBar = {
             StandardTopBar(
                 title = stringResource(R.string.bookmarks_title),
@@ -271,7 +272,7 @@ private fun BookmarkRowCard(
                 )
                 if (!ayahText.isNullOrBlank()) {
                     Text(
-                        text = ayahText,
+                        text = ArabicDiacriticsHelper.formatSilkDisplay(ayahText),
                         style = QuranTypographyTokens.Caption,
                         color = colors.textSecondary,
                         maxLines = 1,

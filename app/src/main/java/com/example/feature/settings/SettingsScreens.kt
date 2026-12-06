@@ -50,17 +50,19 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,9 +70,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +96,8 @@ import com.example.data.prefs.ReadingMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.TimeFormatSetting
 import com.example.data.prefs.UserSettings
+import com.example.data.user.DownloadKind
+import com.example.data.user.DownloadStatus
 import com.example.domain.model.TranslationPack
 import com.example.domain.usecase.AsrMethod
 import com.example.domain.usecase.CalculationMethod
@@ -103,8 +105,10 @@ import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.feature.audio.formatBytesReadable
 import com.example.feature.qibla.CityPickerDialog
 import com.example.feature.qibla.PrayerScheduler
+import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -198,7 +202,7 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
         topBar = {
             Column(modifier = Modifier.background(colors.background)) {
                 StandardTopBar(
@@ -424,10 +428,13 @@ fun SettingsScreen(
                     SettingsDivider()
                 }
                 if (matchesFilter("Tafsir")) {
+                    val activeTafsir = remember(settings.selectedTafsirId) {
+                        container.catalogRepository.getTafsir(settings.selectedTafsirId)
+                    }
                     SettingsNavRow(
                         icon = Icons.AutoMirrored.Outlined.MenuBook,
                         label = stringResource(R.string.sheet_tafsir),
-                        value = "Al-Muyassar",
+                        value = activeTafsir?.name ?: "Ibn Kathir",
                         onClick = onOpenTranslation
                     )
                     SettingsDivider()
@@ -768,22 +775,28 @@ fun TranslationScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
     val allPacks = remember { container.catalogRepository.getAllPacks() }
-    val installedState = remember { mutableStateMapOf<String, Boolean>() }
-    val downloadingState = remember { mutableStateMapOf<String, Boolean>() }
-    val offlineMsg = stringResource(R.string.offline_download_msg)
-
-    LaunchedEffect(Unit) {
-        allPacks.forEach { p ->
-            installedState[p.id] = container.downloadRepository.isPackInstalled(p)
+    val translationPacks = remember(allPacks) { allPacks.filter { it.kind == "TRANSLATION" } }
+    val tafsirPacks = remember(allPacks) { allPacks.filter { it.kind == "TAFSIR" } }
+    val allDownloads by container.downloadRepository.observeAllDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloadMap = remember(allDownloads) {
+        allDownloads
+            .filter { it.kind == DownloadKind.TRANSLATION.name || it.kind == DownloadKind.TAFSIR.name }
+            .associateBy { it.packId }
+    }
+    val activePackDownloads = remember(allDownloads) {
+        allDownloads.filter {
+            (it.kind == DownloadKind.TRANSLATION.name || it.kind == DownloadKind.TAFSIR.name) &&
+                it.status == DownloadStatus.DOWNLOADING.name
         }
     }
+    val offlineMsg = stringResource(R.string.offline_download_msg)
 
     Scaffold(
         containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
         topBar = {
             StandardTopBar(
-                title = stringResource(R.string.sheet_translation),
+                title = stringResource(R.string.section_translation),
                 onBack = onBack
             )
         },
@@ -799,7 +812,25 @@ fun TranslationScreen(
             contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
+            if (activePackDownloads.isNotEmpty()) {
+                item(key = "active_pack_downloads") {
+                    ActiveDownloadsCard(
+                        activeDownloads = activePackDownloads,
+                        onCancel = { packId -> container.downloadRepository.cancelDownload(packId) }
+                    )
+                }
+            }
+
+            item(key = "header_translations") {
+                Text(
+                    text = stringResource(R.string.translations_section_title),
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            item(key = "translation_none") {
                 val noneSelected = settings.selectedTranslationId == "none"
                 Surface(
                     onClick = { scope.launch { container.preferences.setSelectedTranslationId("none") } },
@@ -826,80 +857,213 @@ fun TranslationScreen(
                 }
             }
 
-            items(allPacks, key = { it.id }) { pack ->
-                val isInstalled = installedState[pack.id] ?: pack.bundled
-                val isDownloading = downloadingState[pack.id] == true
-                val isSelected = pack.kind == "TRANSLATION" && settings.selectedTranslationId == pack.id
-
-                Surface(
-                    onClick = {
-                        if (isInstalled && pack.kind == "TRANSLATION") {
-                            scope.launch { container.preferences.setSelectedTranslationId(pack.id) }
-                        }
+            items(translationPacks, key = { it.id }) { pack ->
+                val dl = downloadMap[pack.id]
+                val isInstalled = pack.bundled || dl?.status == DownloadStatus.COMPLETED.name
+                val isDownloading = dl?.status == DownloadStatus.DOWNLOADING.name
+                val isSelected = settings.selectedTranslationId == pack.id
+                PackItemCard(
+                    pack = pack,
+                    isInstalled = isInstalled,
+                    isDownloading = isDownloading,
+                    progressPercent = dl?.progressPercent ?: 0,
+                    isSelected = isSelected,
+                    canSelectWithoutDownload = false,
+                    onSelect = {
+                        scope.launch { container.preferences.setSelectedTranslationId(pack.id) }
                     },
-                    shape = RoundedCornerShape(QuranDimens.CardRadius),
-                    color = if (isSelected) colors.primarySoft else colors.surface,
-                    border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.divider),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    onDownload = {
+                        if (isInstalled || isDownloading) return@PackItemCard
+                        val job = scope.launch {
+                            if (container.downloadRepository.checkNetworkPermission() == NetworkCheckResult.OFFLINE) {
+                                snackbarHostState.showSnackbar(offlineMsg)
+                                return@launch
+                            }
+                            val res = container.downloadRepository.downloadTranslationPack(pack)
+                            if (res.isFailure) {
+                                snackbarHostState.showSnackbar("The download was incomplete. Try again.")
+                            }
+                        }
+                        container.downloadRepository.registerJob(pack.id, job)
+                    },
+                    onCancelDownload = {
+                        container.downloadRepository.cancelDownload(pack.id)
+                    },
+                    onDelete = {
+                        scope.launch {
+                            container.downloadRepository.deleteTranslationPack(pack)
+                            if (settings.selectedTranslationId == pack.id) {
+                                container.preferences.setSelectedTranslationId("en.sahih")
+                            }
+                        }
+                    }
+                )
+            }
+
+            item(key = "header_tafsirs") {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.tafsirs_section_title),
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary
+                )
+            }
+
+            items(tafsirPacks, key = { it.id }) { pack ->
+                val dl = downloadMap[pack.id]
+                val isInstalled = pack.bundled || dl?.status == DownloadStatus.COMPLETED.name
+                val isDownloading = dl?.status == DownloadStatus.DOWNLOADING.name
+                val isSelected = settings.selectedTafsirId == pack.id
+                PackItemCard(
+                    pack = pack,
+                    isInstalled = isInstalled,
+                    isDownloading = isDownloading,
+                    progressPercent = dl?.progressPercent ?: 0,
+                    isSelected = isSelected,
+                    canSelectWithoutDownload = true,
+                    onSelect = {
+                        scope.launch { container.preferences.setSelectedTafsirId(pack.id) }
+                    },
+                    onDownload = {
+                        if (isInstalled || isDownloading) return@PackItemCard
+                        val job = scope.launch {
+                            if (container.downloadRepository.checkNetworkPermission() == NetworkCheckResult.OFFLINE) {
+                                snackbarHostState.showSnackbar(offlineMsg)
+                                return@launch
+                            }
+                            val res = container.downloadRepository.downloadTranslationPack(pack)
+                            if (res.isFailure) {
+                                snackbarHostState.showSnackbar("The download was incomplete. Try again.")
+                            }
+                        }
+                        container.downloadRepository.registerJob(pack.id, job)
+                    },
+                    onCancelDownload = {
+                        container.downloadRepository.cancelDownload(pack.id)
+                    },
+                    onDelete = {
+                        scope.launch {
+                            container.downloadRepository.deleteTranslationPack(pack)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackItemCard(
+    pack: TranslationPack,
+    isInstalled: Boolean,
+    isDownloading: Boolean,
+    progressPercent: Int,
+    isSelected: Boolean,
+    canSelectWithoutDownload: Boolean,
+    onSelect: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    Surface(
+        onClick = {
+            if (isInstalled || canSelectWithoutDownload) {
+                onSelect()
+            }
+        },
+        shape = RoundedCornerShape(QuranDimens.CardRadius),
+        color = if (isSelected) colors.primarySoft else colors.surface,
+        border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.divider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pack_${pack.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isInstalled || canSelectWithoutDownload) {
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onSelect,
+                    colors = RadioButtonDefaults.colors(selectedColor = colors.primary)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${pack.name} (${pack.language})",
+                    style = QuranTypographyTokens.Body,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "${pack.translator} • ${pack.license}",
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary
+                )
+            }
+            when {
+                isDownloading -> {
                     Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (pack.kind == "TRANSLATION" && isInstalled) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { scope.launch { container.preferences.setSelectedTranslationId(pack.id) } },
-                                colors = RadioButtonDefaults.colors(selectedColor = colors.primary)
+                        Text(
+                            text = "${progressPercent}%",
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.primary
+                        )
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.primary
+                        )
+                        IconButton(
+                            onClick = onCancelDownload,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_cancel),
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${pack.name} (${pack.language})",
-                                style = QuranTypographyTokens.Body,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = "${pack.translator} • ${pack.license}",
-                                style = QuranTypographyTokens.Caption,
-                                color = colors.textSecondary
-                            )
+                    }
+                }
+                !isInstalled -> {
+                    TextButton(onClick = onDownload) {
+                        Text("Download (~${formatBytesReadable(pack.approxSizeKb * 1024L)})", color = colors.primary)
+                    }
+                }
+                !pack.bundled -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = stringResource(R.string.already_downloaded_label),
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        TextButton(onClick = onDelete) {
+                            Text(stringResource(R.string.action_delete), color = colors.textSecondary)
                         }
-                        if (isDownloading) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.primary)
-                        } else if (!isInstalled) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    if (container.downloadRepository.checkNetworkPermission() == NetworkCheckResult.OFFLINE) {
-                                        snackbarHostState.showSnackbar(offlineMsg)
-                                        return@launch
-                                    }
-                                    downloadingState[pack.id] = true
-                                    val res = container.downloadRepository.downloadTranslationPack(pack)
-                                    downloadingState[pack.id] = false
-                                    if (res.isSuccess) {
-                                        installedState[pack.id] = true
-                                    } else {
-                                        snackbarHostState.showSnackbar("The download was incomplete. Try again.")
-                                    }
-                                }
-                            }) {
-                                Text("Download (~${pack.approxSizeKb} KB)", color = colors.primary)
-                            }
-                        } else if (!pack.bundled) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    container.downloadRepository.deleteTranslationPack(pack)
-                                    installedState[pack.id] = false
-                                    if (settings.selectedTranslationId == pack.id) {
-                                        container.preferences.setSelectedTranslationId("en.sahih")
-                                    }
-                                }
-                            }) {
-                                Text(stringResource(R.string.action_delete), color = colors.textSecondary)
-                            }
-                        }
+                    }
+                }
+                else -> {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.primarySoft
+                    ) {
+                        Text(
+                            text = stringResource(R.string.already_downloaded_label),
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
