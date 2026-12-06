@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -50,6 +51,7 @@ import com.example.data.prefs.UserSettings
 import com.example.feature.qibla.CityPickerDialog
 import com.example.ui.components.CardSection
 import com.example.ui.components.QuranPrimaryButton
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -101,7 +103,7 @@ fun WelcomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(appleBackdropBrush())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = QuranDimens.ScreenHorizontalPadding)
@@ -310,7 +312,7 @@ private fun LanguageOptionRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        color = if (selected) colors.primarySoft else colors.surface
+        color = if (selected) colors.primarySoft.copy(alpha = 0.72f) else Color.Transparent
     ) {
         Row(
             modifier = Modifier

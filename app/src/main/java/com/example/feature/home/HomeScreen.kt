@@ -50,8 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +84,7 @@ import com.example.ui.components.SurahRow
 import com.example.ui.components.appleBackdropBrush
 import com.example.ui.components.appleGlassBorderBrush
 import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -173,31 +178,27 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 24.dp + bottomChromePad)
         ) {
             item {
-                // Header band with sunlit mosque sky image fading cleanly into background
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.primary.copy(alpha = 0.05f))
-                ) {
+                // Header band with sunlit mosque sky image dissolving cleanly into backdrop
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
                         painter = painterResource(R.drawable.img_mosque_sky_header),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alpha = if (colors.isDark) 0.22f else 0.58f,
-                        modifier = Modifier.matchParentSize()
-                    )
-                    Box(
+                        alpha = if (colors.isDark) 0.24f else 0.56f,
                         modifier = Modifier
                             .matchParentSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.background.copy(alpha = 0.18f),
-                                        colors.background.copy(alpha = 0.72f),
-                                        colors.background
-                                    )
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0.0f to Color.Black,
+                                        0.55f to Color.Black.copy(alpha = 0.65f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
                                 )
-                            )
+                            }
                     )
 
                     Column(
@@ -273,125 +274,137 @@ fun HomeScreen(
                     "Al-Fatiha"
                 }
 
-                Surface(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = QuranDimens.ScreenHorizontalPadding)
                         .padding(top = 12.dp)
-                        .height(92.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable {
-                            onOpenReader(savedSurah?.id ?: 1, 1, savedPage)
-                        }
-                        .testTag("continue_reading_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
-                    shadowElevation = 7.dp
+                        .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
                 ) {
-                    Row(
+                    Surface(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                appleGlassFillBrush(
-                                    topAlphaLight = 0.82f,
-                                    bottomAlphaLight = 0.64f,
-                                    topAlphaDark = 0.70f,
-                                    bottomAlphaDark = 0.54f
-                                )
-                            )
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable {
+                                onOpenReader(savedSurah?.id ?: 1, 1, savedPage)
+                            }
+                            .testTag("continue_reading_card"),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
+                        shadowElevation = 0.dp
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(58.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.paper.copy(alpha = 0.9f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxSize()
+                                .background(
+                                    appleGlassFillBrush(
+                                        topAlphaLight = 0.80f,
+                                        bottomAlphaLight = 0.64f,
+                                        topAlphaDark = 0.74f,
+                                        bottomAlphaDark = 0.58f
+                                    )
+                                )
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.img_quran_book_icon),
                                 contentDescription = surahTitle,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                             )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (hasProgress) surahTitle else stringResource(R.string.start_reading),
-                                style = QuranTypographyTokens.SectionTitle,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = if (hasProgress) {
-                                    stringResource(R.string.page_of_604, savedPage, state.continueJuz)
-                                } else {
-                                    "$surahTitle • ${stringResource(R.string.page_of_604, 1, 1)}"
-                                },
-                                style = QuranTypographyTokens.Caption,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (showOpenTooltip) {
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.open_reading),
+                                    text = if (hasProgress) surahTitle else stringResource(R.string.start_reading),
+                                    style = QuranTypographyTokens.SectionTitle,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = if (hasProgress) {
+                                        stringResource(R.string.page_of_604, savedPage, state.continueJuz)
+                                    } else {
+                                        "$surahTitle • ${stringResource(R.string.page_of_604, 1, 1)}"
+                                    },
                                     style = QuranTypographyTokens.Caption,
-                                    color = colors.primary
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (showOpenTooltip) {
+                                    Text(
+                                        text = stringResource(R.string.open_reading),
+                                        style = QuranTypographyTokens.Caption,
+                                        color = colors.primary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            val playEnabled = hasProgress || state.isContinueAudioDownloaded
+                            val cd = stringResource(R.string.continue_reading)
+                            val playFill = if (playEnabled) {
+                                Brush.verticalGradient(
+                                    colors = listOf(colors.primary.copy(alpha = 0.94f), colors.primaryDark.copy(alpha = 0.98f))
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    colors = listOf(colors.chip.copy(alpha = 0.8f), colors.chip.copy(alpha = 0.65f))
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        val playEnabled = hasProgress || state.isContinueAudioDownloaded
-                        val cd = stringResource(R.string.continue_reading)
-                        val playFill = if (playEnabled) {
-                            Brush.verticalGradient(
-                                colors = listOf(colors.primary.copy(alpha = 0.90f), colors.primaryDark.copy(alpha = 0.96f))
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                colors = listOf(colors.chip.copy(alpha = 0.8f), colors.chip.copy(alpha = 0.65f))
-                            )
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .size(QuranDimens.PlayButtonSize)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    enabled = playEnabled,
-                                    onClick = {
-                                        viewModel.onContinuePlayOrOpen { sId, pg ->
-                                            onOpenReader(sId, 1, pg)
-                                        }
-                                    },
-                                    onLongClick = { showOpenTooltip = !showOpenTooltip }
-                                )
-                                .testTag("continue_play_button"),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(
-                                width = 0.9.dp,
-                                color = if (playEnabled) Color.White.copy(alpha = 0.35f) else colors.divider
-                            ),
-                            shadowElevation = if (playEnabled) 6.dp else 0.dp
-                        ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(playFill),
-                                contentAlignment = Alignment.Center
+                                    .size(QuranDimens.PlayButtonSize)
+                                    .then(
+                                        if (playEnabled) {
+                                            Modifier.appleOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.16f)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = cd,
-                                    tint = if (playEnabled) Color.White else colors.textTertiary,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            enabled = playEnabled,
+                                            onClick = {
+                                                viewModel.onContinuePlayOrOpen { sId, pg ->
+                                                    onOpenReader(sId, 1, pg)
+                                                }
+                                            },
+                                            onLongClick = { showOpenTooltip = !showOpenTooltip }
+                                        )
+                                        .testTag("continue_play_button"),
+                                    shape = CircleShape,
+                                    color = Color.Transparent,
+                                    border = BorderStroke(
+                                        width = 0.9.dp,
+                                        color = if (playEnabled) Color.White.copy(alpha = 0.35f) else colors.divider
+                                    ),
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(playFill),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = cd,
+                                            tint = if (playEnabled) Color.White else colors.textTertiary,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -442,7 +455,7 @@ fun HomeScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         QuickAccessTile(
                             icon = Icons.AutoMirrored.Outlined.MenuBook,
@@ -556,52 +569,62 @@ private fun QuickAccessTile(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "quick_tile_scale"
     )
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
+    Box(
         modifier = modifier
             .height(92.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-            },
-        shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent,
-        border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
-        shadowElevation = 4.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(appleGlassFillBrush())
-                .padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.primarySoft.copy(alpha = 0.80f),
-                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f)),
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
-            Spacer(modifier = Modifier.height(7.dp))
-            Text(
-                text = label,
-                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+    ) {
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(appleGlassFillBrush())
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primarySoft.copy(alpha = 0.80f),
+                    border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f)),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = colors.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(7.dp))
+                Text(
+                    text = label,
+                    style = QuranTypographyTokens.Caption.copy(
+                        fontSize = 11.5.sp,
+                        letterSpacing = (-0.2).sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

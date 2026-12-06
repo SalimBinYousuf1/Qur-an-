@@ -55,12 +55,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -94,19 +100,59 @@ fun appleBackdropBrush(): Brush {
     return if (colors.isDark) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF0E1511),
-                colors.background,
-                Color(0xFF101914)
+                Color(0xFF0C140F),
+                Color(0xFF121914),
+                Color(0xFF0D1510)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFF3F6F1),
-                colors.background,
-                Color(0xFFEDF2EC)
+                Color(0xFFE9F1EB),
+                Color(0xFFF2F6F2),
+                Color(0xFFE5EEE7)
             )
         )
+    }
+}
+
+/**
+ * Draws a soft drop shadow strictly OUTSIDE the rounded bounds using ClipOp.Difference so
+ * semi-transparent glass fills never suffer from muddy interior shadow bleed.
+ */
+fun Modifier.appleOuterShadow(
+    cornerRadius: Dp,
+    isDark: Boolean = false,
+    alpha: Float = if (isDark) 0.28f else 0.06f,
+    layers: Int = 3,
+    spreadStep: Dp = 1.6.dp,
+    offsetY: Dp = 2.dp
+): Modifier = this.drawBehind {
+    val radiusPx = cornerRadius.toPx()
+    val offsetYPx = offsetY.toPx()
+    val cardPath = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radiusPx, radiusPx)
+            )
+        )
+    }
+    clipPath(cardPath, clipOp = ClipOp.Difference) {
+        for (i in layers downTo 1) {
+            val spread = spreadStep.toPx() * i
+            val layerAlpha = alpha * (1f - (i - 1f) / layers.toFloat()) * 0.72f
+            val r = radiusPx + spread
+            drawRoundRect(
+                color = Color.Black.copy(alpha = layerAlpha),
+                topLeft = Offset(-spread * 0.55f, offsetYPx - spread * 0.18f),
+                size = Size(size.width + spread * 1.1f, size.height + spread * 1.04f),
+                cornerRadius = CornerRadius(r, r)
+            )
+        }
     }
 }
 
@@ -114,20 +160,20 @@ fun appleBackdropBrush(): Brush {
 fun appleGlassFillBrush(
     topAlphaLight: Float = 0.76f,
     bottomAlphaLight: Float = 0.60f,
-    topAlphaDark: Float = 0.66f,
-    bottomAlphaDark: Float = 0.50f
+    topAlphaDark: Float = 0.72f,
+    bottomAlphaDark: Float = 0.56f
 ): Brush {
     val colors = LocalQuranColors.current
     return Brush.verticalGradient(
         colors = if (colors.isDark) {
             listOf(
-                colors.surface.copy(alpha = topAlphaDark),
-                colors.surface.copy(alpha = bottomAlphaDark)
+                Color(0xFF1E2621).copy(alpha = topAlphaDark),
+                Color(0xFF171E1A).copy(alpha = bottomAlphaDark)
             )
         } else {
             listOf(
-                colors.surface.copy(alpha = topAlphaLight),
-                colors.surface.copy(alpha = bottomAlphaLight)
+                Color(0xFFFCFEFC).copy(alpha = topAlphaLight),
+                Color(0xFFF3F7F3).copy(alpha = bottomAlphaLight)
             )
         }
     )
@@ -145,9 +191,9 @@ fun appleGlassBorderBrush(): Brush {
             )
         } else {
             listOf(
-                Color.White.copy(alpha = 0.94f),
-                colors.divider.copy(alpha = 0.72f),
-                Color.White.copy(alpha = 0.50f)
+                Color.White.copy(alpha = 0.96f),
+                colors.divider.copy(alpha = 0.65f),
+                Color.White.copy(alpha = 0.52f)
             )
         }
     )
@@ -156,28 +202,59 @@ fun appleGlassBorderBrush(): Brush {
 @Composable
 fun QuranGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
-    shadowElevation: Dp = 6.dp,
+    cornerRadius: Dp = 20.dp,
+    shape: Shape = RoundedCornerShape(cornerRadius),
+    shadowElevation: Dp = 4.dp,
+    fillBrush: Brush = appleGlassFillBrush(),
+    borderBrush: Brush = appleGlassBorderBrush(),
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = Color.Transparent,
-        border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
-        shadowElevation = shadowElevation,
-        tonalElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(appleGlassFillBrush())
-                .let { mod ->
-                    if (colors.isDark) mod else mod
-                },
-            content = content
+    val outerMod = modifier
+        .fillMaxWidth()
+        .then(
+            if (shadowElevation > 0.dp) {
+                Modifier.appleOuterShadow(cornerRadius = cornerRadius, isDark = colors.isDark)
+            } else {
+                Modifier
+            }
         )
+    Box(modifier = outerMod) {
+        if (onClick != null) {
+            Surface(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = Color.Transparent,
+                border = BorderStroke(0.85.dp, borderBrush),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(fillBrush),
+                    content = content
+                )
+            }
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = Color.Transparent,
+                border = BorderStroke(0.85.dp, borderBrush),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(fillBrush),
+                    content = content
+                )
+            }
+        }
     }
 }
 
@@ -195,21 +272,26 @@ fun QuranSnackbarHost(
     ) { data ->
         val containerBrush = Brush.verticalGradient(
             colors = if (colors.isDark) {
-                listOf(Color(0xE61E3127), Color(0xF215241C))
+                listOf(Color(0xEB1E3127), Color(0xF515241C))
             } else {
-                listOf(colors.primaryDark.copy(alpha = 0.92f), colors.primaryDark.copy(alpha = 0.97f))
+                listOf(colors.primaryDark.copy(alpha = 0.94f), colors.primaryDark.copy(alpha = 0.98f))
             }
         )
         val borderColor = if (colors.isDark) colors.primary.copy(alpha = 0.55f) else GoldAccent.copy(alpha = 0.65f)
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color.Transparent,
-            border = BorderStroke(0.9.dp, borderColor),
-            shadowElevation = 10.dp,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("quran_snackbar")
+                .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, alpha = 0.14f)
         ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                border = BorderStroke(0.9.dp, borderColor),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quran_snackbar")
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -258,6 +340,7 @@ fun QuranSnackbarHost(
                 }
             }
         }
+        }
     }
 }
 
@@ -269,15 +352,20 @@ fun ActiveDownloadsCard(
 ) {
     if (activeDownloads.isEmpty()) return
     val colors = LocalQuranColors.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent,
-        border = BorderStroke(0.9.dp, colors.primary.copy(alpha = 0.40f)),
-        shadowElevation = 6.dp,
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("active_downloads_card")
+            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
     ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            border = BorderStroke(0.9.dp, colors.primary.copy(alpha = 0.40f)),
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("active_downloads_card")
+        ) {
         Column(
             modifier = Modifier
                 .background(
@@ -355,6 +443,7 @@ fun ActiveDownloadsCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -378,9 +467,9 @@ fun CircleIconButton(
     )
     val glassFill = Brush.verticalGradient(
         colors = if (colors.isDark) {
-            listOf(containerColor.copy(alpha = 0.68f), containerColor.copy(alpha = 0.50f))
+            listOf(containerColor.copy(alpha = 0.78f), containerColor.copy(alpha = 0.62f))
         } else {
-            listOf(containerColor.copy(alpha = 0.82f), containerColor.copy(alpha = 0.62f))
+            listOf(containerColor.copy(alpha = 0.86f), containerColor.copy(alpha = 0.72f))
         }
     )
     val rimBrush = Brush.verticalGradient(
@@ -391,32 +480,37 @@ fun CircleIconButton(
         }
     )
 
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
+    Box(
         modifier = modifier
             .size(QuranDimens.IconCircleSize)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-            },
-        shape = CircleShape,
-        color = Color.Transparent,
-        border = BorderStroke(0.85.dp, rimBrush),
-        shadowElevation = 4.dp
+            }
+            .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, spreadStep = 1.4.dp, offsetY = 1.5.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(glassFill),
-            contentAlignment = Alignment.Center
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = Modifier.fillMaxSize(),
+            shape = CircleShape,
+            color = Color.Transparent,
+            border = BorderStroke(0.85.dp, rimBrush),
+            shadowElevation = 0.dp
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(21.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassFill),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
         }
     }
 }
@@ -496,38 +590,49 @@ fun QuranPrimaryButton(
         )
     }
 
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(50),
-        color = Color.Transparent,
-        border = BorderStroke(
-            width = 0.9.dp,
-            color = if (enabled) Color.White.copy(alpha = 0.34f) else colors.divider
-        ),
-        shadowElevation = if (enabled) 6.dp else 0.dp,
+    Box(
         modifier = modifier
             .height(QuranDimens.PrimaryButtonHeight)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(glassFill)
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text,
-                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) Color.White else colors.textTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            .then(
+                if (enabled) {
+                    Modifier.appleOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark, alpha = 0.14f)
+                } else {
+                    Modifier
+                }
             )
+    ) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(50),
+            color = Color.Transparent,
+            border = BorderStroke(
+                width = 0.9.dp,
+                color = if (enabled) Color.White.copy(alpha = 0.34f) else colors.divider
+            ),
+            shadowElevation = 0.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassFill)
+                    .padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = text,
+                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (enabled) Color.White else colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -546,41 +651,46 @@ fun QuranOutlinedButton(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "outlined_btn_scale"
     )
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(50),
-        color = Color.Transparent,
-        border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
-        shadowElevation = 2.dp,
+    Box(
         modifier = modifier
             .height(QuranDimens.PrimaryButtonHeight)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .appleOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    appleGlassFillBrush(
-                        topAlphaLight = 0.72f,
-                        bottomAlphaLight = 0.54f,
-                        topAlphaDark = 0.58f,
-                        bottomAlphaDark = 0.44f
-                    )
-                )
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(50),
+            color = Color.Transparent,
+            border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Text(
-                text = text,
-                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        appleGlassFillBrush(
+                            topAlphaLight = 0.78f,
+                            bottomAlphaLight = 0.60f,
+                            topAlphaDark = 0.68f,
+                            bottomAlphaDark = 0.52f
+                        )
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = text,
+                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -594,23 +704,29 @@ fun CardSection(
     val colors = LocalQuranColors.current
     val fillBrush = Brush.verticalGradient(
         colors = if (colors.isDark) {
-            listOf(backgroundColor.copy(alpha = 0.66f), backgroundColor.copy(alpha = 0.50f))
+            listOf(backgroundColor.copy(alpha = 0.74f), backgroundColor.copy(alpha = 0.58f))
         } else {
-            listOf(backgroundColor.copy(alpha = 0.78f), backgroundColor.copy(alpha = 0.60f))
+            listOf(backgroundColor.copy(alpha = 0.78f), backgroundColor.copy(alpha = 0.62f))
         }
     )
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent,
-        border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
-        shadowElevation = 5.dp,
-        tonalElevation = 0.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
     ) {
-        Column(
-            modifier = Modifier.background(fillBrush),
-            content = content
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.background(fillBrush),
+                content = content
+            )
+        }
     }
 }
 
@@ -624,7 +740,7 @@ fun SegmentedControl(
     val colors = LocalQuranColors.current
     val trackFill = Brush.verticalGradient(
         colors = if (colors.isDark) {
-            listOf(colors.chip.copy(alpha = 0.70f), colors.chip.copy(alpha = 0.55f))
+            listOf(colors.chip.copy(alpha = 0.76f), colors.chip.copy(alpha = 0.60f))
         } else {
             listOf(colors.chip.copy(alpha = 0.78f), colors.chip.copy(alpha = 0.62f))
         }
@@ -633,49 +749,58 @@ fun SegmentedControl(
         colors = if (colors.isDark) {
             listOf(colors.primary.copy(alpha = 0.90f), colors.primaryDark.copy(alpha = 0.92f))
         } else {
-            listOf(Color.White.copy(alpha = 0.95f), colors.surface.copy(alpha = 0.88f))
+            listOf(Color.White.copy(alpha = 0.94f), colors.primarySoft.copy(alpha = 0.80f))
         }
     )
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp),
-        shape = RoundedCornerShape(50),
-        color = Color.Transparent,
-        border = BorderStroke(0.8.dp, appleGlassBorderBrush()),
-        shadowElevation = 2.dp
+            .height(46.dp)
+            .appleOuterShadow(cornerRadius = 23.dp, isDark = colors.isDark)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(trackFill)
-                .padding(3.5.dp)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(50),
+            color = Color.Transparent,
+            border = BorderStroke(0.8.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp
         ) {
-            val count = options.size.coerceAtLeast(1)
-            val segmentWidth = maxWidth / count
-            val indicatorOffset by animateDpAsState(
-                targetValue = segmentWidth * selectedIndex.coerceIn(0, count - 1),
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                label = "segment_indicator_offset"
-            )
-
-            // Sliding frosted glass pill thumb
-            Surface(
+            BoxWithConstraints(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(segmentWidth)
-                    .fillMaxHeight(),
-                shape = RoundedCornerShape(50),
-                color = Color.Transparent,
-                border = BorderStroke(
-                    width = 0.75.dp,
-                    color = if (colors.isDark) Color.White.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.95f)
-                ),
-                shadowElevation = 3.dp
+                    .fillMaxSize()
+                    .background(trackFill)
+                    .padding(3.5.dp)
             ) {
-                Box(modifier = Modifier.fillMaxSize().background(thumbFill))
-            }
+                val count = options.size.coerceAtLeast(1)
+                val segmentWidth = maxWidth / count
+                val indicatorOffset by animateDpAsState(
+                    targetValue = segmentWidth * selectedIndex.coerceIn(0, count - 1),
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                    label = "segment_indicator_offset"
+                )
+
+                // Sliding frosted glass pill thumb
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(segmentWidth)
+                        .fillMaxHeight()
+                        .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark, spreadStep = 1.dp, offsetY = 1.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(50),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            width = 0.75.dp,
+                            color = if (colors.isDark) Color.White.copy(alpha = 0.25f) else colors.primary.copy(alpha = 0.18f)
+                        ),
+                        shadowElevation = 0.dp
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize().background(thumbFill))
+                    }
+                }
 
             Row(modifier = Modifier.fillMaxSize()) {
                 options.forEachIndexed { index, label ->
@@ -707,6 +832,7 @@ fun SegmentedControl(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
                     }
                 }
             }
@@ -814,78 +940,85 @@ fun MiniPlayerBar(
     if (!state.isActive) return
     val colors = LocalQuranColors.current
     val frostedBrush = appleGlassFillBrush(
-        topAlphaLight = 0.80f,
-        bottomAlphaLight = 0.68f,
-        topAlphaDark = 0.72f,
-        bottomAlphaDark = 0.58f
+        topAlphaLight = 0.92f,
+        bottomAlphaLight = 0.86f,
+        topAlphaDark = 0.90f,
+        bottomAlphaDark = 0.84f
     )
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .padding(bottom = 8.dp)
-            .testTag("mini_player"),
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
-        shadowElevation = 10.dp
+            .appleOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.34f else 0.09f)
     ) {
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
-                .background(frostedBrush)
-                .clickable(onClick = onOpenPlayer)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .testTag("mini_player"),
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Transparent,
+            border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.surahName,
-                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${state.reciterName} • ${formatNumber(state.currentAyahNumber, isArabicUi)}/${formatNumber(state.totalAyahsInSurah, isArabicUi)}",
-                    style = QuranTypographyTokens.Caption,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                onClick = onTogglePlay,
-                shape = CircleShape,
-                color = colors.primarySoft.copy(alpha = 0.82f),
-                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.25f)),
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .testTag("mini_player_play_pause")
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .background(frostedBrush)
+                    .clickable(onClick = onOpenPlayer)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.surahName,
+                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${state.reciterName} • ${formatNumber(state.currentAyahNumber, isArabicUi)}/${formatNumber(state.totalAyahsInSurah, isArabicUi)}",
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    onClick = onTogglePlay,
+                    shape = CircleShape,
+                    color = colors.primarySoft.copy(alpha = 0.88f),
+                    border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.25f)),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("mini_player_play_pause")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(R.string.reader_play),
+                            tint = colors.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onStop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("mini_player_stop")
+                ) {
                     Icon(
-                        imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.reader_play),
-                        tint = colors.primary,
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-                onClick = onStop,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("mini_player_stop")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.action_close),
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
     }
@@ -907,10 +1040,10 @@ fun BottomTabBar(
 ) {
     val colors = LocalQuranColors.current
     val translucentBrush = appleGlassFillBrush(
-        topAlphaLight = 0.78f,
-        bottomAlphaLight = 0.66f,
-        topAlphaDark = 0.72f,
-        bottomAlphaDark = 0.56f
+        topAlphaLight = 0.92f,
+        bottomAlphaLight = 0.86f,
+        topAlphaDark = 0.90f,
+        bottomAlphaDark = 0.84f
     )
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
 
@@ -920,63 +1053,67 @@ fun BottomTabBar(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(QuranDimens.BottomTabBarHeight),
-            shape = RoundedCornerShape(32.dp),
-            color = Color.Transparent,
-            border = BorderStroke(0.95.dp, appleGlassBorderBrush()),
-            shadowElevation = 12.dp
+                .height(QuranDimens.BottomTabBarHeight)
+                .appleOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.36f else 0.10f)
         ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(translucentBrush)
-                    .padding(4.dp)
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(32.dp),
+                color = Color.Transparent,
+                border = BorderStroke(0.95.dp, appleGlassBorderBrush()),
+                shadowElevation = 0.dp
             ) {
-                val count = tabs.size.coerceAtLeast(1)
-                val tabWidth = maxWidth / count
-                val activeOffset by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                    label = "floating_tab_pill_offset"
-                )
-
-                // Sliding translucent glass active capsule
-                Surface(
+                BoxWithConstraints(
                     modifier = Modifier
-                        .offset(x = activeOffset)
-                        .width(tabWidth)
-                        .fillMaxHeight(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        color = if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.90f)
-                    ),
-                    shadowElevation = 2.dp
+                        .fillMaxSize()
+                        .background(translucentBrush)
+                        .padding(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = if (colors.isDark) {
-                                        listOf(
-                                            colors.primary.copy(alpha = 0.28f),
-                                            colors.primarySoft.copy(alpha = 0.40f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.90f),
-                                            colors.primarySoft.copy(alpha = 0.70f)
-                                        )
-                                    }
-                                )
-                            )
+                    val count = tabs.size.coerceAtLeast(1)
+                    val tabWidth = maxWidth / count
+                    val activeOffset by animateDpAsState(
+                        targetValue = tabWidth * selectedIndex,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                        label = "floating_tab_pill_offset"
                     )
-                }
+
+                    // Sliding translucent glass active capsule
+                    Surface(
+                        modifier = Modifier
+                            .offset(x = activeOffset)
+                            .width(tabWidth)
+                            .fillMaxHeight(),
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            width = 0.8.dp,
+                            color = if (colors.isDark) colors.primary.copy(alpha = 0.42f) else colors.primary.copy(alpha = 0.22f)
+                        ),
+                        shadowElevation = 0.dp
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = if (colors.isDark) {
+                                            listOf(
+                                                colors.primary.copy(alpha = 0.30f),
+                                                colors.primarySoft.copy(alpha = 0.42f)
+                                            )
+                                        } else {
+                                            listOf(
+                                                colors.primarySoft.copy(alpha = 0.90f),
+                                                Color.White.copy(alpha = 0.82f)
+                                            )
+                                        }
+                                    )
+                                )
+                        )
+                    }
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -1019,6 +1156,7 @@ fun BottomTabBar(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -291,7 +291,9 @@ fun QuranTabScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = colors.primary,
-                                    unfocusedBorderColor = colors.divider
+                                    unfocusedBorderColor = colors.divider,
+                                    focusedContainerColor = colors.surface.copy(alpha = 0.55f),
+                                    unfocusedContainerColor = colors.surface.copy(alpha = 0.35f)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()

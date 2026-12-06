@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -44,6 +46,7 @@ import com.example.ui.components.CardSection
 import com.example.ui.components.QuranOutlinedButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -59,14 +62,19 @@ fun AboutScreen(
     var showLicenses by remember { mutableStateOf(false) }
     val supportEmail = stringResource(R.string.support_email)
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.about_title),
-                onBack = onBack
-            )
-        },
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.about_title),
+                    onBack = onBack
+                )
+            },
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
@@ -180,6 +188,7 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(12.dp))
+        }
         }
     }
 

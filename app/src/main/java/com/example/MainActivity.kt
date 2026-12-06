@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -29,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -66,6 +69,7 @@ import com.example.ui.components.BottomTabBar
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TabItem
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranAppTheme
 import com.example.ui.theme.QuranDimens
@@ -179,10 +183,11 @@ fun QuranRootApp(container: AppContainer) {
                 0.dp
             }
 
+            val rootColors = LocalQuranColors.current
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(LocalQuranColors.current.background)
+                    .background(appleBackdropBrush())
             ) {
                 CompositionLocalProvider(LocalBottomChromePadding provides bottomChromePadding) {
                     NavHost(
@@ -415,8 +420,20 @@ fun QuranRootApp(container: AppContainer) {
                     }
                 }
                 if (showBottomChrome) {
+                    val dockScrimColor = if (rootColors.isDark) Color(0xFF0D1510) else Color(0xFFE7EFE9)
                     Column(
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        dockScrimColor.copy(alpha = 0.78f),
+                                        dockScrimColor.copy(alpha = 0.94f)
+                                    )
+                                )
+                            )
+                            .padding(top = 12.dp)
                     ) {
                         MiniPlayerBar(
                             state = audioState,

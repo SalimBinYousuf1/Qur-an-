@@ -3,6 +3,7 @@ package com.example.feature.notes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -41,8 +42,10 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.user.NoteEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -76,54 +79,59 @@ fun NotesScreen(
         val surahName = surahMap[note.surahId]?.nameTransliteration ?: "Surah ${note.surahId}"
         var text by remember(note.id) { mutableStateOf(note.text) }
 
-        Scaffold(
-            containerColor = colors.background,
-            topBar = {
-                StandardTopBar(
-                    title = "$surahName ${note.surahId}:${note.ayahNumber}",
-                    onBack = { editingNote = null }
-                )
-            },
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
-        ) { padding ->
-            Column(
+                .background(appleBackdropBrush())
+        ) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    StandardTopBar(
+                        title = "$surahName ${note.surahId}:${note.ayahNumber}",
+                        onBack = { editingNote = null }
+                    )
+                },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (editingAyahText.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(QuranDimens.CardRadius),
-                        color = colors.paper,
-                        border = BorderStroke(1.dp, colors.divider),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
-                            style = QuranTypographyTokens.quranText(24),
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text(stringResource(R.string.note_hint), color = colors.textTertiary) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.primary,
-                        unfocusedBorderColor = colors.divider
-                    ),
+                    .navigationBarsPadding()
+            ) { padding ->
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (editingAyahText.isNotBlank()) {
+                        QuranGlassCard {
+                            Text(
+                                text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
+                                style = QuranTypographyTokens.quranText(24),
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = { Text(stringResource(R.string.note_hint), color = colors.textTertiary) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.divider,
+                            focusedContainerColor = colors.surface.copy(alpha = 0.56f),
+                            unfocusedContainerColor = colors.surface.copy(alpha = 0.40f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -152,11 +160,12 @@ fun NotesScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
+    }
 
         if (showDeleteConfirm) {
             AlertDialog(
@@ -184,14 +193,19 @@ fun NotesScreen(
         return
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.notes_title),
-                onBack = onBack
-            )
-        },
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.notes_title),
+                    onBack = onBack
+                )
+            },
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
@@ -245,13 +259,9 @@ fun NotesScreen(
                         val dateStr = remember(note.updatedAt) {
                             DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(note.updatedAt))
                         }
-                        Surface(
+                        QuranGlassCard(
                             onClick = { editingNote = note },
-                            shape = RoundedCornerShape(QuranDimens.CardRadius),
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.divider),
-                            shadowElevation = 0.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            cornerRadius = 20.dp
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -282,6 +292,7 @@ fun NotesScreen(
                     }
                 }
             }
+        }
         }
     }
 }

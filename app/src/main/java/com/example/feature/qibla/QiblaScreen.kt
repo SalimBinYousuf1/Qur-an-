@@ -58,13 +58,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -105,9 +109,11 @@ import com.example.sensors.CompassReading
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.appleBackdropBrush
 import com.example.ui.components.appleGlassBorderBrush
 import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -249,31 +255,27 @@ fun QiblaScreen(
             .verticalScroll(rememberScrollState())
             .testTag("qibla_screen")
     ) {
-        // Header + Compass area with sunlit mosque sky backdrop
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.primary.copy(alpha = 0.05f))
-        ) {
+        // Header + Compass area with sunlit mosque sky backdrop fading seamlessly
+        Box(modifier = Modifier.fillMaxWidth()) {
             Image(
                 painter = painterResource(R.drawable.img_mosque_sky_header),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = if (colors.isDark) 0.20f else 0.55f,
-                modifier = Modifier.matchParentSize()
-            )
-            Box(
+                alpha = if (colors.isDark) 0.22f else 0.55f,
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                colors.background.copy(alpha = 0.22f),
-                                colors.background.copy(alpha = 0.55f),
-                                colors.background
-                            )
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Black,
+                                0.65f to Color.Black.copy(alpha = 0.65f),
+                                1.0f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
                         )
-                    )
+                    }
             )
 
             Column(
@@ -343,20 +345,17 @@ fun QiblaScreen(
                             .testTag("qibla_compass")
                     )
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(QuranDimens.CardRadius),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp)
+                    QuranGlassCard(
+                        modifier = Modifier.padding(vertical = 12.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.qibla_no_sensor),
                             style = QuranTypographyTokens.Body,
                             color = colors.textSecondary,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(20.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp)
                         )
                     }
                 }
@@ -373,33 +372,37 @@ fun QiblaScreen(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "qibla_pill_fg"
                 )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Transparent,
-                    border = BorderStroke(
-                        width = 0.9.dp,
-                        color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.28f)
-                    ),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.testTag("qibla_bearing_pill")
+                Box(
+                    modifier = Modifier.appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
                 ) {
-                    val pillText = when {
-                        qibla.isAtKaaba -> stringResource(R.string.qibla_at_kaaba)
-                        isAligned -> "${stringResource(R.string.qibla_aligned)} • ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
-                        else -> "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
-                    }
-                    Text(
-                        text = pillText,
-                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                        color = pillFg,
-                        modifier = Modifier
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(pillBg, pillBg.copy(alpha = (pillBg.alpha - 0.10f).coerceAtLeast(0.55f)))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            width = 0.9.dp,
+                            color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.28f)
+                        ),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.testTag("qibla_bearing_pill")
+                    ) {
+                        val pillText = when {
+                            qibla.isAtKaaba -> stringResource(R.string.qibla_at_kaaba)
+                            isAligned -> "${stringResource(R.string.qibla_aligned)} • ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                            else -> "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                        }
+                        Text(
+                            text = pillText,
+                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                            color = pillFg,
+                            modifier = Modifier
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(pillBg, pillBg.copy(alpha = (pillBg.alpha - 0.10f).coerceAtLeast(0.55f)))
+                                    )
                                 )
-                            )
-                            .padding(horizontal = 18.dp, vertical = 8.dp)
-                    )
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                        )
+                    }
                 }
 
                 if (compassReading.hasSensor && !qibla.isAtKaaba) {
@@ -477,47 +480,51 @@ fun QiblaScreen(
                             )
                         }
 
-                        Surface(
-                            onClick = { showCityPicker = true },
-                            shape = RoundedCornerShape(50),
-                            color = Color.Transparent,
-                            border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
-                            shadowElevation = 2.dp,
-                            modifier = Modifier.testTag("qibla_city_button")
+                        Box(
+                            modifier = Modifier.appleOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .background(
-                                        appleGlassFillBrush(
-                                            topAlphaLight = 0.72f,
-                                            bottomAlphaLight = 0.56f,
-                                            topAlphaDark = 0.58f,
-                                            bottomAlphaDark = 0.44f
-                                        )
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                onClick = { showCityPicker = true },
+                                shape = RoundedCornerShape(50),
+                                color = Color.Transparent,
+                                border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+                                shadowElevation = 0.dp,
+                                modifier = Modifier.testTag("qibla_city_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.LocationOn,
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = settings.selectedCityName,
-                                    style = QuranTypographyTokens.Label,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .background(
+                                            appleGlassFillBrush(
+                                                topAlphaLight = 0.78f,
+                                                bottomAlphaLight = 0.62f,
+                                                topAlphaDark = 0.68f,
+                                                bottomAlphaDark = 0.52f
+                                            )
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.LocationOn,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = settings.selectedCityName,
+                                        style = QuranTypographyTokens.Label,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -867,24 +874,30 @@ private fun QiblaCompassDial(
         }
 
         // Inner beveled dial with realistic Holy Kaaba centerpiece
-        Surface(
-            shape = CircleShape,
-            color = surfaceColor,
-            border = BorderStroke(
-                width = if (isAligned) 2.dp else 1.dp,
-                color = if (isAligned) GoldAccent else ringNeutral
-            ),
-            shadowElevation = 2.dp,
-            modifier = Modifier.size(148.dp)
+        Box(
+            modifier = Modifier
+                .size(148.dp)
+                .appleOuterShadow(cornerRadius = 74.dp, isDark = false)
         ) {
-            Image(
-                painter = painterResource(R.drawable.img_kaaba_center),
-                contentDescription = stringResource(R.string.qibla_title),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            )
+            Surface(
+                shape = CircleShape,
+                color = surfaceColor,
+                border = BorderStroke(
+                    width = if (isAligned) 2.dp else 1.dp,
+                    color = if (isAligned) GoldAccent else ringNeutral
+                ),
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_kaaba_center),
+                    contentDescription = stringResource(R.string.qibla_title),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                )
+            }
         }
     }
 }

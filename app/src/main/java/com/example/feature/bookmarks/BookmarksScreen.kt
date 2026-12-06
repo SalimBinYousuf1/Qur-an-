@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -55,8 +56,10 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.user.BookmarkEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -91,35 +94,40 @@ fun BookmarksScreen(
         }
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.bookmarks_title),
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("bookmarks_screen")
-    ) { padding ->
-        if (bookmarks.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.paper,
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f)),
-                    modifier = Modifier.size(92.dp)
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.bookmarks_title),
+                    onBack = onBack
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .testTag("bookmarks_screen")
+        ) { padding ->
+            if (bookmarks.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = colors.paper.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(92.dp)
+                    ) {
                     Image(
                         painter = painterResource(R.drawable.img_quran_book_icon),
                         contentDescription = stringResource(R.string.bookmarks_empty_title),
@@ -213,6 +221,7 @@ fun BookmarksScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -236,13 +245,9 @@ private fun BookmarkRowCard(
         "$surahName • Page ${bookmark.page}"
     }
 
-    Surface(
+    QuranGlassCard(
         onClick = onClick,
-        shape = RoundedCornerShape(QuranDimens.CardRadius),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.divider),
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
+        cornerRadius = 20.dp
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -252,7 +257,7 @@ private fun BookmarkRowCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(colors.primarySoft),
+                    .background(colors.primarySoft.copy(alpha = 0.85f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

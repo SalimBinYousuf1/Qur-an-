@@ -114,8 +114,10 @@ import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
+import com.example.ui.components.appleBackdropBrush
 import com.example.ui.components.appleGlassBorderBrush
 import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -235,10 +237,11 @@ fun ReaderScreen(
     }
 
     Scaffold(
-        containerColor = readerBg,
+        containerColor = if (isNight) ReaderNightNeutral else Color.Transparent,
         snackbarHost = { QuranSnackbarHost(snackbarHostState) },
         modifier = Modifier
             .fillMaxSize()
+            .then(if (isNight) Modifier else Modifier.background(appleBackdropBrush()))
             .testTag("reader_screen")
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -392,20 +395,24 @@ fun ReaderScreen(
                 } else {
                     appleGlassBorderBrush()
                 }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.85.dp, pillBorder),
-                    shadowElevation = 4.dp
+                Box(
+                    modifier = Modifier.appleOuterShadow(cornerRadius = 20.dp, isDark = isNight)
                 ) {
-                    Text(
-                        text = formatNumber(state.currentPage, isArabic),
-                        style = QuranTypographyTokens.Caption,
-                        color = if (isNight) GoldAccent else colors.primary,
-                        modifier = Modifier
-                            .background(pillFill)
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.85.dp, pillBorder),
+                        shadowElevation = 0.dp
+                    ) {
+                        Text(
+                            text = formatNumber(state.currentPage, isArabic),
+                            style = QuranTypographyTokens.Caption,
+                            color = if (isNight) GoldAccent else colors.primary,
+                            modifier = Modifier
+                                .background(pillFill)
+                                .padding(horizontal = 14.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
 
@@ -419,9 +426,16 @@ fun ReaderScreen(
                 val surahTitle = state.currentSurah?.let {
                     if (isArabic) it.nameArabic else it.nameTransliteration
                 } ?: ""
-                val topBarFill = Brush.verticalGradient(
-                    colors = listOf(barBg.copy(alpha = 0.88f), barBg.copy(alpha = 0.76f))
-                )
+                val topBarFill = if (isNight) {
+                    Brush.verticalGradient(listOf(barBg.copy(alpha = 0.90f), barBg.copy(alpha = 0.78f)))
+                } else {
+                    appleGlassFillBrush(
+                        topAlphaLight = 0.90f,
+                        bottomAlphaLight = 0.80f,
+                        topAlphaDark = 0.88f,
+                        bottomAlphaDark = 0.76f
+                    )
+                }
 
                 Column(
                     modifier = Modifier
@@ -518,109 +532,124 @@ fun ReaderScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                val dockFill = Brush.verticalGradient(
-                    colors = if (isNight) {
-                        listOf(barBg.copy(alpha = 0.86f), barBg.copy(alpha = 0.74f))
-                    } else {
-                        listOf(barBg.copy(alpha = 0.84f), barBg.copy(alpha = 0.70f))
-                    }
-                )
+                val dockFill = if (isNight) {
+                    Brush.verticalGradient(listOf(barBg.copy(alpha = 0.92f), barBg.copy(alpha = 0.86f)))
+                } else {
+                    appleGlassFillBrush(
+                        topAlphaLight = 0.92f,
+                        bottomAlphaLight = 0.84f,
+                        topAlphaDark = 0.90f,
+                        bottomAlphaDark = 0.82f
+                    )
+                }
                 val dockBorder = if (isNight) {
                     Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), barDivider))
                 } else {
                     appleGlassBorderBrush()
                 }
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.9.dp, dockBorder),
-                    shadowElevation = 12.dp,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("reader_bottom_bar")
+                        .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.36f else 0.10f)
                 ) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.9.dp, dockBorder),
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(dockFill)
-                            .height(70.dp)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceAround
+                            .testTag("reader_bottom_bar")
                     ) {
-                        ReaderBottomAction(
-                            icon = Icons.Outlined.ScreenRotation,
-                            label = stringResource(R.string.reader_rotate),
-                            tint = if (isLandscapeNow || requestedLandscape) colors.primary else barText,
-                            onClick = {
-                                val nextLandscape = !(isLandscapeNow || requestedLandscape)
-                                requestedLandscape = nextLandscape
-                                runCatching {
-                                    activity?.requestedOrientation = if (nextLandscape) {
-                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    } else {
-                                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("reader_rotate_button")
-                        )
-                        ReaderBottomAction(
-                            icon = Icons.Outlined.Search,
-                            label = stringResource(R.string.reader_search),
-                            tint = barText,
-                            onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
-                            modifier = Modifier.testTag("reader_search_button")
-                        )
-
-                        // Center 56dp glossy glass Play circle
-                        Surface(
-                            onClick = {
-                                viewModel.playFromPageTop { needsDownloadSurah ->
-                                    onOpenAudio(needsDownloadSurah)
-                                }
-                            },
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
-                            shadowElevation = 6.dp,
+                        Row(
                             modifier = Modifier
-                                .size(QuranDimens.PlayButtonSize)
-                                .testTag("reader_play_button")
+                                .fillMaxWidth()
+                                .background(dockFill)
+                                .height(70.dp)
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceAround
                         ) {
+                            ReaderBottomAction(
+                                icon = Icons.Outlined.ScreenRotation,
+                                label = stringResource(R.string.reader_rotate),
+                                tint = if (isLandscapeNow || requestedLandscape) colors.primary else barText,
+                                onClick = {
+                                    val nextLandscape = !(isLandscapeNow || requestedLandscape)
+                                    requestedLandscape = nextLandscape
+                                    runCatching {
+                                        activity?.requestedOrientation = if (nextLandscape) {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("reader_rotate_button")
+                            )
+                            ReaderBottomAction(
+                                icon = Icons.Outlined.Search,
+                                label = stringResource(R.string.reader_search),
+                                tint = barText,
+                                onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
+                                modifier = Modifier.testTag("reader_search_button")
+                            )
+
+                            // Center 56dp glossy glass Play circle
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(colors.primary, colors.primaryDark)
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
+                                    .size(QuranDimens.PlayButtonSize)
+                                    .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = 0.16f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(R.string.reader_play),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                Surface(
+                                    onClick = {
+                                        viewModel.playFromPageTop { needsDownloadSurah ->
+                                            onOpenAudio(needsDownloadSurah)
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("reader_play_button")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(colors.primary, colors.primaryDark)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = stringResource(R.string.reader_play),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        ReaderBottomAction(
-                            icon = Icons.Outlined.GridView,
-                            label = stringResource(R.string.reader_go_to),
-                            tint = barText,
-                            onClick = { viewModel.setShowGoToPage(true) },
-                            modifier = Modifier.testTag("reader_go_to_button")
-                        )
-                        ReaderBottomAction(
-                            icon = Icons.Outlined.MoreHoriz,
-                            label = stringResource(R.string.reader_more),
-                            tint = barText,
-                            onClick = { viewModel.setShowReaderSheet(true) },
-                            modifier = Modifier.testTag("reader_bottom_more_button")
-                        )
+                            ReaderBottomAction(
+                                icon = Icons.Outlined.GridView,
+                                label = stringResource(R.string.reader_go_to),
+                                tint = barText,
+                                onClick = { viewModel.setShowGoToPage(true) },
+                                modifier = Modifier.testTag("reader_go_to_button")
+                            )
+                            ReaderBottomAction(
+                                icon = Icons.Outlined.MoreHoriz,
+                                label = stringResource(R.string.reader_more),
+                                tint = barText,
+                                onClick = { viewModel.setShowReaderSheet(true) },
+                                modifier = Modifier.testTag("reader_bottom_more_button")
+                            )
+                        }
                     }
                 }
             }
@@ -961,7 +990,10 @@ private fun TextModeReaderContent(
 
     LazyColumn(
         modifier = modifier
-            .background(paperBg)
+            .then(
+                if (isNight) Modifier.background(paperBg)
+                else Modifier.background(appleBackdropBrush())
+            )
             .clickable(onClick = onTapBackground)
             .testTag("text_reader_list"),
         contentPadding = PaddingValues(

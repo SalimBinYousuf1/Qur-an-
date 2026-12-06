@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
@@ -89,11 +90,15 @@ import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -149,30 +154,34 @@ fun AudioHomeScreen(
         container.downloadRepository.calculateDownloadedAudioBytes()
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.audio_title),
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("audio_home_screen")
-    ) { padding ->
-        LazyColumn(
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.audio_title),
+                    onBack = onBack
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .background(appleBackdropBrush())
-                .padding(padding),
-            contentPadding = PaddingValues(
-                horizontal = QuranDimens.ScreenHorizontalPadding,
-                vertical = 12.dp
-            )
-        ) {
+                .navigationBarsPadding()
+                .testTag("audio_home_screen")
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(
+                    horizontal = QuranDimens.ScreenHorizontalPadding,
+                    vertical = 12.dp
+                )
+            ) {
             if (activeDownloads.isNotEmpty()) {
                 item(key = "active_downloads_banner") {
                     ActiveDownloadsCard(
@@ -233,47 +242,38 @@ fun AudioHomeScreen(
                 val packId = container.downloadRepository.audioPackId(reciter.id, surah.id)
                 val dl = downloadMap[packId]
                 val status = dl?.status
-                val isFirst = index == 0
-                val isLast = index == surahs.lastIndex
-                val shape = when {
-                    isFirst && isLast -> RoundedCornerShape(QuranDimens.CardRadius)
-                    isFirst -> RoundedCornerShape(topStart = QuranDimens.CardRadius, topEnd = QuranDimens.CardRadius)
-                    isLast -> RoundedCornerShape(bottomStart = QuranDimens.CardRadius, bottomEnd = QuranDimens.CardRadius)
-                    else -> RoundedCornerShape(0.dp)
-                }
 
-                Surface(
-                    shape = shape,
-                    color = colors.surface,
-                    border = BorderStroke(0.5.dp, colors.divider)
+                QuranGlassCard(
+                    cornerRadius = 20.dp,
+                    modifier = Modifier.padding(bottom = if (index < surahs.lastIndex) 9.dp else 0.dp)
                 ) {
-                    Column {
-                        SurahRow(
-                            surah = surah,
-                            isArabicUi = isArabic,
-                            onClick = {
-                                when (status) {
-                                    DownloadStatus.COMPLETED.name -> {
-                                        scope.launch {
-                                            val ok = container.audioController.playSurah(surah.id, 1, reciter.id)
-                                            if (ok) withContext(Dispatchers.Main) { onOpenPlayer() }
-                                        }
-                                    }
-                                    DownloadStatus.DOWNLOADING.name -> {
-                                        // Already downloading: avoid re-triggering download dialog
-                                    }
-                                    else -> {
-                                        downloadPromptSurah = surah
+                    SurahRow(
+                        surah = surah,
+                        isArabicUi = isArabic,
+                        onClick = {
+                            when (status) {
+                                DownloadStatus.COMPLETED.name -> {
+                                    scope.launch {
+                                        val ok = container.audioController.playSurah(surah.id, 1, reciter.id)
+                                        if (ok) withContext(Dispatchers.Main) { onOpenPlayer() }
                                     }
                                 }
-                            },
-                            trailingContent = {
-                                when (status) {
-                                    DownloadStatus.COMPLETED.name -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = colors.primarySoft
-                                        ) {
+                                DownloadStatus.DOWNLOADING.name -> {
+                                    // Already downloading: avoid re-triggering download dialog
+                                }
+                                else -> {
+                                    downloadPromptSurah = surah
+                                }
+                            }
+                        },
+                        trailingContent = {
+                            when (status) {
+                                DownloadStatus.COMPLETED.name -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = colors.primarySoft.copy(alpha = 0.85f),
+                                        border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f))
+                                    ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -331,16 +331,9 @@ fun AudioHomeScreen(
                                         )
                                     }
                                 }
-                            },
-                            modifier = Modifier.testTag("audio_surah_${surah.id}")
-                        )
-                        if (!isLast) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = colors.divider
-                            )
-                        }
-                    }
+                        },
+                        modifier = Modifier.testTag("audio_surah_${surah.id}")
+                    )
                 }
             }
 
@@ -375,6 +368,7 @@ fun AudioHomeScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -473,15 +467,20 @@ fun AudioPlayerScreen(
         }
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .testTag("audio_player_screen")
-    ) { padding ->
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .testTag("audio_player_screen")
+        ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -534,43 +533,50 @@ fun AudioPlayerScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Current Ayah card
-            Surface(
-                shape = RoundedCornerShape(QuranDimens.CardRadius),
-                color = colors.paper,
-                border = BorderStroke(1.dp, colors.divider),
+            // Current Ayah frosted glass card
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .appleOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_quran_book_icon),
-                        contentDescription = audioState.surahName,
-                        contentScale = ContentScale.Crop,
+                    Column(
                         modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = if (audioState.currentAyahText.isEmpty()) "—" else ArabicDiacriticsHelper.formatSilkDisplay(audioState.currentAyahText),
-                        style = QuranTypographyTokens.quranText(26),
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "${audioState.surahId}:${audioState.currentAyahNumber} / ${audioState.totalAyahsInSurah}",
-                        style = QuranTypographyTokens.Caption,
-                        color = colors.textSecondary
-                    )
+                            .fillMaxSize()
+                            .background(appleGlassFillBrush())
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.img_quran_book_icon),
+                            contentDescription = audioState.surahName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = if (audioState.currentAyahText.isEmpty()) "—" else ArabicDiacriticsHelper.formatSilkDisplay(audioState.currentAyahText),
+                            style = QuranTypographyTokens.quranText(26),
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "${audioState.surahId}:${audioState.currentAyahNumber} / ${audioState.totalAyahsInSurah}",
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
             }
 
@@ -638,21 +644,38 @@ fun AudioPlayerScreen(
                     )
                 }
 
-                Surface(
-                    onClick = { container.audioController.togglePlayPause() },
-                    shape = CircleShape,
-                    color = colors.primary,
+                Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .testTag("audio_player_play_pause")
+                        .appleOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = 0.16f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (audioState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.reader_play),
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
+                    Surface(
+                        onClick = { container.audioController.togglePlayPause() },
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.36f)),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("audio_player_play_pause")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(colors.primary.copy(alpha = 0.90f), colors.primaryDark.copy(alpha = 0.95f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (audioState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.reader_play),
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
                 }
 
@@ -723,6 +746,7 @@ fun AudioPlayerScreen(
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
+        }
     }
 }
 
@@ -738,76 +762,91 @@ fun ReciterScreen(
     val reciters = remember { container.catalogRepository.getReciters() }
     val isArabic = settings.language == "ar"
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.reciter_label),
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("reciter_screen")
-    ) { padding ->
-        LazyColumn(
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.reciter_label),
+                    onBack = onBack
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(reciters, key = { it.id }) { reciter ->
-                val selected = reciter.id == settings.selectedReciterId
-                val downloadedCount = downloads.count {
-                    it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.COMPLETED.name
-                }
-                val isDownloadingAny = downloads.any {
-                    it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.DOWNLOADING.name
-                }
-                Surface(
-                    onClick = {
-                        scope.launch {
-                            container.preferences.setReciterId(reciter.id)
-                            withContext(Dispatchers.Main) { onBack() }
-                        }
-                    },
-                    shape = RoundedCornerShape(QuranDimens.CardRadius),
-                    color = if (selected) colors.primarySoft else colors.surface,
-                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.divider),
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = reciter.displayName(isArabic),
-                                style = QuranTypographyTokens.Body,
-                                color = colors.textPrimary
-                            )
-                            val detailSuffix = when {
-                                isDownloadingAny -> stringResource(R.string.downloading_active_title)
-                                downloadedCount > 0 -> "${stringResource(R.string.already_downloaded_label)} ($downloadedCount)"
-                                else -> "${reciter.bitrateKbps} kbps"
+                .navigationBarsPadding()
+                .testTag("reciter_screen")
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(reciters, key = { it.id }) { reciter ->
+                    val selected = reciter.id == settings.selectedReciterId
+                    val downloadedCount = downloads.count {
+                        it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.COMPLETED.name
+                    }
+                    val isDownloadingAny = downloads.any {
+                        it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.DOWNLOADING.name
+                    }
+                    val cardFill = if (selected) {
+                        Brush.verticalGradient(
+                            colors = listOf(colors.primarySoft.copy(alpha = 0.88f), colors.primarySoft.copy(alpha = 0.68f))
+                        )
+                    } else {
+                        appleGlassFillBrush()
+                    }
+                    val cardBorder = if (selected) {
+                        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                    } else {
+                        appleGlassBorderBrush()
+                    }
+                    QuranGlassCard(
+                        onClick = {
+                            scope.launch {
+                                container.preferences.setReciterId(reciter.id)
+                                withContext(Dispatchers.Main) { onBack() }
                             }
-                            Text(
-                                text = "${reciter.displayStyle(isArabic)} • $detailSuffix",
-                                style = QuranTypographyTokens.Caption,
-                                color = if (downloadedCount > 0 || isDownloadingAny) colors.primary else colors.textSecondary
-                            )
-                        }
-                        if (selected) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.primary)
-                        } else if (downloadedCount > 0) {
-                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colors.primary)
-                        } else if (isDownloadingAny) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
-                        } else {
-                            Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = colors.textSecondary)
+                        },
+                        fillBrush = cardFill,
+                        borderBrush = cardBorder
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = reciter.displayName(isArabic),
+                                    style = QuranTypographyTokens.Body,
+                                    color = colors.textPrimary
+                                )
+                                val detailSuffix = when {
+                                    isDownloadingAny -> stringResource(R.string.downloading_active_title)
+                                    downloadedCount > 0 -> "${stringResource(R.string.already_downloaded_label)} ($downloadedCount)"
+                                    else -> "${reciter.bitrateKbps} kbps"
+                                }
+                                Text(
+                                    text = "${reciter.displayStyle(isArabic)} • $detailSuffix",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = if (downloadedCount > 0 || isDownloadingAny) colors.primary else colors.textSecondary
+                                )
+                            }
+                            if (selected) {
+                                Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.primary)
+                            } else if (downloadedCount > 0) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colors.primary)
+                            } else if (isDownloadingAny) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
+                            } else {
+                                Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = colors.textSecondary)
+                            }
                         }
                     }
                 }
@@ -831,96 +870,112 @@ fun DownloadsScreen(
     }
     var confirmDeletePack by remember { mutableStateOf<DownloadEntity?>(null) }
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.downloads_title),
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("downloads_screen")
-    ) { padding ->
-        if (visibleDownloads.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No downloaded packs yet.",
-                    style = QuranTypographyTokens.Body,
-                    color = colors.textSecondary
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.downloads_title),
+                    onBack = onBack
                 )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(visibleDownloads, key = { "${it.kind}_${it.packId}" }) { item ->
-                    val isDownloading = item.status == DownloadStatus.DOWNLOADING.name
-                    Surface(
-                        shape = RoundedCornerShape(QuranDimens.CardRadius),
-                        color = if (isDownloading) colors.primarySoft else colors.surface,
-                        border = BorderStroke(1.dp, if (isDownloading) colors.primary.copy(alpha = 0.45f) else colors.divider),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = QuranTypographyTokens.Body,
-                                        color = colors.textPrimary
-                                    )
-                                    val statusText = if (isDownloading) {
-                                        stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100))
-                                    } else {
-                                        "${item.kind.lowercase().replaceFirstChar { it.uppercase() }} • ${formatBytesReadable(item.sizeBytes)} • ${stringResource(R.string.already_downloaded_label)}"
-                                    }
-                                    Text(
-                                        text = statusText,
-                                        style = QuranTypographyTokens.Caption,
-                                        color = if (isDownloading) colors.primary else colors.textSecondary
-                                    )
-                                }
-                                if (isDownloading) {
-                                    TextButton(onClick = { container.downloadRepository.cancelDownload(item.packId) }) {
-                                        Text(stringResource(R.string.action_cancel), color = colors.primary)
-                                    }
-                                } else {
-                                    IconButton(onClick = { confirmDeletePack = item }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = stringResource(R.string.action_delete),
-                                            tint = colors.textSecondary
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .testTag("downloads_screen")
+        ) { padding ->
+            if (visibleDownloads.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No downloaded packs yet.",
+                        style = QuranTypographyTokens.Body,
+                        color = colors.textSecondary
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(visibleDownloads, key = { "${it.kind}_${it.packId}" }) { item ->
+                        val isDownloading = item.status == DownloadStatus.DOWNLOADING.name
+                        val cardFill = if (isDownloading) {
+                            Brush.verticalGradient(
+                                colors = listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f))
+                            )
+                        } else {
+                            appleGlassFillBrush()
+                        }
+                        val cardBorder = if (isDownloading) {
+                            Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.55f), colors.primary.copy(alpha = 0.25f)))
+                        } else {
+                            appleGlassBorderBrush()
+                        }
+                        QuranGlassCard(
+                            fillBrush = cardFill,
+                            borderBrush = cardBorder
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = QuranTypographyTokens.Body,
+                                            color = colors.textPrimary
+                                        )
+                                        val statusText = if (isDownloading) {
+                                            stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100))
+                                        } else {
+                                            "${item.kind.lowercase().replaceFirstChar { it.uppercase() }} • ${formatBytesReadable(item.sizeBytes)} • ${stringResource(R.string.already_downloaded_label)}"
+                                        }
+                                        Text(
+                                            text = statusText,
+                                            style = QuranTypographyTokens.Caption,
+                                            color = if (isDownloading) colors.primary else colors.textSecondary
                                         )
                                     }
+                                    if (isDownloading) {
+                                        TextButton(onClick = { container.downloadRepository.cancelDownload(item.packId) }) {
+                                            Text(stringResource(R.string.action_cancel), color = colors.primary)
+                                        }
+                                    } else {
+                                        IconButton(onClick = { confirmDeletePack = item }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = stringResource(R.string.action_delete),
+                                                tint = colors.textSecondary
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            if (isDownloading) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
-                                    color = colors.primary,
-                                    trackColor = colors.surface,
-                                    strokeCap = StrokeCap.Round,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                )
+                                if (isDownloading) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    LinearProgressIndicator(
+                                        progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
+                                        color = colors.primary,
+                                        trackColor = colors.surface.copy(alpha = 0.60f),
+                                        strokeCap = StrokeCap.Round,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
                             }
                         }
                     }

@@ -63,6 +63,10 @@ import com.example.data.quran.SearchHit
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -208,7 +212,7 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(appleBackdropBrush())
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("search_screen")
@@ -226,43 +230,57 @@ fun SearchScreen(
                 modifier = Modifier.testTag("search_back")
             )
             Spacer(modifier = Modifier.width(10.dp))
-            TextField(
-                value = state.query,
-                onValueChange = viewModel::onQueryChange,
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.search_hint),
-                        style = QuranTypographyTokens.Body,
-                        color = colors.textTertiary
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textSecondary)
-                },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
-                        }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { viewModel.submitNow() }),
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = colors.chip,
-                    unfocusedContainerColor = colors.chip,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary
-                ),
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
-                    .testTag("search_input")
-            )
+                    .appleOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextField(
+                        value = state.query,
+                        onValueChange = viewModel::onQueryChange,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.search_hint),
+                                style = QuranTypographyTokens.Body,
+                                color = colors.textTertiary
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textSecondary)
+                        },
+                        trailingIcon = {
+                            if (state.query.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitNow() }),
+                        shape = RoundedCornerShape(28.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = colors.surface.copy(alpha = 0.78f),
+                            unfocusedContainerColor = colors.surface.copy(alpha = 0.62f),
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("search_input")
+                    )
+                }
+            }
         }
 
         Row(
@@ -276,7 +294,8 @@ fun SearchScreen(
                 onClick = { viewModel.onTargetChange(SearchTarget.ARABIC) },
                 label = { Text(stringResource(R.string.search_in_arabic), style = QuranTypographyTokens.Label) },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.primarySoft,
+                    containerColor = colors.surface.copy(alpha = 0.56f),
+                    selectedContainerColor = colors.primarySoft.copy(alpha = 0.85f),
                     selectedLabelColor = colors.primary
                 ),
                 modifier = Modifier.testTag("chip_search_arabic")
@@ -286,7 +305,8 @@ fun SearchScreen(
                 onClick = { viewModel.onTargetChange(SearchTarget.TRANSLATION) },
                 label = { Text(stringResource(R.string.search_in_translation), style = QuranTypographyTokens.Label) },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.primarySoft,
+                    containerColor = colors.surface.copy(alpha = 0.56f),
+                    selectedContainerColor = colors.primarySoft.copy(alpha = 0.85f),
                     selectedLabelColor = colors.primary
                 ),
                 modifier = Modifier.testTag("chip_search_translation")
@@ -349,15 +369,10 @@ private fun SearchResultCard(
     onClick: () -> Unit
 ) {
     val colors = LocalQuranColors.current
-    Surface(
+    QuranGlassCard(
         onClick = onClick,
-        shape = RoundedCornerShape(QuranDimens.CardRadius),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.divider),
-        shadowElevation = 0.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("search_hit_${hit.surahId}_${hit.number}")
+        cornerRadius = 20.dp,
+        modifier = Modifier.testTag("search_hit_${hit.surahId}_${hit.number}")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

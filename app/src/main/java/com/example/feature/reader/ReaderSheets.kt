@@ -87,6 +87,7 @@ import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appleGlassBorderBrush
 import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -316,45 +317,51 @@ private fun ReaderGridTile(
             bottomAlphaDark = 0.46f
         )
     }
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(76.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = Color.Transparent,
-        border = BorderStroke(
-            width = 0.85.dp,
-            brush = if (active) {
-                Brush.verticalGradient(
-                    listOf(colors.primary.copy(alpha = 0.48f), colors.primary.copy(alpha = 0.24f))
-                )
-            } else {
-                appleGlassBorderBrush()
-            }
-        ),
-        shadowElevation = 2.dp
+    Box(
+        modifier = modifier
+            .height(76.dp)
+            .appleOuterShadow(cornerRadius = 16.dp, isDark = colors.isDark)
     ) {
-        Column(
-            modifier = Modifier
-                .background(fillBrush)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.height(76.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = Color.Transparent,
+            border = BorderStroke(
+                width = 0.85.dp,
+                brush = if (active) {
+                    Brush.verticalGradient(
+                        listOf(colors.primary.copy(alpha = 0.48f), colors.primary.copy(alpha = 0.24f))
+                    )
+                } else {
+                    appleGlassBorderBrush()
+                }
+            ),
+            shadowElevation = 0.dp
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) colors.primary else colors.textPrimary,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = label,
-                style = QuranTypographyTokens.Caption,
-                color = if (active) colors.primary else colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Column(
+                modifier = Modifier
+                    .background(fillBrush)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (active) colors.primary else colors.textPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = label,
+                    style = QuranTypographyTokens.Caption,
+                    color = if (active) colors.primary else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

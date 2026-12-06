@@ -78,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -108,8 +109,12 @@ import com.example.feature.qibla.PrayerScheduler
 import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
+import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appleGlassBorderBrush
+import com.example.ui.components.appleGlassFillBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -200,11 +205,16 @@ fun SettingsScreen(
     val audioBytes = remember(downloads) { container.downloadRepository.calculateDownloadedAudioBytes() }
     val pagesBytes = remember { container.downloadRepository.calculateInstalledPagesSizeBytes() }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
-        topBar = {
-            Column(modifier = Modifier.background(colors.background)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+            topBar = {
+                Column(modifier = Modifier.background(Color.Transparent)) {
                 StandardTopBar(
                     title = stringResource(R.string.settings_title),
                     onBack = onBack,
@@ -578,6 +588,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+        }
     }
 
     // Pickers
@@ -791,20 +802,25 @@ fun TranslationScreen(
     }
     val offlineMsg = stringResource(R.string.offline_download_msg)
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { QuranSnackbarHost(snackbarHostState) },
-        topBar = {
-            StandardTopBar(
-                title = stringResource(R.string.section_translation),
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("translation_screen")
-    ) { padding ->
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
+            topBar = {
+                StandardTopBar(
+                    title = stringResource(R.string.section_translation),
+                    onBack = onBack
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .testTag("translation_screen")
+        ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -832,12 +848,20 @@ fun TranslationScreen(
 
             item(key = "translation_none") {
                 val noneSelected = settings.selectedTranslationId == "none"
-                Surface(
+                val cardFill = if (noneSelected) {
+                    Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+                } else {
+                    appleGlassFillBrush()
+                }
+                val cardBorder = if (noneSelected) {
+                    Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                } else {
+                    appleGlassBorderBrush()
+                }
+                QuranGlassCard(
                     onClick = { scope.launch { container.preferences.setSelectedTranslationId("none") } },
-                    shape = RoundedCornerShape(QuranDimens.CardRadius),
-                    color = if (noneSelected) colors.primarySoft else colors.surface,
-                    border = BorderStroke(1.dp, if (noneSelected) colors.primary else colors.divider),
-                    modifier = Modifier.fillMaxWidth()
+                    fillBrush = cardFill,
+                    borderBrush = cardBorder
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -949,6 +973,7 @@ fun TranslationScreen(
                 )
             }
         }
+        }
     }
 }
 
@@ -966,18 +991,25 @@ private fun PackItemCard(
     onDelete: () -> Unit
 ) {
     val colors = LocalQuranColors.current
-    Surface(
+    val cardFill = if (isSelected) {
+        Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+    } else {
+        appleGlassFillBrush()
+    }
+    val cardBorder = if (isSelected) {
+        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+    } else {
+        appleGlassBorderBrush()
+    }
+    QuranGlassCard(
         onClick = {
             if (isInstalled || canSelectWithoutDownload) {
                 onSelect()
             }
         },
-        shape = RoundedCornerShape(QuranDimens.CardRadius),
-        color = if (isSelected) colors.primarySoft else colors.surface,
-        border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.divider),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("pack_${pack.id}")
+        fillBrush = cardFill,
+        borderBrush = cardBorder,
+        modifier = Modifier.testTag("pack_${pack.id}")
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -1056,7 +1088,7 @@ private fun PackItemCard(
                 else -> {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = colors.primarySoft
+                        color = colors.primarySoft.copy(alpha = 0.85f)
                     ) {
                         Text(
                             text = stringResource(R.string.already_downloaded_label),
@@ -1080,58 +1112,72 @@ fun CalculationMethodScreen(
     val scope = rememberCoroutineScope()
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            StandardTopBar(
-                title = "Calculation Method",
-                onBack = onBack
-            )
-        },
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .testTag("calculation_method_screen")
-    ) { padding ->
-        LazyColumn(
+            .background(appleBackdropBrush())
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                StandardTopBar(
+                    title = "Calculation Method",
+                    onBack = onBack
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(CalculationMethod.entries, key = { it.id }) { method ->
-                val selected = settings.calculationMethod == method.id
-                Surface(
-                    onClick = {
-                        scope.launch {
-                            container.preferences.setCalculationMethod(method.id)
-                            withContext(Dispatchers.Main) { onBack() }
-                        }
-                    },
-                    shape = RoundedCornerShape(QuranDimens.CardRadius),
-                    color = if (selected) colors.primarySoft else colors.surface,
-                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.divider),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                .navigationBarsPadding()
+                .testTag("calculation_method_screen")
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(CalculationMethod.entries, key = { it.id }) { method ->
+                    val selected = settings.calculationMethod == method.id
+                    val cardFill = if (selected) {
+                        Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+                    } else {
+                        appleGlassFillBrush()
+                    }
+                    val cardBorder = if (selected) {
+                        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                    } else {
+                        appleGlassBorderBrush()
+                    }
+                    QuranGlassCard(
+                        onClick = {
+                            scope.launch {
+                                container.preferences.setCalculationMethod(method.id)
+                                withContext(Dispatchers.Main) { onBack() }
+                            }
+                        },
+                        fillBrush = cardFill,
+                        borderBrush = cardBorder
                     ) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = {
-                                scope.launch {
-                                    container.preferences.setCalculationMethod(method.id)
-                                    withContext(Dispatchers.Main) { onBack() }
-                                }
-                            },
-                            colors = RadioButtonDefaults.colors(selectedColor = colors.primary)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(method.displayName, style = QuranTypographyTokens.Body, color = colors.textPrimary)
-                            Text(method.regionDescription, style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    scope.launch {
+                                        container.preferences.setCalculationMethod(method.id)
+                                        withContext(Dispatchers.Main) { onBack() }
+                                    }
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = colors.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(method.displayName, style = QuranTypographyTokens.Body, color = colors.textPrimary)
+                                Text(method.regionDescription, style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+                            }
                         }
                     }
                 }
