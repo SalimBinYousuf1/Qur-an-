@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -92,6 +91,7 @@ import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.QuranSnackbarHost
@@ -274,8 +274,9 @@ fun AudioHomeScreen(
                                 DownloadStatus.COMPLETED.name -> {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = colors.primarySoft.copy(alpha = 0.85f),
-                                        border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f))
+                                        color = colors.primarySoft,
+                                        border = BorderStroke(1.dp, colors.divider),
+                                        tonalElevation = 0.dp
                                     ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -395,61 +396,71 @@ fun AudioHomeScreen(
                 dragHandle = null,
                 shape = sheetShape
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface, sheetShape)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                        .testTag("audio_download_sheet"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = sheetShape,
+                    color = colors.surface,
+                    contentColor = colors.textPrimary,
+                    border = BorderStroke(1.dp, colors.divider),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 16.dp
                 ) {
-                    QuranSheetDragHandle()
-                    Text(
-                        text = stringResource(
-                            R.string.download_surah_title,
-                            if (isArabic) surah.nameArabic else surah.nameTransliteration,
-                            sizeText
-                        ),
-                        style = QuranTypographyTokens.SectionTitle,
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = reciter.displayName(isArabic),
-                        style = QuranTypographyTokens.Body,
-                        color = colors.textSecondary
-                    )
-                    QuranPrimaryButton(
-                        text = stringResource(R.string.download_action),
-                        onClick = {
-                            downloadPromptSurah = null
-                            val job = scope.launch {
-                                when (container.downloadRepository.checkNetworkPermission()) {
-                                    NetworkCheckResult.OFFLINE -> {
-                                        snackbarHostState.showSnackbar(offlineMsg)
-                                    }
-                                    NetworkCheckResult.WIFI_REQUIRED -> {
-                                        snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                                    }
-                                    NetworkCheckResult.OK -> {
-                                        val result = container.downloadRepository.downloadSurahAudio(reciter, surah.id)
-                                        if (result.isFailure) {
-                                            snackbarHostState.showSnackbar(incompleteMsg)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface, sheetShape)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("audio_download_sheet"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuranSheetDragHandle()
+                        Text(
+                            text = stringResource(
+                                R.string.download_surah_title,
+                                if (isArabic) surah.nameArabic else surah.nameTransliteration,
+                                sizeText
+                            ),
+                            style = QuranTypographyTokens.SectionTitle,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = reciter.displayName(isArabic),
+                            style = QuranTypographyTokens.Body,
+                            color = colors.textSecondary
+                        )
+                        QuranPrimaryButton(
+                            text = stringResource(R.string.download_action),
+                            onClick = {
+                                downloadPromptSurah = null
+                                val job = scope.launch {
+                                    when (container.downloadRepository.checkNetworkPermission()) {
+                                        NetworkCheckResult.OFFLINE -> {
+                                            snackbarHostState.showSnackbar(offlineMsg)
+                                        }
+                                        NetworkCheckResult.WIFI_REQUIRED -> {
+                                            snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                                        }
+                                        NetworkCheckResult.OK -> {
+                                            val result = container.downloadRepository.downloadSurahAudio(reciter, surah.id)
+                                            if (result.isFailure) {
+                                                snackbarHostState.showSnackbar(incompleteMsg)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            container.downloadRepository.registerJob(packId, job)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("audio_confirm_download")
-                    )
-                    TextButton(
-                        onClick = { downloadPromptSurah = null },
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    ) {
-                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                                container.downloadRepository.registerJob(packId, job)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("audio_confirm_download")
+                        )
+                        TextButton(
+                            onClick = { downloadPromptSurah = null },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                        }
                     }
                 }
             }
@@ -664,9 +675,10 @@ fun AudioPlayerScreen(
                     Surface(
                         onClick = { container.audioController.togglePlayPause() },
                         shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.36f)),
+                        color = colors.primaryDark,
+                        border = BorderStroke(1.dp, colors.primaryDark),
                         shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("audio_player_play_pause")
@@ -676,7 +688,7 @@ fun AudioPlayerScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(colors.primary.copy(alpha = 0.90f), colors.primaryDark.copy(alpha = 0.95f))
+                                        colors = listOf(colors.primary, colors.primaryDark)
                                     )
                                 ),
                             contentAlignment = Alignment.Center
@@ -809,13 +821,13 @@ fun ReciterScreen(
                     }
                     val cardFill = if (selected) {
                         Brush.verticalGradient(
-                            colors = listOf(colors.primarySoft.copy(alpha = 0.88f), colors.primarySoft.copy(alpha = 0.68f))
+                            colors = listOf(colors.primarySoft, colors.surface)
                         )
                     } else {
                         appleGlassFillBrush()
                     }
                     val cardBorder = if (selected) {
-                        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                        Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
                     } else {
                         appleGlassBorderBrush()
                     }
@@ -926,13 +938,13 @@ fun DownloadsScreen(
                         val isDownloading = item.status == DownloadStatus.DOWNLOADING.name
                         val cardFill = if (isDownloading) {
                             Brush.verticalGradient(
-                                colors = listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f))
+                                colors = listOf(colors.primarySoft, colors.surface)
                             )
                         } else {
                             appleGlassFillBrush()
                         }
                         val cardBorder = if (isDownloading) {
-                            Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.55f), colors.primary.copy(alpha = 0.25f)))
+                            Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
                         } else {
                             appleGlassBorderBrush()
                         }
@@ -980,7 +992,7 @@ fun DownloadsScreen(
                                     LinearProgressIndicator(
                                         progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
                                         color = colors.primary,
-                                        trackColor = colors.surface.copy(alpha = 0.60f),
+                                        trackColor = colors.surface,
                                         strokeCap = StrokeCap.Round,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -997,12 +1009,8 @@ fun DownloadsScreen(
     }
 
     confirmDeletePack?.let { pack ->
-        AlertDialog(
+        QuranOpaqueDialog(
             onDismissRequest = { confirmDeletePack = null },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            tonalElevation = 0.dp,
             title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body, color = colors.textSecondary) },
             confirmButton = {

@@ -49,7 +49,7 @@ val LocalQuranColors = staticCompositionLocalOf {
     )
 }
 
-private val LightExtendedColors = QuranExtendedColors(
+internal val LightExtendedColors = QuranExtendedColors(
     background = BackgroundLight,
     surface = SurfaceLight,
     paper = PaperLight,
@@ -65,7 +65,7 @@ private val LightExtendedColors = QuranExtendedColors(
     isDark = false
 )
 
-private val DarkExtendedColors = QuranExtendedColors(
+internal val DarkExtendedColors = QuranExtendedColors(
     background = BackgroundDark,
     surface = SurfaceDark,
     paper = PaperDark,

@@ -291,21 +291,16 @@ fun HomeScreen(
                             }
                             .testTag("continue_reading_card"),
                         shape = RoundedCornerShape(22.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(0.9.dp, appleGlassBorderBrush()),
-                        shadowElevation = 0.dp
+                        color = colors.surface,
+                        contentColor = colors.textPrimary,
+                        border = BorderStroke(1.dp, colors.divider),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(
-                                    appleGlassFillBrush(
-                                        topAlphaLight = 0.80f,
-                                        bottomAlphaLight = 0.64f,
-                                        topAlphaDark = 0.74f,
-                                        bottomAlphaDark = 0.58f
-                                    )
-                                )
+                                .background(colors.surface)
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -351,11 +346,11 @@ fun HomeScreen(
                             val cd = stringResource(R.string.continue_reading)
                             val playFill = if (playEnabled) {
                                 Brush.verticalGradient(
-                                    colors = listOf(colors.primary.copy(alpha = 0.94f), colors.primaryDark.copy(alpha = 0.98f))
+                                    colors = listOf(colors.primary, colors.primaryDark)
                                 )
                             } else {
                                 Brush.verticalGradient(
-                                    colors = listOf(colors.chip.copy(alpha = 0.8f), colors.chip.copy(alpha = 0.65f))
+                                    colors = listOf(colors.chip, colors.chip)
                                 )
                             }
                             Box(
@@ -384,12 +379,13 @@ fun HomeScreen(
                                         )
                                         .testTag("continue_play_button"),
                                     shape = CircleShape,
-                                    color = Color.Transparent,
+                                    color = if (playEnabled) colors.primaryDark else colors.chip,
                                     border = BorderStroke(
-                                        width = 0.9.dp,
-                                        color = if (playEnabled) Color.White.copy(alpha = 0.35f) else colors.divider
+                                        width = 1.dp,
+                                        color = if (playEnabled) colors.primaryDark else colors.divider
                                     ),
-                                    shadowElevation = 0.dp
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -583,23 +579,26 @@ private fun QuickAccessTile(
             interactionSource = interactionSource,
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(20.dp),
-            color = Color.Transparent,
-            border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
-            shadowElevation = 0.dp
+            color = colors.surface,
+            contentColor = colors.textPrimary,
+            border = BorderStroke(1.dp, appleGlassBorderBrush()),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(appleGlassFillBrush())
+                    .background(colors.surface)
                     .padding(horizontal = 4.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = colors.primarySoft.copy(alpha = 0.80f),
-                    border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f)),
+                    color = colors.primarySoft,
+                    border = BorderStroke(1.dp, colors.divider),
                     shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {

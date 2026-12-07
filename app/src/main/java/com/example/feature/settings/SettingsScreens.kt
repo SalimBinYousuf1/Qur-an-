@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +59,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
@@ -110,6 +110,7 @@ import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appleBackdropBrush
@@ -237,6 +238,14 @@ fun SettingsScreen(
                         placeholder = { Text("Search settings…", color = colors.textTertiary) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surface,
+                            unfocusedContainerColor = colors.surface,
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.divider,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp)
@@ -676,12 +685,8 @@ fun SettingsScreen(
     }
 
     if (showBackupDialog) {
-        AlertDialog(
+        QuranOpaqueDialog(
             onDismissRequest = { showBackupDialog = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            tonalElevation = 0.dp,
             title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -713,12 +718,8 @@ fun SettingsScreen(
     }
 
     if (showClearCacheConfirm) {
-        AlertDialog(
+        QuranOpaqueDialog(
             onDismissRequest = { showClearCacheConfirm = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            tonalElevation = 0.dp,
             title = { Text("Clear audio cache?", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = { Text("Downloaded audio files (${formatBytesReadable(audioBytes)}) will be removed.", style = QuranTypographyTokens.Body, color = colors.textSecondary) },
             confirmButton = {
@@ -743,12 +744,8 @@ fun SettingsScreen(
 
     if (showPrayerAlertPicker) {
         val prayerKeys = listOf("FAJR" to "Fajr", "DHUHR" to "Dhuhr", "ASR" to "Asr", "MAGHRIB" to "Maghrib", "ISHA" to "Isha")
-        AlertDialog(
+        QuranOpaqueDialog(
             onDismissRequest = { showPrayerAlertPicker = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            tonalElevation = 0.dp,
             title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column {
@@ -858,12 +855,12 @@ fun TranslationScreen(
             item(key = "translation_none") {
                 val noneSelected = settings.selectedTranslationId == "none"
                 val cardFill = if (noneSelected) {
-                    Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+                    Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
                 } else {
                     appleGlassFillBrush()
                 }
                 val cardBorder = if (noneSelected) {
-                    Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                    Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
                 } else {
                     appleGlassBorderBrush()
                 }
@@ -1001,12 +998,12 @@ private fun PackItemCard(
 ) {
     val colors = LocalQuranColors.current
     val cardFill = if (isSelected) {
-        Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+        Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
     } else {
         appleGlassFillBrush()
     }
     val cardBorder = if (isSelected) {
-        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+        Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
     } else {
         appleGlassBorderBrush()
     }
@@ -1097,7 +1094,8 @@ private fun PackItemCard(
                 else -> {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = colors.primarySoft.copy(alpha = 0.85f)
+                        color = colors.primarySoft,
+                        tonalElevation = 0.dp
                     ) {
                         Text(
                             text = stringResource(R.string.already_downloaded_label),
@@ -1149,12 +1147,12 @@ fun CalculationMethodScreen(
                 items(CalculationMethod.entries, key = { it.id }) { method ->
                     val selected = settings.calculationMethod == method.id
                     val cardFill = if (selected) {
-                        Brush.verticalGradient(listOf(colors.primarySoft.copy(alpha = 0.86f), colors.primarySoft.copy(alpha = 0.68f)))
+                        Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
                     } else {
                         appleGlassFillBrush()
                     }
                     val cardBorder = if (selected) {
-                        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.primary.copy(alpha = 0.35f)))
+                        Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
                     } else {
                         appleGlassBorderBrush()
                     }
@@ -1306,12 +1304,8 @@ private fun <T> OptionPickerDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalQuranColors.current
-    AlertDialog(
+    QuranOpaqueDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
         title = { Text(title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
         text = {
             Column {

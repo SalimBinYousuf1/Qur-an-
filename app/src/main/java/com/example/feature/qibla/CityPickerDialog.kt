@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.quran.CityEntity
 import com.example.data.quran.QuranRepository
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranTypographyTokens
 
@@ -56,12 +56,8 @@ fun CityPickerDialog(
         cities = quranRepository.searchCities(query)
     }
 
-    AlertDialog(
+    QuranOpaqueDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
         title = {
             Text(
                 text = stringResource(R.string.welcome_choose_city),

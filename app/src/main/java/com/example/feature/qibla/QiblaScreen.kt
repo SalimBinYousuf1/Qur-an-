@@ -386,7 +386,7 @@ fun QiblaScreen(
                 }
 
                 val pillBg by animateColorAsState(
-                    targetValue = if (isAligned) colors.primary.copy(alpha = 0.92f) else colors.primarySoft.copy(alpha = 0.84f),
+                    targetValue = if (isAligned) colors.primary else colors.primarySoft,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "qibla_pill_bg"
                 )
@@ -400,12 +400,13 @@ fun QiblaScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.Transparent,
+                        color = pillBg,
                         border = BorderStroke(
-                            width = 0.9.dp,
-                            color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.30f)
+                            width = 1.dp,
+                            color = if (isAligned) GoldAccent else colors.divider
                         ),
                         shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                         modifier = Modifier.testTag("qibla_bearing_pill")
                     ) {
                         val turnRounded = angularDiff.roundToInt()
@@ -424,11 +425,7 @@ fun QiblaScreen(
                             ),
                             color = pillFg,
                             modifier = Modifier
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(pillBg, pillBg.copy(alpha = (pillBg.alpha - 0.10f).coerceAtLeast(0.55f)))
-                                    )
-                                )
+                                .background(pillBg)
                                 .padding(horizontal = 18.dp, vertical = 8.dp)
                         )
                     }
@@ -448,9 +445,10 @@ fun QiblaScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = colors.surface.copy(alpha = 0.78f),
-                        border = BorderStroke(0.8.dp, GoldAccent.copy(alpha = 0.55f)),
-                        shadowElevation = 0.dp
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, GoldAccent),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp
                     ) {
                         Text(
                             text = stringResource(R.string.qibla_calibrate),
@@ -524,21 +522,15 @@ fun QiblaScreen(
                             Surface(
                                 onClick = { showCityPicker = true },
                                 shape = RoundedCornerShape(50),
-                                color = Color.Transparent,
-                                border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.divider),
                                 shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
                                 modifier = Modifier.testTag("qibla_city_button")
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .background(
-                                            appleGlassFillBrush(
-                                                topAlphaLight = 0.78f,
-                                                bottomAlphaLight = 0.62f,
-                                                topAlphaDark = 0.68f,
-                                                bottomAlphaDark = 0.52f
-                                            )
-                                        )
+                                        .background(colors.surface)
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -820,18 +812,18 @@ private fun QiblaCompassDial(
                 center = Offset(cx, cy + 3.dp.toPx())
             )
 
-            // Frosted sapphire-glass dial plate with top specular sheen
+            // Solid opaque sapphire dial plate
             drawCircle(
                 brush = Brush.linearGradient(
                     colors = if (isDark) {
                         listOf(
-                            Color(0xFF232C26).copy(alpha = 0.88f),
-                            Color(0xFF151C18).copy(alpha = 0.78f)
+                            Color(0xFF232C26),
+                            Color(0xFF151C18)
                         )
                     } else {
                         listOf(
-                            Color.White.copy(alpha = 0.90f),
-                            surfaceColor.copy(alpha = 0.72f)
+                            Color.White,
+                            surfaceColor
                         )
                     },
                     start = Offset(cx - radius * 0.6f, cy - radius),
@@ -1042,8 +1034,8 @@ private fun PrayerColumn(
             .then(
                 if (isActive) {
                     Modifier
-                        .border(0.85.dp, colors.primary.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                        .background(colors.primarySoft.copy(alpha = 0.78f))
+                        .border(1.dp, colors.primary, RoundedCornerShape(16.dp))
+                        .background(colors.primarySoft)
                 } else {
                     Modifier
                 }

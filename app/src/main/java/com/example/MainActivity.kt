@@ -428,8 +428,8 @@ fun QuranRootApp(container: AppContainer) {
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        dockScrimColor.copy(alpha = 0.78f),
-                                        dockScrimColor.copy(alpha = 0.94f)
+                                        dockScrimColor,
+                                        dockScrimColor
                                     )
                                 )
                             )

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -43,6 +42,7 @@ import com.example.AppContainer
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.CardSection
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranOutlinedButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
@@ -193,12 +193,8 @@ fun AboutScreen(
     }
 
     if (showLicenses) {
-        AlertDialog(
+        QuranOpaqueDialog(
             onDismissRequest = { showLicenses = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            tonalElevation = 0.dp,
             title = { Text("Open-source licenses", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Text(

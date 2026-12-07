@@ -124,8 +124,9 @@ fun BookmarksScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = colors.paper.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f)),
+                        color = colors.paper,
+                        border = BorderStroke(1.dp, GoldAccent),
+                        tonalElevation = 0.dp,
                         modifier = Modifier.size(92.dp)
                     ) {
                     Image(
@@ -257,7 +258,7 @@ private fun BookmarkRowCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(colors.primarySoft.copy(alpha = 0.85f)),
+                    .background(colors.primarySoft),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

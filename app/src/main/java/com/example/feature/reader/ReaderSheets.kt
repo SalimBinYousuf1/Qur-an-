@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -56,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,10 +82,13 @@ import com.example.R
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.SurahRow
+import com.example.ui.theme.DarkExtendedColors
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.LightExtendedColors
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -95,6 +98,7 @@ import com.example.ui.theme.ScrimColor
 @Composable
 fun ReaderMoreBottomSheet(
     state: ReaderUiState,
+    isNightMode: Boolean = false,
     onDismiss: () -> Unit,
     onToggleBookmark: () -> Unit,
     onAddNote: () -> Unit,
@@ -108,7 +112,8 @@ fun ReaderMoreBottomSheet(
     onOpenJumpToSurah: () -> Unit,
     onTogglePageView: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val context = LocalContext.current
     val isArabic = state.settings.language == "ar"
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -128,16 +133,26 @@ fun ReaderMoreBottomSheet(
         scrimColor = ScrimColor,
         dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface, sheetShape)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .testTag("reader_more_sheet")
-        ) {
-            QuranSheetDragHandle()
+        CompositionLocalProvider(LocalQuranColors provides colors) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = sheetShape,
+                color = colors.surface,
+                contentColor = colors.textPrimary,
+                border = BorderStroke(1.dp, colors.divider),
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, sheetShape)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 16.dp)
+                        .testTag("reader_more_sheet")
+                ) {
+                    QuranSheetDragHandle()
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -309,6 +324,8 @@ fun ReaderMoreBottomSheet(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -322,7 +339,7 @@ private fun ReaderGridTile(
 ) {
     val colors = LocalQuranColors.current
     val containerColor = if (active) colors.primarySoft else colors.paper
-    val borderColor = if (active) colors.primary.copy(alpha = 0.45f) else colors.divider
+    val borderColor = if (active) colors.primary else colors.divider
 
     Surface(
         onClick = onClick,
@@ -411,6 +428,7 @@ private fun ReaderSheetListRow(
 @Composable
 fun AyahActionBottomSheet(
     info: SelectedAyahInfo,
+    isNightMode: Boolean = false,
     onDismiss: () -> Unit,
     onPlayFromHere: () -> Unit,
     onToggleBookmark: () -> Unit,
@@ -419,7 +437,8 @@ fun AyahActionBottomSheet(
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
     ModalBottomSheet(
@@ -432,17 +451,27 @@ fun AyahActionBottomSheet(
         scrimColor = ScrimColor,
         dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface, sheetShape)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 12.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("ayah_action_sheet")
-        ) {
-            QuranSheetDragHandle()
+        CompositionLocalProvider(LocalQuranColors provides colors) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = sheetShape,
+                color = colors.surface,
+                contentColor = colors.textPrimary,
+                border = BorderStroke(1.dp, colors.divider),
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, sheetShape)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 12.dp)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("ayah_action_sheet")
+                ) {
+                    QuranSheetDragHandle()
             Text(
                 text = "${info.surahName} ${info.ayah.surahId}:${info.ayah.number}",
                 style = QuranTypographyTokens.SectionTitle,
@@ -523,6 +552,8 @@ fun AyahActionBottomSheet(
                 )
             }
         }
+            }
+        }
     }
 }
 
@@ -530,13 +561,15 @@ fun AyahActionBottomSheet(
 @Composable
 fun TafsirBottomSheet(
     state: TafsirSheetState,
+    isNightMode: Boolean = false,
     onSelectEdition: (String) -> Unit,
     onNavigateAyah: (Int) -> Unit,
     onDownloadOffline: () -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
 
@@ -551,15 +584,25 @@ fun TafsirBottomSheet(
         scrimColor = ScrimColor,
         dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface, sheetShape)
-                .heightIn(max = 620.dp)
-                .navigationBarsPadding()
-                .testTag("tafsir_sheet")
-        ) {
-            QuranSheetDragHandle()
+        CompositionLocalProvider(LocalQuranColors provides colors) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = sheetShape,
+                color = colors.surface,
+                contentColor = colors.textPrimary,
+                border = BorderStroke(1.dp, colors.divider),
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, sheetShape)
+                        .heightIn(max = 620.dp)
+                        .navigationBarsPadding()
+                        .testTag("tafsir_sheet")
+                ) {
+                    QuranSheetDragHandle()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -632,7 +675,7 @@ fun TafsirBottomSheet(
                             enabled = true,
                             selected = selected,
                             borderColor = colors.divider,
-                            selectedBorderColor = colors.primary.copy(alpha = 0.45f)
+                            selectedBorderColor = colors.primary
                         ),
                         modifier = Modifier.testTag("tafsir_chip_${pack.id}")
                     )
@@ -782,6 +825,8 @@ fun TafsirBottomSheet(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -818,10 +863,12 @@ private fun AyahActionRow(
 @Composable
 fun GoToPageDialog(
     currentPage: Int,
+    isNightMode: Boolean = false,
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     var text by remember { mutableStateOf(currentPage.toString()) }
     var isError by remember { mutableStateOf(false) }
 
@@ -834,12 +881,9 @@ fun GoToPageDialog(
         }
     }
 
-    AlertDialog(
+    QuranOpaqueDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
+        extendedColors = colors,
         title = {
             Text(
                 text = stringResource(R.string.sheet_go_to_page),
@@ -906,10 +950,12 @@ fun GoToPageDialog(
 fun JumpToSurahSheet(
     surahs: List<SurahEntity>,
     isArabicUi: Boolean,
+    isNightMode: Boolean = false,
     onSelectSurah: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
     ModalBottomSheet(
@@ -922,32 +968,44 @@ fun JumpToSurahSheet(
         scrimColor = ScrimColor,
         dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface, sheetShape)
-                .heightIn(max = 520.dp)
-                .navigationBarsPadding()
-        ) {
-            QuranSheetDragHandle()
-            Text(
-                text = stringResource(R.string.sheet_jump_to_surah),
-                style = QuranTypographyTokens.SectionTitle,
-                color = colors.textPrimary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-            )
-            HorizontalDivider(color = colors.divider)
-            LazyColumn {
-                items(surahs, key = { it.id }) { surah ->
-                    SurahRow(
-                        surah = surah,
-                        isArabicUi = isArabicUi,
-                        onClick = { onSelectSurah(surah.id) }
+        CompositionLocalProvider(LocalQuranColors provides colors) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = sheetShape,
+                color = colors.surface,
+                contentColor = colors.textPrimary,
+                border = BorderStroke(1.dp, colors.divider),
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface, sheetShape)
+                        .heightIn(max = 520.dp)
+                        .navigationBarsPadding()
+                ) {
+                    QuranSheetDragHandle()
+                    Text(
+                        text = stringResource(R.string.sheet_jump_to_surah),
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = colors.divider
-                    )
+                    HorizontalDivider(color = colors.divider)
+                    LazyColumn {
+                        items(surahs, key = { it.id }) { surah ->
+                            SurahRow(
+                                surah = surah,
+                                isArabicUi = isArabicUi,
+                                onClick = { onSelectSurah(surah.id) }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = colors.divider
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -957,18 +1015,17 @@ fun JumpToSurahSheet(
 @Composable
 fun NoteEditorDialog(
     info: SelectedAyahInfo,
+    isNightMode: Boolean = false,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val baseColors = LocalQuranColors.current
+    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     var noteText by remember(info.ayah.globalIndex) { mutableStateOf(info.existingNote ?: "") }
 
-    AlertDialog(
+    QuranOpaqueDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        tonalElevation = 0.dp,
+        extendedColors = colors,
         title = {
             Text(
                 text = "${info.surahName} ${info.ayah.surahId}:${info.ayah.number}",

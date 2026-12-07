@@ -190,9 +190,10 @@ fun QuranTabScreen(
                                 Surface(
                                     modifier = Modifier.size(38.dp),
                                     shape = CircleShape,
-                                    color = colors.primarySoft.copy(alpha = 0.82f),
-                                    border = BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.22f)),
-                                    shadowElevation = 0.dp
+                                    color = colors.primarySoft,
+                                    border = BorderStroke(1.dp, colors.divider),
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
@@ -229,7 +230,9 @@ fun QuranTabScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
                                     shape = CircleShape,
-                                    color = colors.chip.copy(alpha = 0.65f),
+                                    color = colors.chip,
+                                    border = BorderStroke(0.75.dp, colors.divider),
+                                    tonalElevation = 0.dp,
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -292,8 +295,10 @@ fun QuranTabScreen(
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = colors.primary,
                                     unfocusedBorderColor = colors.divider,
-                                    focusedContainerColor = colors.surface.copy(alpha = 0.55f),
-                                    unfocusedContainerColor = colors.surface.copy(alpha = 0.35f)
+                                    focusedContainerColor = colors.paper,
+                                    unfocusedContainerColor = colors.paper,
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()

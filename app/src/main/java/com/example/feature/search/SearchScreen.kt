@@ -237,9 +237,10 @@ fun SearchScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.85.dp, appleGlassBorderBrush()),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.divider),
                     shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     TextField(
@@ -267,8 +268,8 @@ fun SearchScreen(
                         keyboardActions = KeyboardActions(onSearch = { viewModel.submitNow() }),
                         shape = RoundedCornerShape(28.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = colors.surface.copy(alpha = 0.78f),
-                            unfocusedContainerColor = colors.surface.copy(alpha = 0.62f),
+                            focusedContainerColor = colors.surface,
+                            unfocusedContainerColor = colors.surface,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             focusedTextColor = colors.textPrimary,
@@ -294,9 +295,16 @@ fun SearchScreen(
                 onClick = { viewModel.onTargetChange(SearchTarget.ARABIC) },
                 label = { Text(stringResource(R.string.search_in_arabic), style = QuranTypographyTokens.Label) },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surface.copy(alpha = 0.56f),
-                    selectedContainerColor = colors.primarySoft.copy(alpha = 0.85f),
+                    containerColor = colors.surface,
+                    labelColor = colors.textPrimary,
+                    selectedContainerColor = colors.primarySoft,
                     selectedLabelColor = colors.primary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.target == SearchTarget.ARABIC,
+                    borderColor = colors.divider,
+                    selectedBorderColor = colors.primary
                 ),
                 modifier = Modifier.testTag("chip_search_arabic")
             )
@@ -305,9 +313,16 @@ fun SearchScreen(
                 onClick = { viewModel.onTargetChange(SearchTarget.TRANSLATION) },
                 label = { Text(stringResource(R.string.search_in_translation), style = QuranTypographyTokens.Label) },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surface.copy(alpha = 0.56f),
-                    selectedContainerColor = colors.primarySoft.copy(alpha = 0.85f),
+                    containerColor = colors.surface,
+                    labelColor = colors.textPrimary,
+                    selectedContainerColor = colors.primarySoft,
                     selectedLabelColor = colors.primary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.target == SearchTarget.TRANSLATION,
+                    borderColor = colors.divider,
+                    selectedBorderColor = colors.primary
                 ),
                 modifier = Modifier.testTag("chip_search_translation")
             )

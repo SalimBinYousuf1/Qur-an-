@@ -312,7 +312,8 @@ private fun LanguageOptionRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        color = if (selected) colors.primarySoft.copy(alpha = 0.72f) else Color.Transparent
+        color = if (selected) colors.primarySoft else colors.surface,
+        tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier

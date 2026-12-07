@@ -34,5 +34,5 @@ val ChipDark = Color(0xFF242B27)
 val AyahHighlightColor = Color(0x241E6B3C) // #1E6B3C at 14% alpha
 val NightOverlayColor = Color(0x59000000)  // #000000 at 35% alpha
 val ReaderNightNeutral = Color(0xFF1A1D1B)
-val ScrimColor = Color(0x66000000)         // #000000 at 40% alpha
+val ScrimColor = Color(0x8C000000)         // #000000 at 55% alpha
 val ErrorRed = Color(0xFFB3261E)

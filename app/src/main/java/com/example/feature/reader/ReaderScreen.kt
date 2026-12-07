@@ -380,29 +380,17 @@ fun ReaderScreen(
                     .navigationBarsPadding()
                     .padding(bottom = 96.dp)
             ) {
-                val pillFill = if (isNight) {
-                    Brush.verticalGradient(listOf(Color(0xCC212824), Color(0xB3161B18)))
-                } else {
-                    appleGlassFillBrush(
-                        topAlphaLight = 0.84f,
-                        bottomAlphaLight = 0.68f,
-                        topAlphaDark = 0.74f,
-                        bottomAlphaDark = 0.56f
-                    )
-                }
-                val pillBorder = if (isNight) {
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), barDivider))
-                } else {
-                    appleGlassBorderBrush()
-                }
+                val pillFill = if (isNight) barBg else colors.surface
+                val pillBorder = if (isNight) barDivider else colors.divider
                 Box(
                     modifier = Modifier.appleOuterShadow(cornerRadius = 20.dp, isDark = isNight)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.Transparent,
-                        border = BorderStroke(0.85.dp, pillBorder),
-                        shadowElevation = 0.dp
+                        color = pillFill,
+                        border = BorderStroke(1.dp, pillBorder),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp
                     ) {
                         Text(
                             text = formatNumber(state.currentPage, isArabic),
@@ -416,7 +404,7 @@ fun ReaderScreen(
                 }
             }
 
-            // Top Bar (56dp + statusBarsPadding) — Frosted Apple Glass
+            // Top Bar (56dp + statusBarsPadding) — Solid Opaque Bar
             AnimatedVisibility(
                 visible = state.barsVisible,
                 enter = fadeIn(),
@@ -426,16 +414,7 @@ fun ReaderScreen(
                 val surahTitle = state.currentSurah?.let {
                     if (isArabic) it.nameArabic else it.nameTransliteration
                 } ?: ""
-                val topBarFill = if (isNight) {
-                    Brush.verticalGradient(listOf(barBg.copy(alpha = 0.90f), barBg.copy(alpha = 0.78f)))
-                } else {
-                    appleGlassFillBrush(
-                        topAlphaLight = 0.90f,
-                        bottomAlphaLight = 0.80f,
-                        topAlphaDark = 0.88f,
-                        bottomAlphaDark = 0.76f
-                    )
-                }
+                val topBarFill = barBg
 
                 Column(
                     modifier = Modifier
@@ -516,13 +495,13 @@ fun ReaderScreen(
                         }
                     }
                     HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = if (isNight) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.70f)
+                        thickness = 1.dp,
+                        color = barDivider
                     )
                 }
             }
 
-            // Floating Apple Liquid Glass Bottom Dock
+            // Floating Solid Opaque Bottom Dock
             AnimatedVisibility(
                 visible = state.barsVisible,
                 enter = fadeIn(),
@@ -532,31 +511,19 @@ fun ReaderScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                val dockFill = if (isNight) {
-                    Brush.verticalGradient(listOf(barBg.copy(alpha = 0.92f), barBg.copy(alpha = 0.86f)))
-                } else {
-                    appleGlassFillBrush(
-                        topAlphaLight = 0.92f,
-                        bottomAlphaLight = 0.84f,
-                        topAlphaDark = 0.90f,
-                        bottomAlphaDark = 0.82f
-                    )
-                }
-                val dockBorder = if (isNight) {
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), barDivider))
-                } else {
-                    appleGlassBorderBrush()
-                }
+                val dockFill = barBg
+                val dockBorder = barDivider
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.36f else 0.10f)
+                        .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.40f else 0.12f)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(0.9.dp, dockBorder),
+                        color = dockFill,
+                        border = BorderStroke(1.dp, dockBorder),
                         shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reader_bottom_bar")
@@ -608,9 +575,10 @@ fun ReaderScreen(
                                         }
                                     },
                                     shape = CircleShape,
-                                    color = Color.Transparent,
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
+                                    color = colors.primaryDark,
+                                    border = BorderStroke(1.dp, colors.primaryDark),
                                     shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .testTag("reader_play_button")
@@ -660,6 +628,7 @@ fun ReaderScreen(
     if (state.showReaderSheet) {
         ReaderMoreBottomSheet(
             state = state,
+            isNightMode = isNight,
             onDismiss = { viewModel.setShowReaderSheet(false) },
             onToggleBookmark = { viewModel.togglePageBookmark() },
             onAddNote = { viewModel.openNoteEditorForSelectedOrPage() },
@@ -707,6 +676,7 @@ fun ReaderScreen(
     state.selectedAyah?.let { sel ->
         AyahActionBottomSheet(
             info = sel,
+            isNightMode = isNight,
             onDismiss = { viewModel.dismissSelectedAyah() },
             onPlayFromHere = {
                 viewModel.dismissSelectedAyah()
@@ -740,6 +710,7 @@ fun ReaderScreen(
     if (state.showGoToPage) {
         GoToPageDialog(
             currentPage = state.currentPage,
+            isNightMode = isNight,
             onConfirm = { pg ->
                 viewModel.setShowGoToPage(false)
                 viewModel.onPageSelected(pg)
@@ -752,6 +723,7 @@ fun ReaderScreen(
         JumpToSurahSheet(
             surahs = state.allSurahs,
             isArabicUi = isArabic,
+            isNightMode = isNight,
             onSelectSurah = { sId -> viewModel.openSurah(sId) },
             onDismiss = { viewModel.setShowJumpToSurah(false) }
         )
@@ -760,6 +732,7 @@ fun ReaderScreen(
     state.editingNoteAyah?.let { info ->
         NoteEditorDialog(
             info = info,
+            isNightMode = isNight,
             onSave = { txt -> viewModel.saveNote(txt) },
             onDismiss = { viewModel.dismissNoteEditor() }
         )
@@ -768,6 +741,7 @@ fun ReaderScreen(
     state.tafsirSheet?.let { tafsirState ->
         TafsirBottomSheet(
             state = tafsirState,
+            isNightMode = isNight,
             onSelectEdition = { id -> viewModel.switchTafsirEdition(id) },
             onNavigateAyah = { delta -> viewModel.navigateTafsirAyah(delta) },
             onDownloadOffline = { viewModel.downloadSelectedTafsirOffline() },
@@ -1008,8 +982,9 @@ private fun TextModeReaderContent(
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = colors.primarySoft.copy(alpha = if (isNight) 0.25f else 1f),
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f)),
+                    color = if (isNight) Color(0xFF1F2B24) else colors.primarySoft,
+                    border = BorderStroke(1.dp, GoldAccent),
+                    tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

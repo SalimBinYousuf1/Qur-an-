@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -43,6 +42,7 @@ import com.example.R
 import com.example.data.user.NoteEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appleBackdropBrush
@@ -125,8 +125,10 @@ fun NotesScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.primary,
                             unfocusedBorderColor = colors.divider,
-                            focusedContainerColor = colors.surface.copy(alpha = 0.56f),
-                            unfocusedContainerColor = colors.surface.copy(alpha = 0.40f)
+                            focusedContainerColor = colors.surface,
+                            unfocusedContainerColor = colors.surface,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -168,12 +170,8 @@ fun NotesScreen(
     }
 
         if (showDeleteConfirm) {
-            AlertDialog(
+            QuranOpaqueDialog(
                 onDismissRequest = { showDeleteConfirm = false },
-                containerColor = colors.surface,
-                titleContentColor = colors.textPrimary,
-                textContentColor = colors.textSecondary,
-                tonalElevation = 0.dp,
                 title = {
                     Text(
                         text = stringResource(R.string.note_delete_empty),
