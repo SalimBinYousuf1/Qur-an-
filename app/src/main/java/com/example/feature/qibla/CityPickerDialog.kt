@@ -59,6 +59,9 @@ fun CityPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        tonalElevation = 0.dp,
         title = {
             Text(
                 text = stringResource(R.string.welcome_choose_city),
@@ -102,10 +105,15 @@ fun CityPickerDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Search city…", color = colors.textTertiary) },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textSecondary) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedContainerColor = colors.paper,
+                        unfocusedContainerColor = colors.paper,
+                        cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
                         unfocusedBorderColor = colors.divider
                     ),

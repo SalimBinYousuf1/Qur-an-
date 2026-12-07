@@ -259,6 +259,27 @@ fun QuranGlassCard(
 }
 
 @Composable
+fun QuranSheetDragHandle(
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalQuranColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(38.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(colors.divider)
+        )
+    }
+}
+
+@Composable
 fun QuranSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier
@@ -272,12 +293,12 @@ fun QuranSnackbarHost(
     ) { data ->
         val containerBrush = Brush.verticalGradient(
             colors = if (colors.isDark) {
-                listOf(Color(0xEB1E3127), Color(0xF515241C))
+                listOf(Color(0xFF1E3127), Color(0xFF15241C))
             } else {
-                listOf(colors.primaryDark.copy(alpha = 0.94f), colors.primaryDark.copy(alpha = 0.98f))
+                listOf(colors.primaryDark, colors.primaryDark)
             }
         )
-        val borderColor = if (colors.isDark) colors.primary.copy(alpha = 0.55f) else GoldAccent.copy(alpha = 0.65f)
+        val borderColor = if (colors.isDark) colors.primary.copy(alpha = 0.65f) else GoldAccent.copy(alpha = 0.75f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -285,7 +306,7 @@ fun QuranSnackbarHost(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = Color.Transparent,
+                color = if (colors.isDark) Color(0xFF15241C) else colors.primaryDark,
                 border = BorderStroke(0.9.dp, borderColor),
                 shadowElevation = 0.dp,
                 modifier = Modifier

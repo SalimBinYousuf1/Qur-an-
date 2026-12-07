@@ -196,7 +196,10 @@ fun AboutScreen(
         AlertDialog(
             onDismissRequest = { showLicenses = false },
             containerColor = colors.surface,
-            title = { Text("Open-source licenses", style = QuranTypographyTokens.SectionTitle) },
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            tonalElevation = 0.dp,
+            title = { Text("Open-source licenses", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Text(
                     text = "Jetpack Compose, AndroidX Room, DataStore, Navigation, Media3 ExoPlayer, WorkManager, OkHttp, Coil, Google Play Services Location (Apache License 2.0).",

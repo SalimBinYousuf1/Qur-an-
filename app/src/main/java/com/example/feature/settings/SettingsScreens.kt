@@ -679,7 +679,10 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
             containerColor = colors.surface,
-            title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle) },
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            tonalElevation = 0.dp,
+            title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -713,8 +716,11 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearCacheConfirm = false },
             containerColor = colors.surface,
-            title = { Text("Clear audio cache?", style = QuranTypographyTokens.SectionTitle) },
-            text = { Text("Downloaded audio files (${formatBytesReadable(audioBytes)}) will be removed.", style = QuranTypographyTokens.Body) },
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            tonalElevation = 0.dp,
+            title = { Text("Clear audio cache?", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
+            text = { Text("Downloaded audio files (${formatBytesReadable(audioBytes)}) will be removed.", style = QuranTypographyTokens.Body, color = colors.textSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -740,7 +746,10 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrayerAlertPicker = false },
             containerColor = colors.surface,
-            title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle) },
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            tonalElevation = 0.dp,
+            title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column {
                     prayerKeys.forEach { (key, label) ->
@@ -1300,6 +1309,9 @@ private fun <T> OptionPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        tonalElevation = 0.dp,
         title = { Text(title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
         text = {
             Column {

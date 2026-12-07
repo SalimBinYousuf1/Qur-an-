@@ -165,6 +165,16 @@ class QuranLogicUnitTest {
 
         val unwrappedLeft = CompassMath.unwrapRotation(prevUnwrappedDeg = 5f, targetNormalizedDeg = 355f)
         assertEquals(-5f, unwrappedLeft, 0.01f)
+
+        // Adaptive filter reacts faster to large turns than tiny jitter
+        val fastTurn = CompassMath.adaptiveSmoothAngle(prevDeg = 0f, rawDeg = 90f)
+        val tinyJitter = CompassMath.adaptiveSmoothAngle(prevDeg = 0f, rawDeg = 0.5f)
+        assertTrue("Expected rapid turn tracking (>40 deg), was $fastTurn", fastTurn > 40f)
+        assertTrue("Expected jitter damping (<0.2 deg), was $tinyJitter", tinyJitter < 0.2f)
+
+        assertEquals("N", CompassMath.cardinal16(0f))
+        assertEquals("WSW", CompassMath.cardinal16(256f))
+        assertEquals("N", CompassMath.cardinal16(359f))
     }
 
     @Test

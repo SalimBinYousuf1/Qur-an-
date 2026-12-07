@@ -55,6 +55,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +93,7 @@ import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranGlassCard
 import com.example.ui.components.QuranPrimaryButton
+import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.SurahRow
@@ -102,6 +104,7 @@ import com.example.ui.components.appleOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
+import com.example.ui.theme.ScrimColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -380,19 +383,28 @@ fun AudioHomeScreen(
         } else {
             val approxMb = ((surah.ayahCount * 160L * (reciter.bitrateKbps / 128.0)) / 1024.0).coerceAtLeast(0.2)
             val sizeText = "%.1f MB".format(approxMb)
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
             ModalBottomSheet(
                 onDismissRequest = { downloadPromptSurah = null },
+                sheetState = sheetState,
                 containerColor = colors.surface,
-                shape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
+                contentColor = colors.textPrimary,
+                tonalElevation = 0.dp,
+                scrimColor = ScrimColor,
+                dragHandle = null,
+                shape = sheetShape
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(colors.surface, sheetShape)
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .testTag("audio_download_sheet"),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    QuranSheetDragHandle()
                     Text(
                         text = stringResource(
                             R.string.download_surah_title,
@@ -988,8 +1000,11 @@ fun DownloadsScreen(
         AlertDialog(
             onDismissRequest = { confirmDeletePack = null },
             containerColor = colors.surface,
-            title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle) },
-            text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body) },
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            tonalElevation = 0.dp,
+            title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
+            text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body, color = colors.textSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {

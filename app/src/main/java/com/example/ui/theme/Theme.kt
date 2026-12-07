@@ -92,9 +92,19 @@ private val AppLightColorScheme = lightColorScheme(
     onBackground = TextPrimaryLight,
     surface = SurfaceLight,
     onSurface = TextPrimaryLight,
+    surfaceBright = SurfaceLight,
+    surfaceDim = BackgroundLight,
+    surfaceContainerLowest = SurfaceLight,
+    surfaceContainerLow = SurfaceLight,
+    surfaceContainer = PaperLight,
+    surfaceContainerHigh = SurfaceLight,
+    surfaceContainerHighest = ChipLight,
     surfaceVariant = ChipLight,
     onSurfaceVariant = TextSecondaryLight,
+    surfaceTint = Color.Transparent,
     outline = DividerLight,
+    outlineVariant = DividerLight,
+    scrim = ScrimColor,
     error = ErrorRed
 )
 
@@ -109,9 +119,19 @@ private val AppDarkColorScheme = darkColorScheme(
     onBackground = TextPrimaryDark,
     surface = SurfaceDark,
     onSurface = TextPrimaryDark,
+    surfaceBright = ChipDark,
+    surfaceDim = BackgroundDark,
+    surfaceContainerLowest = BackgroundDark,
+    surfaceContainerLow = SurfaceDark,
+    surfaceContainer = PaperDark,
+    surfaceContainerHigh = SurfaceDark,
+    surfaceContainerHighest = ChipDark,
     surfaceVariant = ChipDark,
     onSurfaceVariant = TextSecondaryDark,
+    surfaceTint = Color.Transparent,
     outline = DividerDark,
+    outlineVariant = DividerDark,
+    scrim = ScrimColor,
     error = ErrorRed
 )
 

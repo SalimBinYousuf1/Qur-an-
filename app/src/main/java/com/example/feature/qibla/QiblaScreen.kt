@@ -147,11 +147,15 @@ fun QiblaScreen(
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var showCityPicker by remember { mutableStateOf(false) }
     var locationDeniedNote by remember { mutableStateOf(false) }
-    var calibrationShownOnce by remember { mutableStateOf(false) }
     var wasAligned by remember { mutableStateOf(false) }
     var verseAyah by remember { mutableStateOf<AyahEntity?>(null) }
     var verseSurah by remember { mutableStateOf<SurahEntity?>(null) }
     var verseTranslation by remember { mutableStateOf<String?>(null) }
+
+    // Keep True North magnetic declination synced to the active city/device coordinates
+    LaunchedEffect(settings.selectedLat, settings.selectedLon) {
+        container.compassSensor.updateLocation(settings.selectedLat, settings.selectedLon)
+    }
 
     // Recompute date when returning to foreground (Section 12.7)
     DisposableEffect(lifecycleOwner) {
@@ -224,8 +228,8 @@ fun QiblaScreen(
         PrayerTimesCalculator.currentOrNextPrayer(prayerTimes, nowTime)
     }
 
-    val relativeAngle = ((qibla.exactBearing.toFloat() - compassReading.azimuthDegrees) + 360f) % 360f
-    val angularDiff = minOf(relativeAngle, 360f - relativeAngle)
+    val signedTurnDiff = CompassMath.shortestAngleDiff(compassReading.azimuthDegrees, qibla.exactBearing.toFloat())
+    val angularDiff = kotlin.math.abs(signedTurnDiff)
     val isAligned = compassReading.hasSensor && !qibla.isAtKaaba && angularDiff <= 3.0f
 
     LaunchedEffect(isAligned) {
@@ -233,12 +237,6 @@ fun QiblaScreen(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
         wasAligned = isAligned
-    }
-
-    LaunchedEffect(compassReading.needsCalibration) {
-        if (compassReading.needsCalibration) {
-            calibrationShownOnce = true
-        }
     }
 
     val isArabic = settings.language == "ar"
@@ -325,23 +323,33 @@ fun QiblaScreen(
                 val animatedDialRotation by animateFloatAsState(
                     targetValue = unwrappedDialDeg,
                     animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = 95f
+                        dampingRatio = 0.90f,
+                        stiffness = 480f
                     ),
                     label = "qibla_dial_rotation"
+                )
+                val animatedSweep by animateFloatAsState(
+                    targetValue = signedTurnDiff,
+                    animationSpec = spring(
+                        dampingRatio = 0.90f,
+                        stiffness = 480f
+                    ),
+                    label = "qibla_guidance_sweep"
                 )
 
                 if (compassReading.hasSensor) {
                     QiblaCompassDial(
                         dialRotationDeg = animatedDialRotation,
                         qiblaBearingDeg = qibla.exactBearing.toFloat(),
+                        guidanceSweepDeg = animatedSweep,
                         isAligned = isAligned,
+                        isDark = colors.isDark,
                         primaryColor = colors.primary,
                         surfaceColor = colors.surface,
                         ringNeutral = colors.divider,
                         textColor = colors.textPrimary,
                         modifier = Modifier
-                            .size(286.dp)
+                            .size(296.dp)
                             .testTag("qibla_compass")
                     )
                 } else {
@@ -360,10 +368,25 @@ fun QiblaScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (compassReading.hasSensor && !qibla.isAtKaaba) {
+                    val liveHeadingInt = compassReading.azimuthDegrees.roundToInt() % 360
+                    val liveDir = CompassMath.cardinal16(compassReading.azimuthDegrees)
+                    Text(
+                        text = "${formatNumber(liveHeadingInt, isArabic)}° $liveDir",
+                        style = QuranTypographyTokens.Greeting.copy(
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (isAligned) colors.primary else colors.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
 
                 val pillBg by animateColorAsState(
-                    targetValue = if (isAligned) colors.primary.copy(alpha = 0.92f) else colors.primarySoft.copy(alpha = 0.80f),
+                    targetValue = if (isAligned) colors.primary.copy(alpha = 0.92f) else colors.primarySoft.copy(alpha = 0.84f),
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "qibla_pill_bg"
                 )
@@ -380,19 +403,25 @@ fun QiblaScreen(
                         color = Color.Transparent,
                         border = BorderStroke(
                             width = 0.9.dp,
-                            color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.28f)
+                            color = if (isAligned) GoldAccent else colors.primary.copy(alpha = 0.30f)
                         ),
                         shadowElevation = 0.dp,
                         modifier = Modifier.testTag("qibla_bearing_pill")
                     ) {
+                        val turnRounded = angularDiff.roundToInt()
                         val pillText = when {
                             qibla.isAtKaaba -> stringResource(R.string.qibla_at_kaaba)
                             isAligned -> "${stringResource(R.string.qibla_aligned)} • ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                            compassReading.hasSensor && signedTurnDiff > 3f -> "Turn ${formatNumber(turnRounded, isArabic)}° Right ▸  •  Qibla ${formatNumber(qibla.bearingDegrees, isArabic)}°"
+                            compassReading.hasSensor && signedTurnDiff < -3f -> "◂ Turn ${formatNumber(turnRounded, isArabic)}° Left  •  Qibla ${formatNumber(qibla.bearingDegrees, isArabic)}°"
                             else -> "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
                         }
                         Text(
                             text = pillText,
-                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                            style = QuranTypographyTokens.Label.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = pillFg,
                             modifier = Modifier
                                 .background(
@@ -405,23 +434,32 @@ fun QiblaScreen(
                     }
                 }
 
-                if (compassReading.hasSensor && !qibla.isAtKaaba) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                if (!qibla.isAtKaaba) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val distRounded = qibla.distanceKm.roundToInt()
                     Text(
-                        text = stringResource(R.string.qibla_heading_readout, compassReading.azimuthDegrees.roundToInt() % 360),
-                        style = QuranTypographyTokens.Caption,
+                        text = "Qibla ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection} • ${formatNumber(distRounded, isArabic)} km to Makkah",
+                        style = QuranTypographyTokens.Caption.copy(fontFeatureSettings = "tnum"),
                         color = colors.textSecondary
                     )
                 }
 
-                if (calibrationShownOnce) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.qibla_calibrate),
-                        style = QuranTypographyTokens.Caption,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center
-                    )
+                if (compassReading.hasSensor && compassReading.needsCalibration) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.surface.copy(alpha = 0.78f),
+                        border = BorderStroke(0.8.dp, GoldAccent.copy(alpha = 0.55f)),
+                        shadowElevation = 0.dp
+                    ) {
+                        Text(
+                            text = stringResource(R.string.qibla_calibrate),
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -685,7 +723,9 @@ fun QiblaScreen(
 private fun QiblaCompassDial(
     dialRotationDeg: Float,
     qiblaBearingDeg: Float,
+    guidanceSweepDeg: Float,
     isAligned: Boolean,
+    isDark: Boolean,
     primaryColor: Color,
     surfaceColor: Color,
     ringNeutral: Color,
@@ -694,8 +734,8 @@ private fun QiblaCompassDial(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val haloAlpha by animateFloatAsState(
-        targetValue = if (isAligned) 0.28f else 0.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        targetValue = if (isAligned) 0.34f else 0.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "qibla_halo"
     )
     val bezelStrokeColor by animateColorAsState(
@@ -707,26 +747,39 @@ private fun QiblaCompassDial(
     val northLayout = remember(textColor) {
         textMeasurer.measure(
             text = "N",
-            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD9534F))
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE04843))
         )
     }
     val eastLayout = remember(textColor) {
         textMeasurer.measure(
             text = "E",
-            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.84f))
         )
     }
     val southLayout = remember(textColor) {
         textMeasurer.measure(
             text = "S",
-            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.84f))
         )
     }
     val westLayout = remember(textColor) {
         textMeasurer.measure(
             text = "W",
-            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.78f))
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor.copy(alpha = 0.84f))
         )
+    }
+    val degreeMarkLayouts = remember(textColor) {
+        listOf(30, 60, 120, 150, 210, 240, 300, 330).associateWith { deg ->
+            textMeasurer.measure(
+                text = deg.toString(),
+                style = TextStyle(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textColor.copy(alpha = 0.44f),
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
     }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -734,7 +787,7 @@ private fun QiblaCompassDial(
             val cx = size.width / 2f
             val cy = size.height / 2f
             val center = Offset(cx, cy)
-            val radius = size.minDimension * 0.43f
+            val radius = size.minDimension * 0.435f
 
             // Alignment ambient halo when pointing toward Qibla
             if (haloAlpha > 0.005f) {
@@ -742,89 +795,158 @@ private fun QiblaCompassDial(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             primaryColor.copy(alpha = haloAlpha),
-                            GoldAccent.copy(alpha = haloAlpha * 0.45f),
+                            GoldAccent.copy(alpha = haloAlpha * 0.55f),
                             Color.Transparent
                         ),
                         center = center,
-                        radius = radius + 24.dp.toPx()
+                        radius = radius + 26.dp.toPx()
                     ),
-                    radius = radius + 24.dp.toPx(),
+                    radius = radius + 26.dp.toPx(),
                     center = center
                 )
             }
 
-            // Brushed translucent dial plate
+            // Soft exterior drop glow around circular bezel
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        surfaceColor.copy(alpha = 0.94f),
-                        surfaceColor.copy(alpha = 0.80f)
+                        Color.Black.copy(alpha = if (isDark) 0.34f else 0.08f),
+                        Color.Transparent
                     ),
-                    center = center,
-                    radius = radius
+                    center = Offset(cx, cy + 3.dp.toPx()),
+                    radius = radius + 12.dp.toPx()
+                ),
+                radius = radius + 12.dp.toPx(),
+                center = Offset(cx, cy + 3.dp.toPx())
+            )
+
+            // Frosted sapphire-glass dial plate with top specular sheen
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = if (isDark) {
+                        listOf(
+                            Color(0xFF232C26).copy(alpha = 0.88f),
+                            Color(0xFF151C18).copy(alpha = 0.78f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.90f),
+                            surfaceColor.copy(alpha = 0.72f)
+                        )
+                    },
+                    start = Offset(cx - radius * 0.6f, cy - radius),
+                    end = Offset(cx + radius * 0.6f, cy + radius)
                 ),
                 radius = radius,
                 center = center
             )
 
-            // Precision outer bezel
+            // Precision frosted glass outer rim
             drawCircle(
                 color = bezelStrokeColor,
                 radius = radius,
                 center = center,
-                style = Stroke(width = if (isAligned) 3.dp.toPx() else 2.dp.toPx())
+                style = Stroke(width = if (isAligned) 2.8.dp.toPx() else 1.8.dp.toPx())
             )
-            // Hairline inner metallic track
+            // Hairline metallic inner bezel track
             drawCircle(
-                color = ringNeutral.copy(alpha = 0.65f),
-                radius = radius - 14.dp.toPx(),
+                color = ringNeutral.copy(alpha = 0.52f),
+                radius = radius - 16.dp.toPx(),
                 center = center,
                 style = Stroke(width = 0.75.dp.toPx())
             )
 
-            // Fixed top lubber mark (device 12 o'clock heading)
+            // Real-time sweeping guidance arc from 12 o'clock lubber mark to Qibla needle
+            if (!isAligned && kotlin.math.abs(guidanceSweepDeg) > 1.5f) {
+                val arcRadius = radius - 8.dp.toPx()
+                drawArc(
+                    color = primaryColor.copy(alpha = 0.24f),
+                    startAngle = -90f,
+                    sweepAngle = guidanceSweepDeg,
+                    useCenter = false,
+                    topLeft = Offset(cx - arcRadius, cy - arcRadius),
+                    size = androidx.compose.ui.geometry.Size(arcRadius * 2f, arcRadius * 2f),
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                )
+            } else if (isAligned) {
+                val arcRadius = radius - 8.dp.toPx()
+                drawCircle(
+                    color = GoldAccent.copy(alpha = 0.34f),
+                    radius = arcRadius,
+                    center = center,
+                    style = Stroke(width = 5.dp.toPx())
+                )
+            }
+
+            // Fixed top 12-o'clock lubber mark (device heading hairline + pointer)
+            drawLine(
+                color = if (isAligned) GoldAccent else primaryColor,
+                start = Offset(cx, cy - radius - 18.dp.toPx()),
+                end = Offset(cx, cy - radius + 4.dp.toPx()),
+                strokeWidth = 2.6.dp.toPx(),
+                cap = StrokeCap.Round
+            )
             val lubberPath = Path().apply {
-                moveTo(cx, cy - radius - 19.dp.toPx())
-                lineTo(cx - 6.5.dp.toPx(), cy - radius - 5.dp.toPx())
-                lineTo(cx + 6.5.dp.toPx(), cy - radius - 5.dp.toPx())
+                moveTo(cx, cy - radius - 20.dp.toPx())
+                lineTo(cx - 5.5.dp.toPx(), cy - radius - 8.dp.toPx())
+                lineTo(cx + 5.5.dp.toPx(), cy - radius - 8.dp.toPx())
                 close()
             }
             drawPath(lubberPath, if (isAligned) GoldAccent else primaryColor)
 
-            // Rotating compass rose (ticks + cardinal points + Qibla ray)
+            // Rotating watchmaker compass rose (ticks + 30 deg labels + cardinal points + Qibla needle)
             rotate(degrees = dialRotationDeg, pivot = center) {
                 for (i in 0 until 72) {
-                    val angleRad = Math.toRadians((i * 5).toDouble())
+                    val deg = i * 5
+                    val angleRad = Math.toRadians(deg.toDouble())
                     val isCardinal = i % 18 == 0
-                    val isMajor = i % 6 == 0
+                    val isMajor30 = i % 6 == 0
+                    val isMid15 = i % 3 == 0
                     val innerR = radius - when {
-                        isCardinal -> 13.dp.toPx()
-                        isMajor -> 10.dp.toPx()
-                        else -> 5.5.dp.toPx()
+                        isCardinal -> 14.dp.toPx()
+                        isMajor30 -> 11.dp.toPx()
+                        isMid15 -> 7.5.dp.toPx()
+                        else -> 5.dp.toPx()
                     }
                     val outerR = radius - 2.dp.toPx()
                     val sinA = kotlin.math.sin(angleRad).toFloat()
                     val cosA = kotlin.math.cos(angleRad).toFloat()
                     drawLine(
                         color = when {
-                            i == 0 -> Color(0xFFD9534F)
-                            isCardinal -> textColor.copy(alpha = 0.85f)
-                            isMajor -> textColor.copy(alpha = 0.55f)
-                            else -> ringNeutral.copy(alpha = 0.9f)
+                            i == 0 -> Color(0xFFE04843)
+                            isCardinal -> textColor.copy(alpha = 0.88f)
+                            isMajor30 -> textColor.copy(alpha = 0.56f)
+                            isMid15 -> textColor.copy(alpha = 0.34f)
+                            else -> ringNeutral.copy(alpha = 0.80f)
                         },
                         start = Offset(cx + innerR * sinA, cy - innerR * cosA),
                         end = Offset(cx + outerR * sinA, cy - outerR * cosA),
                         strokeWidth = when {
-                            isCardinal -> 2.2.dp.toPx()
-                            isMajor -> 1.5.dp.toPx()
-                            else -> 0.9.dp.toPx()
+                            isCardinal -> 2.3.dp.toPx()
+                            isMajor30 -> 1.5.dp.toPx()
+                            isMid15 -> 1.05.dp.toPx()
+                            else -> 0.8.dp.toPx()
                         },
                         cap = StrokeCap.Round
                     )
                 }
 
-                // Rotated cardinal labels inside the compass rose
-                val labelRadius = radius - 25.dp.toPx()
+                // Crisp upright 30-degree markings
+                val degLabelRadius = radius - 25.dp.toPx()
+                degreeMarkLayouts.forEach { (deg, layout) ->
+                    val rad = Math.toRadians(deg.toDouble())
+                    val lx = cx + degLabelRadius * kotlin.math.sin(rad).toFloat()
+                    val ly = cy - degLabelRadius * kotlin.math.cos(rad).toFloat()
+                    rotate(degrees = -dialRotationDeg, pivot = Offset(lx, ly)) {
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(lx - layout.size.width / 2f, ly - layout.size.height / 2f)
+                        )
+                    }
+                }
+
+                // Cardinal points kept upright for effortless reading at any rotation
+                val cardinalRadius = radius - 28.dp.toPx()
                 val cardinals = listOf(
                     0.0 to northLayout,
                     90.0 to eastLayout,
@@ -833,9 +955,8 @@ private fun QiblaCompassDial(
                 )
                 cardinals.forEach { (deg, layout) ->
                     val rad = Math.toRadians(deg)
-                    val lx = cx + labelRadius * kotlin.math.sin(rad).toFloat()
-                    val ly = cy - labelRadius * kotlin.math.cos(rad).toFloat()
-                    // Keep upright relative to the dial tick or smoothly counter-rotate for legibility
+                    val lx = cx + cardinalRadius * kotlin.math.sin(rad).toFloat()
+                    val ly = cy - cardinalRadius * kotlin.math.cos(rad).toFloat()
                     rotate(degrees = -dialRotationDeg, pivot = Offset(lx, ly)) {
                         drawText(
                             textLayoutResult = layout,
@@ -847,25 +968,25 @@ private fun QiblaCompassDial(
                     }
                 }
 
-                // Sleek Qibla bearing pointer rotating with the compass rose
+                // Sleek precision Qibla pointer needle & Kaaba beacon diamond
                 rotate(degrees = qiblaBearingDeg, pivot = center) {
                     val pointerColor = if (isAligned) GoldAccent else primaryColor
                     drawLine(
                         brush = Brush.verticalGradient(
-                            colors = listOf(pointerColor, pointerColor.copy(alpha = 0.15f)),
+                            colors = listOf(pointerColor, pointerColor.copy(alpha = 0.14f)),
                             startY = cy - radius + 16.dp.toPx(),
-                            endY = cy - 76.dp.toPx()
+                            endY = cy - 72.dp.toPx()
                         ),
                         start = Offset(cx, cy - radius + 18.dp.toPx()),
-                        end = Offset(cx, cy - 76.dp.toPx()),
-                        strokeWidth = 2.6.dp.toPx(),
+                        end = Offset(cx, cy - 72.dp.toPx()),
+                        strokeWidth = 2.8.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     val needleTip = Path().apply {
-                        moveTo(cx, cy - radius + 8.dp.toPx())
-                        lineTo(cx - 7.5.dp.toPx(), cy - radius + 25.dp.toPx())
-                        lineTo(cx, cy - radius + 21.dp.toPx())
-                        lineTo(cx + 7.5.dp.toPx(), cy - radius + 25.dp.toPx())
+                        moveTo(cx, cy - radius + 6.dp.toPx())
+                        lineTo(cx - 7.5.dp.toPx(), cy - radius + 24.dp.toPx())
+                        lineTo(cx, cy - radius + 20.dp.toPx())
+                        lineTo(cx + 7.5.dp.toPx(), cy - radius + 24.dp.toPx())
                         close()
                     }
                     drawPath(needleTip, pointerColor)
@@ -873,18 +994,18 @@ private fun QiblaCompassDial(
             }
         }
 
-        // Inner beveled dial with realistic Holy Kaaba centerpiece
+        // Inner frosted double-beveled glass dial with realistic Holy Kaaba centerpiece
         Box(
             modifier = Modifier
-                .size(148.dp)
-                .appleOuterShadow(cornerRadius = 74.dp, isDark = false)
+                .size(142.dp)
+                .appleOuterShadow(cornerRadius = 71.dp, isDark = isDark)
         ) {
             Surface(
                 shape = CircleShape,
-                color = surfaceColor,
+                color = Color.Transparent,
                 border = BorderStroke(
-                    width = if (isAligned) 2.dp else 1.dp,
-                    color = if (isAligned) GoldAccent else ringNeutral
+                    width = if (isAligned) 2.2.dp else 1.2.dp,
+                    color = if (isAligned) GoldAccent else Color.White.copy(alpha = if (isDark) 0.25f else 0.90f)
                 ),
                 shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxSize()

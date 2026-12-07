@@ -171,7 +171,16 @@ fun NotesScreen(
             AlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
                 containerColor = colors.surface,
-                title = { Text(stringResource(R.string.note_delete_empty)) },
+                titleContentColor = colors.textPrimary,
+                textContentColor = colors.textSecondary,
+                tonalElevation = 0.dp,
+                title = {
+                    Text(
+                        text = stringResource(R.string.note_delete_empty),
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary
+                    )
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         scope.launch {
