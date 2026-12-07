@@ -15,22 +15,22 @@
     "language": "English",
     "name": "Pickthall",
     "translator": "Mohammed Marmaduke Pickthall",
-    "license": "Public Domain / Tanzil",
-    "url": "https://tanzil.net/trans/en.pickthall",
+    "license": "Public Domain / AlQuran Cloud",
+    "url": "https://api.alquran.cloud/v1/quran/en.pickthall",
     "bundled": false,
     "kind": "TRANSLATION",
-    "approxSizeKb": 860
+    "approxSizeKb": 1450
   },
   {
     "id": "en.yusufali",
     "language": "English",
     "name": "Yusuf Ali",
     "translator": "Abdullah Yusuf Ali",
-    "license": "Public Domain / Tanzil",
-    "url": "https://tanzil.net/trans/en.yusufali",
+    "license": "Public Domain / AlQuran Cloud",
+    "url": "https://api.alquran.cloud/v1/quran/en.yusufali",
     "bundled": false,
     "kind": "TRANSLATION",
-    "approxSizeKb": 950
+    "approxSizeKb": 1550
   },
   {
     "id": "en.ibnkathir",
@@ -59,22 +59,22 @@
     "language": "Arabic",
     "name": "Tafsir Al-Muyassar",
     "translator": "King Fahd Complex",
-    "license": "Tanzil / KFGQPC",
-    "url": "https://tanzil.net/trans/ar.muyassar",
+    "license": "KFGQPC / AlQuran Cloud",
+    "url": "https://api.alquran.cloud/v1/quran/ar.muyassar",
     "bundled": false,
     "kind": "TAFSIR",
-    "approxSizeKb": 1400
+    "approxSizeKb": 2100
   },
   {
     "id": "ar.jalalayn",
     "language": "Arabic",
     "name": "Tafsir Al-Jalalayn",
     "translator": "Al-Mahalli & As-Suyuti",
-    "license": "Tanzil Archive",
-    "url": "https://tanzil.net/trans/ar.jalalayn",
+    "license": "AlQuran Cloud Public API",
+    "url": "https://api.alquran.cloud/v1/quran/ar.jalalayn",
     "bundled": false,
     "kind": "TAFSIR",
-    "approxSizeKb": 1650
+    "approxSizeKb": 2300
   },
   {
     "id": "ar.saadi",

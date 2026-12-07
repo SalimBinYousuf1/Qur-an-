@@ -42,7 +42,9 @@ data class TafsirSheetState(
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val isOfflinePackInstalled: Boolean = false,
-    val isDownloadingPack: Boolean = false
+    val isDownloadingPack: Boolean = false,
+    val downloadProgress: Int = 0,
+    val downloadError: String? = null
 )
 
 data class ReaderUiState(
@@ -115,6 +117,27 @@ class ReaderViewModel(
                 if (settings.readingMode == ReadingMode.TEXT && (transChanged || lastLoadedTextSurahId != _uiState.value.currentSurah?.id)) {
                     _uiState.value.currentSurah?.id?.let { loadTextModeSurah(it, settings.selectedTranslationId) }
                 }
+            }
+        }
+
+        // Observe live download changes to sync tafsir progress and offline badges
+        viewModelScope.launch {
+            container.downloadRepository.observeAllDownloads().collectLatest { downloads ->
+                val currentSheet = _uiState.value.tafsirSheet
+                val selectedPackId = currentSheet?.selectedPack?.id ?: _uiState.value.settings.selectedTafsirId
+                val dl = downloads.firstOrNull { it.packId == selectedPackId }
+                val installed = dl?.status == com.example.data.user.DownloadStatus.COMPLETED.name
+                val downloading = dl?.status == com.example.data.user.DownloadStatus.DOWNLOADING.name
+                val pct = dl?.progressPercent ?: 0
+                _uiState.value = _uiState.value.copy(
+                    isTafsirInstalled = installed,
+                    tafsirSheet = currentSheet?.copy(
+                        isOfflinePackInstalled = installed,
+                        isDownloadingPack = downloading,
+                        downloadProgress = pct,
+                        downloadError = if (downloading || installed) null else currentSheet.downloadError
+                    )
+                )
             }
         }
 
@@ -440,35 +463,68 @@ class ReaderViewModel(
     fun downloadSelectedTafsirOffline() {
         val current = _uiState.value.tafsirSheet ?: return
         if (current.isOfflinePackInstalled || current.isDownloadingPack) return
+        val pack = current.selectedPack
         val job = viewModelScope.launch {
             val check = container.downloadRepository.checkNetworkPermission()
             if (check != NetworkCheckResult.OK) {
+                val msg = if (check == NetworkCheckResult.OFFLINE) {
+                    "Connect to the internet to download this tafsir."
+                } else {
+                    "Wi-Fi required by Settings. Allow mobile data in Settings to download."
+                }
                 _uiState.value = _uiState.value.copy(
-                    tafsirSheet = _uiState.value.tafsirSheet?.copy(
-                        errorMessage = if (check == NetworkCheckResult.OFFLINE) {
-                            "Connect to the internet to download this."
-                        } else {
-                            "Wi-Fi required by Settings for downloads."
-                        }
-                    )
+                    tafsirSheet = _uiState.value.tafsirSheet?.copy(downloadError = msg)
                 )
                 return@launch
             }
             _uiState.value = _uiState.value.copy(
-                tafsirSheet = _uiState.value.tafsirSheet?.copy(isDownloadingPack = true)
-            )
-            val res = container.downloadRepository.downloadTranslationPack(current.selectedPack)
-            _uiState.value = _uiState.value.copy(
                 tafsirSheet = _uiState.value.tafsirSheet?.copy(
-                    isDownloadingPack = false,
-                    isOfflinePackInstalled = res.isSuccess
+                    isDownloadingPack = true,
+                    downloadProgress = 1,
+                    downloadError = null
                 )
             )
+            val res = container.downloadRepository.downloadTranslationPack(pack)
+            val latestSheet = _uiState.value.tafsirSheet
             if (res.isSuccess) {
-                retryTafsirLoad()
+                if (latestSheet != null && latestSheet.selectedPack.id == pack.id) {
+                    _uiState.value = _uiState.value.copy(
+                        tafsirSheet = latestSheet.copy(
+                            isDownloadingPack = false,
+                            downloadProgress = 100,
+                            isOfflinePackInstalled = true,
+                            downloadError = null
+                        )
+                    )
+                    retryTafsirLoad()
+                }
+            } else {
+                val errMsg = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                    ?: "Download failed. Check connection and try again."
+                if (latestSheet != null && latestSheet.selectedPack.id == pack.id) {
+                    _uiState.value = _uiState.value.copy(
+                        tafsirSheet = latestSheet.copy(
+                            isDownloadingPack = false,
+                            downloadProgress = 0,
+                            isOfflinePackInstalled = false,
+                            downloadError = errMsg
+                        )
+                    )
+                }
             }
         }
-        container.downloadRepository.registerJob(current.selectedPack.id, job)
+        container.downloadRepository.registerJob(pack.id, job)
+    }
+
+    fun cancelTafsirDownload() {
+        val current = _uiState.value.tafsirSheet ?: return
+        container.downloadRepository.cancelDownload(current.selectedPack.id)
+        _uiState.value = _uiState.value.copy(
+            tafsirSheet = current.copy(
+                isDownloadingPack = false,
+                downloadProgress = 0
+            )
+        )
     }
 
     private fun loadTafsirContent(ayah: AyahEntity, pack: TranslationPack) {
@@ -485,6 +541,9 @@ class ReaderViewModel(
             val translation = container.quranRepository.getTranslationText(transId, ayah.globalIndex)
             val installed = container.downloadRepository.isPackInstalled(pack)
             val allTafsirs = container.catalogRepository.getTafsirs()
+            val prevSheet = _uiState.value.tafsirSheet
+            val isSamePackDownloading = prevSheet?.selectedPack?.id == pack.id && prevSheet.isDownloadingPack
+            val prevProgress = if (isSamePackDownloading) prevSheet?.downloadProgress ?: 0 else 0
 
             _uiState.value = _uiState.value.copy(
                 tafsirSheet = TafsirSheetState(
@@ -498,7 +557,10 @@ class ReaderViewModel(
                     availableTafsirs = allTafsirs,
                     isLoading = true,
                     errorMessage = null,
-                    isOfflinePackInstalled = installed
+                    isOfflinePackInstalled = installed,
+                    isDownloadingPack = isSamePackDownloading,
+                    downloadProgress = prevProgress,
+                    downloadError = null
                 )
             )
 

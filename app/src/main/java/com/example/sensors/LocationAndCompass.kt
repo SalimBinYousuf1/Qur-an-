@@ -29,14 +29,18 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class CompassReading(
     val azimuthDegrees: Float,
     val needsCalibration: Boolean,
     val hasSensor: Boolean,
     val accuracyLevel: Int = SensorManager.SENSOR_STATUS_ACCURACY_HIGH,
-    val isUprightTilt: Boolean = false
+    val isUprightTilt: Boolean = false,
+    val magneticStrengthUt: Float = 0f,
+    val hasMagneticInterference: Boolean = false
 )
 
 object CompassMath {
@@ -65,19 +69,19 @@ object CompassMath {
     }
 
     /**
-     * Velocity-adaptive circular filter: tight damping when stationary to eliminate micro-jitter,
-     * high responsiveness when rotating so the dial tracks hardware motion in real time.
+     * Velocity-adaptive circular low-pass filter: tight damping when stationary to eliminate
+     * micro-jitter, fast response when turning so the dial tracks physical rotation smoothly.
      */
     fun adaptiveSmoothAngle(prevDeg: Float?, rawDeg: Float, baseAlpha: Float = 0.16f): Float {
         val rawNorm = normalizeDegrees(rawDeg)
         if (prevDeg == null) return rawNorm
         val delta = abs(shortestAngleDiff(prevDeg, rawNorm))
         val adaptiveAlpha = when {
-            delta >= 20f -> 0.65f
-            delta >= 8f -> 0.44f
+            delta >= 22f -> 0.68f
+            delta >= 9f -> 0.46f
             delta >= 2.5f -> 0.28f
-            delta >= 0.8f -> baseAlpha.coerceIn(0.14f, 0.26f)
-            else -> (baseAlpha * 0.75f).coerceIn(0.10f, 0.18f)
+            delta >= 0.8f -> baseAlpha.coerceIn(0.14f, 0.24f)
+            else -> (baseAlpha * 0.70f).coerceIn(0.08f, 0.16f)
         }
         return circularSmoothAngle(prevDeg, rawNorm, adaptiveAlpha)
     }
@@ -85,6 +89,70 @@ object CompassMath {
     fun unwrapRotation(prevUnwrappedDeg: Float, targetNormalizedDeg: Float): Float {
         val diff = shortestAngleDiff(prevUnwrappedDeg, targetNormalizedDeg)
         return prevUnwrappedDeg + diff
+    }
+
+    /**
+     * Computes tilt-compensated True-North azimuth (0 = North, 90 = East, 180 = South, 270 = West)
+     * directly from Android's 3x3 device-to-world (East, North, Up) rotation matrix [rotationMatrix].
+     * Smoothly blends screen-top (+Y_screen) and back-of-device (-Z_dev) vectors by their
+     * vertical posture weights, eliminating coordinate-axis switching jumps and gimbal flips
+     * across all holding angles (flat on table, 45° hand tilt, 90° vertical) and display rotations.
+     */
+    fun computeAzimuthDegrees(
+        rotationMatrix: FloatArray,
+        displayRotation: Int = Surface.ROTATION_0,
+        declinationDeg: Float = 0f
+    ): Pair<Float, Boolean>? {
+        if (rotationMatrix.size < 9) return null
+        val rx: Float
+        val ry: Float
+        val tx: Float
+        val ty: Float
+        when (displayRotation) {
+            Surface.ROTATION_90 -> {
+                rx = 0f; ry = -1f
+                tx = 1f; ty = 0f
+            }
+            Surface.ROTATION_180 -> {
+                rx = -1f; ry = 0f
+                tx = 0f; ty = -1f
+            }
+            Surface.ROTATION_270 -> {
+                rx = 0f; ry = 1f
+                tx = -1f; ty = 0f
+            }
+            else -> {
+                rx = 1f; ry = 0f
+                tx = 0f; ty = 1f
+            }
+        }
+
+        val topE = rotationMatrix[0] * tx + rotationMatrix[1] * ty
+        val topN = rotationMatrix[3] * tx + rotationMatrix[4] * ty
+        val topU = rotationMatrix[6] * tx + rotationMatrix[7] * ty
+
+        val backE = -rotationMatrix[2]
+        val backN = -rotationMatrix[5]
+        val screenUpZ = rotationMatrix[8]
+
+        val wtTop = screenUpZ.coerceAtLeast(0f)
+        val wtBack = topU.coerceAtLeast(0f)
+        var fx = wtTop * topE + wtBack * backE
+        var fy = wtTop * topN + wtBack * backN
+
+        if (hypot(fx.toDouble(), fy.toDouble()) < 1e-4) {
+            val rightE = rotationMatrix[0] * rx + rotationMatrix[1] * ry
+            val rightN = rotationMatrix[3] * rx + rotationMatrix[4] * ry
+            fx = -rightN
+            fy = rightE
+        }
+        if (hypot(fx.toDouble(), fy.toDouble()) < 1e-4) return null
+
+        val magneticDeg = Math.toDegrees(atan2(fx.toDouble(), fy.toDouble())).toFloat()
+        if (magneticDeg.isNaN() || magneticDeg.isInfinite()) return null
+        val trueDeg = normalizeDegrees(magneticDeg + declinationDeg)
+        val isUpright = screenUpZ < 0.45f
+        return trueDeg to isUpright
     }
 
     private val CARDINAL_16 = arrayOf(
@@ -119,6 +187,8 @@ class CompassSensor(private val context: Context) {
         }
     }
 
+    fun getDeclinationDegrees(): Float = declinationRef.get()
+
     fun hasCompassSensor(): Boolean {
         val sm = sensorManager ?: return false
         return runCatching {
@@ -142,42 +212,6 @@ class CompassSensor(private val context: Context) {
         }.getOrDefault(Surface.ROTATION_0)
     }
 
-    private fun computeTiltAndRotationAzimuth(
-        rawMatrix: FloatArray,
-        remappedMatrix: FloatArray,
-        orientation: FloatArray,
-        wasUpright: Boolean
-    ): Pair<Float, Boolean>? {
-        // Hysteresis prevents mode chatter around ~60 deg pitch
-        val zUp = rawMatrix[8]
-        val isUpright = if (wasUpright) zUp < 0.56f else zUp < 0.42f
-        val displayRot = currentDisplayRotation()
-
-        val (axisX, axisY) = if (isUpright) {
-            when (displayRot) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_MINUS_X
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
-                Surface.ROTATION_270 -> SensorManager.AXIS_Z to SensorManager.AXIS_X
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_MINUS_Z
-            }
-        } else {
-            when (displayRot) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
-                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
-            }
-        }
-
-        val ok = SensorManager.remapCoordinateSystem(rawMatrix, axisX, axisY, remappedMatrix)
-        val target = if (ok) remappedMatrix else rawMatrix
-        SensorManager.getOrientation(target, orientation)
-        val magneticDeg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-        if (magneticDeg.isNaN() || magneticDeg.isInfinite()) return null
-        val trueDeg = CompassMath.normalizeDegrees(magneticDeg + declinationRef.get())
-        return trueDeg to isUpright
-    }
-
     fun observeHeading(): Flow<CompassReading> = callbackFlow {
         val sm = sensorManager
         val rotationSensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -195,100 +229,152 @@ class CompassSensor(private val context: Context) {
         var smoothedAzimuth: Float? = null
         var lastEmittedAzimuth: Float? = null
         var lastEmittedCalib = false
+        var lastEmittedInterference = false
         var lastEmittedAcc = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+
         var accuracyLevel = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
         var needsCalib = false
+        var hasInterference = false
+        var magneticStrengthUt = 0f
         var isUprightTilt = false
-        var primaryEventsReceived = false
-        var usingFallbackPair = false
 
-        val rotationMatrix = FloatArray(9)
-        val remappedMatrix = FloatArray(9)
-        val orientation = FloatArray(3)
-        val rotVecCopy = FloatArray(4)
+        var primaryEventsReceived = false
+        var forceGeomagneticFallback = (rotationSensor == null && geomagRotSensor == null)
+        var lastGeomagAzimuth: Float? = null
+        var divergenceStartMs = 0L
+
+        val rotMatrix = FloatArray(9)
+        val geomagMatrix = FloatArray(9)
+        val rotVecCopy = FloatArray(5)
         val accelReading = FloatArray(3)
         val magReading = FloatArray(3)
         var hasAccel = false
         var hasMag = false
+
+        fun emitIfChanged(nextDeg: Float, upright: Boolean) {
+            val last = lastEmittedAzimuth
+            val angleChanged = last == null || abs(CompassMath.shortestAngleDiff(last, nextDeg)) >= 0.12f
+            val statusChanged = needsCalib != lastEmittedCalib ||
+                hasInterference != lastEmittedInterference ||
+                accuracyLevel != lastEmittedAcc
+            if (angleChanged || statusChanged) {
+                lastEmittedAzimuth = nextDeg
+                lastEmittedCalib = needsCalib
+                lastEmittedInterference = hasInterference
+                lastEmittedAcc = accuracyLevel
+                trySend(
+                    CompassReading(
+                        azimuthDegrees = nextDeg,
+                        needsCalibration = needsCalib,
+                        hasSensor = true,
+                        accuracyLevel = accuracyLevel,
+                        isUprightTilt = upright,
+                        magneticStrengthUt = magneticStrengthUt,
+                        hasMagneticInterference = hasInterference
+                    )
+                )
+            }
+        }
 
         fun updateSmoothed(rawTrueDeg: Float, upright: Boolean, baseAlpha: Float) {
             if (rawTrueDeg.isNaN() || rawTrueDeg.isInfinite()) return
             isUprightTilt = upright
             val next = CompassMath.adaptiveSmoothAngle(smoothedAzimuth, rawTrueDeg, baseAlpha)
             smoothedAzimuth = next
-            val last = lastEmittedAzimuth
-            val angleChanged = last == null || abs(CompassMath.shortestAngleDiff(last, next)) >= 0.15f
-            val statusChanged = needsCalib != lastEmittedCalib || accuracyLevel != lastEmittedAcc
-            if (angleChanged || statusChanged) {
-                lastEmittedAzimuth = next
-                lastEmittedCalib = needsCalib
-                lastEmittedAcc = accuracyLevel
-                trySend(
-                    CompassReading(
-                        azimuthDegrees = next,
-                        needsCalibration = needsCalib,
-                        hasSensor = true,
-                        accuracyLevel = accuracyLevel,
-                        isUprightTilt = upright
-                    )
-                )
-            }
+            emitIfChanged(next, upright)
         }
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                val displayRot = currentDisplayRotation()
+                val decl = declinationRef.get()
                 when (event.sensor.type) {
                     Sensor.TYPE_ROTATION_VECTOR,
                     Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
                         primaryEventsReceived = true
-                        val len = event.values.size.coerceAtMost(4)
+                        val len = event.values.size.coerceAtMost(5)
                         if (len < 3) return
                         for (i in 0 until len) rotVecCopy[i] = event.values[i]
-                        val slice = if (len == 4) rotVecCopy else event.values.copyOf(len)
+                        val slice = if (len >= 4) rotVecCopy.copyOf(len) else event.values.copyOf(len)
+
+                        // Check heading accuracy estimate if provided by HAL (values[4] in radians)
+                        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR && len == 5) {
+                            val estErrRad = event.values[4]
+                            if (estErrRad > 0.65f) {
+                                needsCalib = true
+                            }
+                        }
+
                         runCatching {
-                            SensorManager.getRotationMatrixFromVector(rotationMatrix, slice)
+                            SensorManager.getRotationMatrixFromVector(rotMatrix, slice)
                         }.onSuccess {
-                            computeTiltAndRotationAzimuth(
-                                rotationMatrix,
-                                remappedMatrix,
-                                orientation,
-                                isUprightTilt
-                            )?.let { (deg, upright) ->
-                                val baseAlpha = if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) 0.18f else 0.14f
-                                updateSmoothed(deg, upright, baseAlpha)
+                            CompassMath.computeAzimuthDegrees(rotMatrix, displayRot, decl)?.let { (deg, upright) ->
+                                val geomag = lastGeomagAzimuth
+                                val magClean = !hasInterference &&
+                                    accuracyLevel >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+                                if (geomag != null && magClean && event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+                                    val divergence = abs(CompassMath.shortestAngleDiff(deg, geomag))
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (divergence > 28f) {
+                                        if (divergenceStartMs == 0L) divergenceStartMs = now
+                                        if (now - divergenceStartMs > 1400L) {
+                                            // Rotation vector gyro bias diverged from true Earth magnetic north
+                                            forceGeomagneticFallback = true
+                                        }
+                                    } else {
+                                        divergenceStartMs = 0L
+                                        if (divergence < 12f) {
+                                            forceGeomagneticFallback = false
+                                        }
+                                    }
+                                }
+                                if (!forceGeomagneticFallback) {
+                                    val baseAlpha = if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) 0.18f else 0.14f
+                                    updateSmoothed(deg, upright, baseAlpha)
+                                }
                             }
                         }
                     }
+
                     Sensor.TYPE_ACCELEROMETER -> {
                         if (event.values.size < 3) return
                         if (!hasAccel) {
                             System.arraycopy(event.values, 0, accelReading, 0, 3)
                             hasAccel = true
                         } else {
-                            val a = 0.16f
+                            val a = 0.15f
                             for (i in 0..2) accelReading[i] += a * (event.values[i] - accelReading[i])
                         }
                     }
+
                     Sensor.TYPE_MAGNETIC_FIELD -> {
                         if (event.values.size < 3) return
+                        val rawStrength = sqrt(
+                            event.values[0] * event.values[0] +
+                                event.values[1] * event.values[1] +
+                                event.values[2] * event.values[2]
+                        )
+                        magneticStrengthUt = rawStrength
+                        hasInterference = rawStrength > 0.1f && (rawStrength < 18f || rawStrength > 82f)
                         if (!hasMag) {
                             System.arraycopy(event.values, 0, magReading, 0, 3)
                             hasMag = true
                         } else {
-                            val a = 0.16f
+                            val a = 0.15f
                             for (i in 0..2) magReading[i] += a * (event.values[i] - magReading[i])
                         }
                     }
                 }
-                if ((usingFallbackPair || (rotationSensor == null && geomagRotSensor == null)) && hasAccel && hasMag) {
-                    if (SensorManager.getRotationMatrix(rotationMatrix, null, accelReading, magReading)) {
-                        computeTiltAndRotationAzimuth(
-                            rotationMatrix,
-                            remappedMatrix,
-                            orientation,
-                            isUprightTilt
-                        )?.let { (deg, upright) ->
-                            updateSmoothed(deg, upright, baseAlpha = 0.14f)
+
+                if ((event.sensor.type == Sensor.TYPE_ACCELEROMETER || event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) &&
+                    hasAccel && hasMag
+                ) {
+                    if (SensorManager.getRotationMatrix(geomagMatrix, null, accelReading, magReading)) {
+                        CompassMath.computeAzimuthDegrees(geomagMatrix, displayRot, decl)?.let { (deg, upright) ->
+                            lastGeomagAzimuth = CompassMath.adaptiveSmoothAngle(lastGeomagAzimuth, deg, baseAlpha = 0.14f)
+                            if (forceGeomagneticFallback) {
+                                updateSmoothed(deg, upright, baseAlpha = 0.14f)
+                            }
                         }
                     }
                 }
@@ -303,49 +389,35 @@ class CompassSensor(private val context: Context) {
                     needsCalib = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
                         accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW
                     lastEmittedAzimuth?.let { prevDeg ->
-                        if (needsCalib != lastEmittedCalib || accuracyLevel != lastEmittedAcc) {
-                            lastEmittedCalib = needsCalib
-                            lastEmittedAcc = accuracyLevel
-                            trySend(
-                                CompassReading(
-                                    azimuthDegrees = prevDeg,
-                                    needsCalibration = needsCalib,
-                                    hasSensor = true,
-                                    accuracyLevel = accuracyLevel,
-                                    isUprightTilt = isUprightTilt
-                                )
-                            )
-                        }
+                        emitIfChanged(prevDeg, isUprightTilt)
                     }
                 }
             }
         }
 
         val activePrimary = rotationSensor ?: geomagRotSensor
-        val sampling60HzUs = 16_667 // ~60 Hz real-time updates
+        val sampling60HzUs = 16_667
         runCatching {
             if (activePrimary != null) {
                 val registered = sm.registerListener(listener, activePrimary, sampling60HzUs)
                 if (!registered) {
                     sm.registerListener(listener, activePrimary, SensorManager.SENSOR_DELAY_GAME)
                 }
-                // Also listen to magnetometer accuracy changes if available so calibration UI stays accurate
-                if (magSensor != null) {
-                    sm.registerListener(listener, magSensor, SensorManager.SENSOR_DELAY_UI)
-                }
-            } else {
-                usingFallbackPair = true
-                accelSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-                magSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+            }
+            if (hasFallbackPair) {
+                // Keep accel+mag active so we monitor magnetic field strength, calibration accuracy,
+                // and cross-verify against unreferenced/stalled rotation-vector HALs.
+                val fallbackRate = if (activePrimary == null) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_UI
+                accelSensor?.let { sm.registerListener(listener, it, fallbackRate) }
+                magSensor?.let { sm.registerListener(listener, it, fallbackRate) }
             }
         }
 
-        // Watchdog: if rotation vector stalls on quirky OEM HALs, seamlessly activate accel+mag fusion
         val watchdogJob = if (activePrimary != null && hasFallbackPair) {
             launch {
                 delay(1200L)
                 if (!primaryEventsReceived) {
-                    usingFallbackPair = true
+                    forceGeomagneticFallback = true
                     runCatching {
                         accelSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
                         magSensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }

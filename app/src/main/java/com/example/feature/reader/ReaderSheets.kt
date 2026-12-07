@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -47,6 +52,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -54,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +68,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,7 +83,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
@@ -83,10 +97,10 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.SurahRow
-import com.example.ui.theme.DarkExtendedColors
 import com.example.ui.theme.ErrorRed
-import com.example.ui.theme.LightExtendedColors
 import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.PopupDarkExtendedColors
+import com.example.ui.theme.PopupLightExtendedColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 
@@ -109,7 +123,7 @@ fun ReaderMoreBottomSheet(
     onTogglePageView: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val context = LocalContext.current
     val isArabic = state.settings.language == "ar"
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -294,7 +308,12 @@ fun ReaderMoreBottomSheet(
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.surface),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         text = stringResource(R.string.action_close),
                         style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
@@ -415,7 +434,7 @@ fun AyahActionBottomSheet(
     onShare: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
@@ -523,13 +542,41 @@ fun TafsirBottomSheet(
     onSelectEdition: (String) -> Unit,
     onNavigateAyah: (Int) -> Unit,
     onDownloadOffline: () -> Unit,
+    onCancelDownload: () -> Unit = {},
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
+    val listState = rememberLazyListState()
+
+    val bodyScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity = Velocity(0f, available.y)
+        }
+    }
+
+    LaunchedEffect(state.ayahGlobalIndex, state.selectedPack.id) {
+        listState.scrollToItem(0)
+    }
+
+    val tafsirParagraphs = remember(state.tafsirBody) {
+        state.tafsirBody
+            .split(Regex("\\n{2,}"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
 
     QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
@@ -539,7 +586,7 @@ fun TafsirBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 620.dp)
+                .fillMaxHeight(0.88f)
                 .navigationBarsPadding()
                 .testTag("tafsir_sheet")
         ) {
@@ -625,127 +672,242 @@ fun TafsirBottomSheet(
 
             HorizontalDivider(color = colors.divider)
 
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .nestedScroll(bodyScrollConnection),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.sheetBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                item(key = "ayah_preview_card") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.sheetBorder),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = ArabicDiacriticsHelper.formatSilkDisplay(state.arabicText),
-                            style = QuranTypographyTokens.quranText(24),
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (!state.translationText.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.surface)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = state.translationText,
-                                style = QuranTypographyTokens.translationText(14),
-                                color = colors.textSecondary
+                                text = ArabicDiacriticsHelper.formatSilkDisplay(state.arabicText),
+                                style = QuranTypographyTokens.quranText(24),
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.fillMaxWidth()
                             )
+                            if (!state.translationText.isNullOrBlank()) {
+                                Text(
+                                    text = state.translationText,
+                                    style = QuranTypographyTokens.translationText(14),
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     }
                 }
 
                 when {
                     state.isLoading -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.tafsir_loading),
-                                style = QuranTypographyTokens.Body,
-                                color = colors.textSecondary
-                            )
+                        item(key = "tafsir_loading") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    color = colors.primary,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.tafsir_loading),
+                                    style = QuranTypographyTokens.Body,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     }
                     !state.errorMessage.isNullOrBlank() -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        item(key = "tafsir_error") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = state.errorMessage,
+                                    style = QuranTypographyTokens.Body,
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                                QuranPrimaryButton(
+                                    text = stringResource(R.string.action_retry),
+                                    onClick = onRetry
+                                )
+                            }
+                        }
+                    }
+                    tafsirParagraphs.isEmpty() -> {
+                        item(key = "tafsir_single") {
                             Text(
-                                text = state.errorMessage,
-                                style = QuranTypographyTokens.Body,
-                                color = colors.textSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                            QuranPrimaryButton(
-                                text = stringResource(R.string.action_retry),
-                                onClick = onRetry
+                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(state.tafsirBody) else state.tafsirBody,
+                                style = if (isArabicTafsir) QuranTypographyTokens.quranText(20) else QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
+                                color = colors.textPrimary,
+                                textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                     else -> {
-                        Text(
-                            text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(state.tafsirBody) else state.tafsirBody,
-                            style = if (isArabicTafsir) QuranTypographyTokens.quranText(20) else QuranTypographyTokens.Body,
-                            color = colors.textPrimary,
-                            textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        itemsIndexed(
+                            items = tafsirParagraphs,
+                            key = { idx, _ -> "para_${state.ayahGlobalIndex}_${state.selectedPack.id}_$idx" }
+                        ) { _, paragraph ->
+                            Text(
+                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(paragraph) else paragraph,
+                                style = if (isArabicTafsir) {
+                                    QuranTypographyTokens.quranText(20).copy(lineHeight = 34.sp)
+                                } else {
+                                    QuranTypographyTokens.Body.copy(lineHeight = 25.sp)
+                                },
+                                color = colors.textPrimary,
+                                textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
-                if (!state.isOfflinePackInstalled && !state.isDownloadingPack) {
-                    TextButton(
-                        onClick = onDownloadOffline,
-                        modifier = Modifier.align(Alignment.Start)
+                item(key = "tafsir_offline_card") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (state.isOfflinePackInstalled) colors.primarySoft else colors.paper,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (state.isOfflinePackInstalled) colors.primary else colors.sheetBorder
+                        ),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudDownload,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.tafsir_download_offline),
-                            style = QuranTypographyTokens.Label,
-                            color = colors.primary
-                        )
-                    }
-                } else if (state.isDownloadingPack) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            color = colors.primary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.downloading_active_title),
-                            style = QuranTypographyTokens.Caption,
-                            color = colors.primary
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (state.isOfflinePackInstalled) colors.primarySoft else colors.paper)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            when {
+                                state.isOfflinePackInstalled -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = null,
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "${state.selectedPack.name} is saved offline",
+                                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primary
+                                        )
+                                    }
+                                }
+                                state.isDownloadingPack -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Downloading ${state.selectedPack.name} (${state.downloadProgress}%)",
+                                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = onCancelDownload) {
+                                            Text(
+                                                text = stringResource(R.string.action_cancel),
+                                                style = QuranTypographyTokens.Label,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { (state.downloadProgress.coerceIn(0, 100)) / 100f },
+                                        color = colors.primary,
+                                        trackColor = colors.surface,
+                                        strokeCap = StrokeCap.Round,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
+                                else -> {
+                                    val approxMb = (state.selectedPack.approxSizeKb / 1024.0).coerceAtLeast(0.5)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.tafsir_download_offline),
+                                                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.textPrimary
+                                            )
+                                            Text(
+                                                text = "${state.selectedPack.name} (~%.1f MB)".format(approxMb),
+                                                style = QuranTypographyTokens.Caption,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = onDownloadOffline,
+                                            modifier = Modifier.testTag("tafsir_download_offline_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CloudDownload,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.download_action),
+                                                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.primary
+                                            )
+                                        }
+                                    }
+                                    if (!state.downloadError.isNullOrBlank()) {
+                                        Text(
+                                            text = state.downloadError,
+                                            style = QuranTypographyTokens.Caption,
+                                            color = ErrorRed
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -807,7 +969,7 @@ fun GoToPageDialog(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     var text by remember { mutableStateOf(currentPage.toString()) }
     var isError by remember { mutableStateOf(false) }
 
@@ -851,6 +1013,7 @@ fun GoToPageDialog(
                         unfocusedTextColor = colors.textPrimary,
                         focusedContainerColor = colors.surface,
                         unfocusedContainerColor = colors.surface,
+                        errorContainerColor = colors.surface,
                         cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
                         unfocusedBorderColor = colors.sheetBorder
@@ -894,8 +1057,22 @@ fun JumpToSurahSheet(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity = Velocity(0f, available.y)
+        }
+    }
     QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
         extendedColors = colors,
@@ -915,7 +1092,12 @@ fun JumpToSurahSheet(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
             HorizontalDivider(color = colors.divider)
-            LazyColumn {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .nestedScroll(listScrollConnection)
+            ) {
                 items(surahs, key = { it.id }) { surah ->
                     SurahRow(
                         surah = surah,
@@ -940,7 +1122,7 @@ fun NoteEditorDialog(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
+    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     var noteText by remember(info.ayah.globalIndex) { mutableStateOf(info.existingNote ?: "") }
 
     QuranOpaqueDialog(
@@ -975,6 +1157,7 @@ fun NoteEditorDialog(
                         unfocusedTextColor = colors.textPrimary,
                         focusedContainerColor = colors.surface,
                         unfocusedContainerColor = colors.surface,
+                        errorContainerColor = colors.surface,
                         cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
                         unfocusedBorderColor = colors.sheetBorder

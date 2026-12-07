@@ -382,7 +382,7 @@ fun AudioHomeScreen(
             val sizeText = "%.1f MB".format(approxMb)
             QuranOpaqueBottomSheet(
                 onDismissRequest = { downloadPromptSurah = null },
-                extendedColors = colors
+                extendedColors = colors.asPopup()
             ) {
                 Column(
                     modifier = Modifier
@@ -963,10 +963,12 @@ fun DownloadsScreen(
     }
 
     confirmDeletePack?.let { pack ->
+        val popupColors = colors.asPopup()
         QuranOpaqueDialog(
             onDismissRequest = { confirmDeletePack = null },
-            title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
-            text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body, color = colors.textSecondary) },
+            extendedColors = popupColors,
+            title = { Text(pack.title, style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
+            text = { Text(stringResource(R.string.delete_audio_confirm), style = QuranTypographyTokens.Body, color = popupColors.textSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {

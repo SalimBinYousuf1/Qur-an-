@@ -30,8 +30,40 @@ data class QuranExtendedColors(
     val textTertiary: Color,
     val divider: Color,
     val chip: Color,
-    val isDark: Boolean
-)
+    val isDark: Boolean,
+    val isPopup: Boolean = false
+) {
+    /**
+     * Forces every container token to a solid 100%-opaque app-themed color
+     * and sets [isPopup] = true to disable any translucent/glass fills inside
+     * bottom sheets, dialogs, and snackbars.
+     */
+    fun asPopup(): QuranExtendedColors = if (isDark) {
+        copy(
+            background = BackgroundDark,
+            surface = PopupSurfaceDark,
+            sheetSurface = SheetSurfaceDark,
+            sheetBorder = SheetBorderDark,
+            paper = PopupPaperDark,
+            primarySoft = PopupPrimarySoftDark,
+            divider = DividerDark,
+            chip = PopupChipDark,
+            isPopup = true
+        )
+    } else {
+        copy(
+            background = BackgroundLight,
+            surface = PopupSurfaceLight,
+            sheetSurface = SheetSurfaceLight,
+            sheetBorder = SheetBorderLight,
+            paper = PopupPaperLight,
+            primarySoft = PopupPrimarySoftLight,
+            divider = DividerLight,
+            chip = PopupChipLight,
+            isPopup = true
+        )
+    }
+}
 
 val LocalQuranColors = staticCompositionLocalOf {
     QuranExtendedColors(
@@ -49,7 +81,8 @@ val LocalQuranColors = staticCompositionLocalOf {
         textTertiary = TextTertiaryLight,
         divider = DividerLight,
         chip = ChipLight,
-        isDark = false
+        isDark = false,
+        isPopup = false
     )
 }
 
@@ -68,7 +101,8 @@ internal val LightExtendedColors = QuranExtendedColors(
     textTertiary = TextTertiaryLight,
     divider = DividerLight,
     chip = ChipLight,
-    isDark = false
+    isDark = false,
+    isPopup = false
 )
 
 internal val DarkExtendedColors = QuranExtendedColors(
@@ -86,8 +120,12 @@ internal val DarkExtendedColors = QuranExtendedColors(
     textTertiary = TextTertiaryDark,
     divider = DividerDark,
     chip = ChipDark,
-    isDark = true
+    isDark = true,
+    isPopup = false
 )
+
+internal val PopupLightExtendedColors = LightExtendedColors.asPopup()
+internal val PopupDarkExtendedColors = DarkExtendedColors.asPopup()
 
 internal val AppLightColorScheme = lightColorScheme(
     primary = PrimaryGreen,
@@ -142,6 +180,34 @@ internal val AppDarkColorScheme = darkColorScheme(
     scrim = ScrimColor,
     error = ErrorRed
 )
+
+internal fun popupColorScheme(isDark: Boolean) = if (isDark) {
+    AppDarkColorScheme.copy(
+        background = SheetSurfaceDark,
+        surface = SheetSurfaceDark,
+        surfaceContainerLowest = SheetSurfaceDark,
+        surfaceContainerLow = SheetSurfaceDark,
+        surfaceContainer = PopupSurfaceDark,
+        surfaceContainerHigh = PopupSurfaceDark,
+        surfaceContainerHighest = PopupChipDark,
+        surfaceVariant = PopupChipDark,
+        outline = SheetBorderDark,
+        outlineVariant = SheetBorderDark
+    )
+} else {
+    AppLightColorScheme.copy(
+        background = SheetSurfaceLight,
+        surface = SheetSurfaceLight,
+        surfaceContainerLowest = SheetSurfaceLight,
+        surfaceContainerLow = SheetSurfaceLight,
+        surfaceContainer = PopupSurfaceLight,
+        surfaceContainerHigh = PopupSurfaceLight,
+        surfaceContainerHighest = PopupChipLight,
+        surfaceVariant = PopupChipLight,
+        outline = SheetBorderLight,
+        outlineVariant = SheetBorderLight
+    )
+}
 
 val AppShapes = Shapes(
     small = RoundedCornerShape(8.dp),

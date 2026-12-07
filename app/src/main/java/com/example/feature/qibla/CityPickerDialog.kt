@@ -48,7 +48,7 @@ fun CityPickerDialog(
     onDismiss: () -> Unit,
     subtitleMessage: String? = null
 ) {
-    val colors = LocalQuranColors.current
+    val colors = LocalQuranColors.current.asPopup()
     var query by remember { mutableStateOf("") }
     var cities by remember { mutableStateOf<List<CityEntity>>(emptyList()) }
 
@@ -58,6 +58,7 @@ fun CityPickerDialog(
 
     QuranOpaqueDialog(
         onDismissRequest = onDismiss,
+        extendedColors = colors,
         title = {
             Text(
                 text = stringResource(R.string.welcome_choose_city),
@@ -109,6 +110,7 @@ fun CityPickerDialog(
                         unfocusedTextColor = colors.textPrimary,
                         focusedContainerColor = colors.paper,
                         unfocusedContainerColor = colors.paper,
+                        errorContainerColor = colors.paper,
                         cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
                         unfocusedBorderColor = colors.divider

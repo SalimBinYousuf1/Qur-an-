@@ -90,8 +90,6 @@ import com.example.data.quran.SurahEntity
 import com.example.data.user.DownloadEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
-import com.example.ui.theme.AppDarkColorScheme
-import com.example.ui.theme.AppLightColorScheme
 import com.example.ui.theme.AppShapes
 import com.example.ui.theme.AppTypography
 import com.example.ui.theme.GoldAccent
@@ -100,6 +98,7 @@ import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranExtendedColors
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.ScrimColor
+import com.example.ui.theme.popupColorScheme
 
 val LocalBottomChromePadding = compositionLocalOf<Dp> { 0.dp }
 
@@ -239,21 +238,22 @@ fun QuranOpaqueBottomSheet(
         topStart = QuranDimens.SheetTopRadius,
         topEnd = QuranDimens.SheetTopRadius
     )
-    val opaqueBg = extendedColors.sheetSurface.copy(alpha = 1f)
-    val opaqueBorder = extendedColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = if (extendedColors.isDark) AppDarkColorScheme else AppLightColorScheme
+    val popupColors = remember(extendedColors) { extendedColors.asPopup() }
+    val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
+    val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
+    val m3Scheme = popupColorScheme(popupColors.isDark)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         shape = sheetShape,
         containerColor = opaqueBg,
-        contentColor = extendedColors.textPrimary,
+        contentColor = popupColors.textPrimary,
         tonalElevation = 0.dp,
         scrimColor = ScrimColor,
         dragHandle = null
     ) {
-        CompositionLocalProvider(LocalQuranColors provides extendedColors) {
+        CompositionLocalProvider(LocalQuranColors provides popupColors) {
             MaterialTheme(
                 colorScheme = m3Scheme,
                 typography = AppTypography,
@@ -263,7 +263,7 @@ fun QuranOpaqueBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = sheetShape,
                     color = opaqueBg,
-                    contentColor = extendedColors.textPrimary,
+                    contentColor = popupColors.textPrimary,
                     border = BorderStroke(1.2.dp, opaqueBorder),
                     tonalElevation = 0.dp,
                     shadowElevation = 16.dp
@@ -291,15 +291,16 @@ fun QuranOpaqueDialog(
     modifier: Modifier = Modifier
 ) {
     val dialogShape = RoundedCornerShape(24.dp)
-    val opaqueBg = extendedColors.sheetSurface.copy(alpha = 1f)
-    val opaqueBorder = extendedColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = if (extendedColors.isDark) AppDarkColorScheme else AppLightColorScheme
+    val popupColors = remember(extendedColors) { extendedColors.asPopup() }
+    val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
+    val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
+    val m3Scheme = popupColorScheme(popupColors.isDark)
 
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        CompositionLocalProvider(LocalQuranColors provides extendedColors) {
+        CompositionLocalProvider(LocalQuranColors provides popupColors) {
             MaterialTheme(
                 colorScheme = m3Scheme,
                 typography = AppTypography,
@@ -314,7 +315,7 @@ fun QuranOpaqueDialog(
                     Surface(
                         shape = dialogShape,
                         color = opaqueBg,
-                        contentColor = extendedColors.textPrimary,
+                        contentColor = popupColors.textPrimary,
                         border = BorderStroke(1.2.dp, opaqueBorder),
                         shadowElevation = 16.dp,
                         tonalElevation = 0.dp,
@@ -387,67 +388,70 @@ fun QuranSnackbarHost(
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .navigationBarsPadding()
     ) { data ->
-        val opaqueBg = if (colors.isDark) Color(0xFF15241C) else colors.primaryDark
-        val borderColor = if (colors.isDark) colors.primary else GoldAccent
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, alpha = 0.14f)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = opaqueBg,
-                border = BorderStroke(1.dp, borderColor),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
+        val popupColors = remember(colors) { colors.asPopup() }
+        val opaqueBg = if (popupColors.isDark) Color(0xFF15241C) else popupColors.primaryDark
+        val borderColor = if (popupColors.isDark) popupColors.primary else GoldAccent
+        CompositionLocalProvider(LocalQuranColors provides popupColors) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("quran_snackbar")
+                    .quranOuterShadow(cornerRadius = 22.dp, isDark = popupColors.isDark, alpha = 0.14f)
             ) {
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = opaqueBg,
+                    border = BorderStroke(1.dp, borderColor),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(opaqueBg)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("quran_snackbar")
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(GoldAccent)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = data.visuals.message,
-                        style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val actionLabel = data.visuals.actionLabel
-                    if (actionLabel != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(
-                            onClick = { data.performAction() },
-                            modifier = Modifier.height(36.dp)
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                                color = GoldAccent
-                            )
-                        }
-                    } else if (data.visuals.withDismissAction) {
-                        IconButton(
-                            onClick = { data.dismiss() },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.action_close),
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            .fillMaxWidth()
+                            .background(opaqueBg)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(GoldAccent)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = data.visuals.message,
+                            style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val actionLabel = data.visuals.actionLabel
+                        if (actionLabel != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { data.performAction() },
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                    color = GoldAccent
+                                )
+                            }
+                        } else if (data.visuals.withDismissAction) {
+                            IconButton(
+                                onClick = { data.dismiss() },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

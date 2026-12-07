@@ -172,6 +172,7 @@ fun NotesScreen(
         if (showDeleteConfirm) {
             QuranOpaqueDialog(
                 onDismissRequest = { showDeleteConfirm = false },
+                extendedColors = colors.asPopup(),
                 title = {
                     Text(
                         text = stringResource(R.string.note_delete_empty),

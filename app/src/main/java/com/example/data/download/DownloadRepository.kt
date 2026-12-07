@@ -16,6 +16,10 @@ import com.example.domain.model.TranslationPack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -277,99 +281,197 @@ class DownloadRepository(
                     sizeBytes = 0L,
                     sha256 = "",
                     status = DownloadStatus.DOWNLOADING.name,
-                    progressPercent = 10
+                    progressPercent = 1
                 )
             )
-
-            val request = Request.Builder().url(pack.url).header("User-Agent", "QuranApp/1.0").build()
-            val bodyBytes = client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                resp.body?.bytes() ?: throw IllegalStateException("Empty response")
-            }
-
-            downloadDao.upsert(
-                DownloadEntity(
-                    kind = kind,
-                    packId = pack.id,
-                    title = packTitle,
-                    path = "db:${pack.id}",
-                    sizeBytes = bodyBytes.size.toLong(),
-                    sha256 = "",
-                    status = DownloadStatus.DOWNLOADING.name,
-                    progressPercent = 55
-                )
-            )
-
-            val tmpFile = File(context.cacheDir, "${pack.id}.pack")
-            tmpFile.writeBytes(bodyBytes)
-            val sha = Sha256Verifier.sha256(tmpFile)
 
             val surahs = quranRepo.getAllSurahs()
-            val surahOffsets = HashMap<Int, Int>()
+            val surahOffsets = HashMap<Int, Int>(114)
             var running = 0
             for (s in surahs) {
                 surahOffsets[s.id] = running
                 running += s.ayahCount
             }
 
-            val rows = ArrayList<DownloadedTranslationAyahEntity>(6236)
-            if (pack.url.contains("api.quran.com/api/v4/quran/tafsirs/")) {
-                val jsonText = bodyBytes.toString(Charsets.UTF_8)
-                val root = JSONObject(jsonText)
-                val arr = root.getJSONArray("tafsirs")
-                for (i in 0 until arr.length()) {
-                    val item = arr.getJSONObject(i)
-                    val verseKey = item.optString("verse_key", "")
-                    val vkParts = verseKey.split(":")
-                    if (vkParts.size == 2) {
-                        val sId = vkParts[0].toIntOrNull()
-                        val aNum = vkParts[1].toIntOrNull()
-                        val rawHtml = item.optString("text", "")
-                        if (sId != null && aNum != null && rawHtml.isNotBlank()) {
-                            val offset = surahOffsets[sId]
-                            if (offset != null) {
+            var totalBytes = 0L
+            var finalSha = ""
+
+            when {
+                pack.url.contains("api.quran.com/api/v4/quran/tafsirs/") -> {
+                    val baseUrl = pack.url.substringBefore("?").trimEnd('/')
+                    val completedSurahs = java.util.concurrent.atomic.AtomicInteger(0)
+                    val totalBytesAtomic = java.util.concurrent.atomic.AtomicLong(0L)
+                    val totalRowsAtomic = java.util.concurrent.atomic.AtomicInteger(0)
+
+                    // Download in concurrent waves of 6 chapters for speed while tracking live progress
+                    for (wave in (1..114).chunked(6)) {
+                        coroutineScope {
+                            val waveResults = wave.map { surahId ->
+                                async {
+                                    fetchQuranComSurahTafsir(
+                                        baseUrl = baseUrl,
+                                        packId = pack.id,
+                                        surahId = surahId,
+                                        surahOffsets = surahOffsets
+                                    )
+                                }
+                            }
+                            val waveRows = ArrayList<DownloadedTranslationAyahEntity>()
+                            for (deferred in waveResults) {
+                                val (rowsForSurah, bytesForSurah) = deferred.await()
+                                waveRows.addAll(rowsForSurah)
+                                totalBytesAtomic.addAndGet(bytesForSurah)
+                            }
+                            if (waveRows.isNotEmpty()) {
+                                downloadDao.insertTranslationAyahs(waveRows)
+                                totalRowsAtomic.addAndGet(waveRows.size)
+                            }
+                            val done = completedSurahs.addAndGet(wave.size)
+                            val pct = ((done * 97) / 114).coerceIn(2, 97)
+                            downloadDao.upsert(
+                                DownloadEntity(
+                                    kind = kind,
+                                    packId = pack.id,
+                                    title = packTitle,
+                                    path = "db:${pack.id}",
+                                    sizeBytes = totalBytesAtomic.get(),
+                                    sha256 = "",
+                                    status = DownloadStatus.DOWNLOADING.name,
+                                    progressPercent = pct
+                                )
+                            )
+                        }
+                    }
+
+                    if (totalRowsAtomic.get() == 0) {
+                        throw IllegalStateException("No tafsir entries returned by server.")
+                    }
+                    totalBytes = totalBytesAtomic.get()
+                    finalSha = "qurancom:${pack.id}:${totalRowsAtomic.get()}"
+                }
+
+                pack.url.contains("api.alquran.cloud/v1/quran/") -> {
+                    val req = Request.Builder().url(pack.url).header("User-Agent", "QuranApp/1.0").build()
+                    val bodyBytes = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                        resp.body?.bytes() ?: throw IllegalStateException("Empty response")
+                    }
+                    totalBytes = bodyBytes.size.toLong()
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = kind,
+                            packId = pack.id,
+                            title = packTitle,
+                            path = "db:${pack.id}",
+                            sizeBytes = totalBytes,
+                            sha256 = "",
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progressPercent = 55
+                        )
+                    )
+
+                    val tmpFile = File(context.cacheDir, "${pack.id}.pack")
+                    tmpFile.writeBytes(bodyBytes)
+                    finalSha = Sha256Verifier.sha256(tmpFile)
+                    tmpFile.delete()
+
+                    val root = JSONObject(bodyBytes.toString(Charsets.UTF_8))
+                    val data = root.getJSONObject("data")
+                    val surahsArr = data.getJSONArray("surahs")
+                    val rows = ArrayList<DownloadedTranslationAyahEntity>(6236)
+                    for (i in 0 until surahsArr.length()) {
+                        val sObj = surahsArr.getJSONObject(i)
+                        val sId = sObj.getInt("number")
+                        val offset = surahOffsets[sId]
+                        val ayahsArr = sObj.getJSONArray("ayahs")
+                        for (j in 0 until ayahsArr.length()) {
+                            val aObj = ayahsArr.getJSONObject(j)
+                            val numInSurah = aObj.optInt("numberInSurah", j + 1)
+                            val globalIdx = aObj.optInt("number", 0).takeIf { it in 1..6236 }
+                                ?: (offset?.plus(numInSurah) ?: 0)
+                            val text = stripHtmlCleanly(aObj.optString("text", ""))
+                            if (globalIdx in 1..6236 && text.isNotBlank()) {
                                 rows.add(
                                     DownloadedTranslationAyahEntity(
                                         translationId = pack.id,
-                                        ayahGlobalIndex = offset + aNum,
-                                        text = stripHtmlCleanly(rawHtml)
+                                        ayahGlobalIndex = globalIdx,
+                                        text = text
                                     )
                                 )
                             }
                         }
                     }
+                    if (rows.isEmpty()) {
+                        throw IllegalStateException("The download was incomplete. Try again.")
+                    }
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = kind,
+                            packId = pack.id,
+                            title = packTitle,
+                            path = "db:${pack.id}",
+                            sizeBytes = totalBytes,
+                            sha256 = finalSha,
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progressPercent = 85
+                        )
+                    )
+                    downloadDao.insertTranslationAyahs(rows)
                 }
-                if (rows.isEmpty()) {
-                    throw IllegalStateException("The download was incomplete. Try again.")
-                }
-            } else {
-                tmpFile.forEachLine(Charsets.UTF_8) { line ->
-                    val trimmed = line.trim()
-                    if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                        val parts = trimmed.split("|", limit = 3)
-                        if (parts.size == 3) {
-                            val sId = parts[0].toIntOrNull()
-                            val aNum = parts[1].toIntOrNull()
-                            if (sId != null && aNum != null) {
-                                val offset = surahOffsets[sId]
-                                if (offset != null) {
-                                    rows.add(
-                                        DownloadedTranslationAyahEntity(
-                                            translationId = pack.id,
-                                            ayahGlobalIndex = offset + aNum,
-                                            text = parts[2]
+
+                else -> {
+                    val request = Request.Builder().url(pack.url).header("User-Agent", "QuranApp/1.0").build()
+                    val bodyBytes = client.newCall(request).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                        resp.body?.bytes() ?: throw IllegalStateException("Empty response")
+                    }
+                    totalBytes = bodyBytes.size.toLong()
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = kind,
+                            packId = pack.id,
+                            title = packTitle,
+                            path = "db:${pack.id}",
+                            sizeBytes = totalBytes,
+                            sha256 = "",
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progressPercent = 55
+                        )
+                    )
+                    val tmpFile = File(context.cacheDir, "${pack.id}.pack")
+                    tmpFile.writeBytes(bodyBytes)
+                    finalSha = Sha256Verifier.sha256(tmpFile)
+
+                    val rows = ArrayList<DownloadedTranslationAyahEntity>(6236)
+                    tmpFile.forEachLine(Charsets.UTF_8) { line ->
+                        val trimmed = line.trim()
+                        if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                            val parts = trimmed.split("|", limit = 3)
+                            if (parts.size == 3) {
+                                val sId = parts[0].toIntOrNull()
+                                val aNum = parts[1].toIntOrNull()
+                                if (sId != null && aNum != null) {
+                                    val offset = surahOffsets[sId]
+                                    if (offset != null) {
+                                        rows.add(
+                                            DownloadedTranslationAyahEntity(
+                                                translationId = pack.id,
+                                                ayahGlobalIndex = offset + aNum,
+                                                text = parts[2]
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (rows.size != 6236) {
-                    throw IllegalStateException("The download was incomplete. Try again.")
+                    tmpFile.delete()
+                    if (rows.isEmpty()) {
+                        throw IllegalStateException("The download was incomplete. Try again.")
+                    }
+                    downloadDao.insertTranslationAyahs(rows)
                 }
             }
-            tmpFile.delete()
 
             downloadDao.upsert(
                 DownloadEntity(
@@ -377,22 +479,8 @@ class DownloadRepository(
                     packId = pack.id,
                     title = packTitle,
                     path = "db:${pack.id}",
-                    sizeBytes = bodyBytes.size.toLong(),
-                    sha256 = sha,
-                    status = DownloadStatus.DOWNLOADING.name,
-                    progressPercent = 85
-                )
-            )
-
-            downloadDao.insertTranslationAyahs(rows)
-            downloadDao.upsert(
-                DownloadEntity(
-                    kind = kind,
-                    packId = pack.id,
-                    title = packTitle,
-                    path = "db:${pack.id}",
-                    sizeBytes = bodyBytes.size.toLong(),
-                    sha256 = sha,
+                    sizeBytes = totalBytes,
+                    sha256 = finalSha,
                     status = DownloadStatus.COMPLETED.name,
                     progressPercent = 100
                 )
@@ -418,9 +506,67 @@ class DownloadRepository(
         }
     }
 
+    private suspend fun fetchQuranComSurahTafsir(
+        baseUrl: String,
+        packId: String,
+        surahId: Int,
+        surahOffsets: Map<Int, Int>
+    ): Pair<List<DownloadedTranslationAyahEntity>, Long> {
+        val rows = ArrayList<DownloadedTranslationAyahEntity>()
+        var bytesCount = 0L
+        var page = 1
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val pagedUrl = "$baseUrl?chapter_number=$surahId&fields=verse_key,chapter_id,verse_number&per_page=50&page=$page"
+            val req = Request.Builder().url(pagedUrl).header("User-Agent", "QuranApp/1.0").build()
+            val bodyStr = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                resp.body?.string() ?: throw IllegalStateException("Empty response")
+            }
+            bytesCount += bodyStr.toByteArray(Charsets.UTF_8).size
+            val root = JSONObject(bodyStr)
+            val arr = root.optJSONArray("tafsirs") ?: break
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                val rawHtml = item.optString("text", "")
+                if (rawHtml.isBlank()) continue
+                val cleanText = stripHtmlCleanly(rawHtml)
+                if (cleanText.isBlank()) continue
+
+                var sId = item.optInt("chapter_id", 0)
+                var aNum = item.optInt("verse_number", 0)
+                if (sId <= 0 || aNum <= 0) {
+                    val vk = item.optString("verse_key", "").split(":")
+                    if (vk.size == 2) {
+                        sId = vk[0].toIntOrNull() ?: 0
+                        aNum = vk[1].toIntOrNull() ?: 0
+                    }
+                }
+                if (sId > 0 && aNum > 0) {
+                    val offset = surahOffsets[sId]
+                    if (offset != null) {
+                        rows.add(
+                            DownloadedTranslationAyahEntity(
+                                translationId = packId,
+                                ayahGlobalIndex = offset + aNum,
+                                text = cleanText
+                            )
+                        )
+                    }
+                }
+            }
+            val pagination = root.optJSONObject("pagination") ?: break
+            if (pagination.isNull("next_page")) break
+            val nextPage = pagination.optInt("next_page", -1)
+            if (nextPage <= page) break
+            page = nextPage
+        }
+        return rows to bytesCount
+    }
+
     /**
      * Loads a single ayah's Tafsir from local Room cache if available;
-     * otherwise fetches it on-demand from Quran.com v4 API and caches it in Room.
+     * otherwise fetches it on-demand and caches it in Room.
      */
     suspend fun fetchOrLoadTafsirForAyah(
         pack: TranslationPack,
@@ -432,22 +578,23 @@ class DownloadRepository(
         if (!local.isNullOrBlank()) {
             return@withContext Result.success(local)
         }
-        val slugOrId = quranComTafsirId(pack.id)
-            ?: return@withContext Result.failure(IllegalStateException("Offline pack not installed."))
 
         try {
-            val url = "https://api.quran.com/api/v4/tafsirs/$slugOrId/by_ayah/$surahId:$ayahNumber"
-            val req = Request.Builder().url(url).header("User-Agent", "QuranApp/1.0").build()
-            val bodyStr = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                resp.body?.string() ?: throw IllegalStateException("Empty response")
+            val cleaned = if (pack.url.contains("api.alquran.cloud/v1/quran/")) {
+                fetchAlQuranCloudSingleAyah(pack.id, surahId, ayahNumber)
+            } else {
+                val slugOrId = quranComTafsirId(pack.id)
+                    ?: return@withContext Result.failure(IllegalStateException("Offline pack not installed."))
+                runCatching {
+                    fetchQuranComSingleAyah(slugOrId, surahId, ayahNumber)
+                }.getOrElse { primaryErr ->
+                    if (pack.id == "ar.muyassar" || pack.id == "ar.jalalayn") {
+                        fetchAlQuranCloudSingleAyah(pack.id, surahId, ayahNumber)
+                    } else {
+                        throw primaryErr
+                    }
+                }
             }
-            val root = JSONObject(bodyStr)
-            val tafsirObj = root.optJSONObject("tafsir")
-                ?: throw IllegalStateException("No tafsir text found")
-            val rawText = tafsirObj.optString("text", "")
-            val cleaned = stripHtmlCleanly(rawText)
-            if (cleaned.isBlank()) throw IllegalStateException("Empty tafsir")
 
             downloadDao.insertTranslationAyahs(
                 listOf(
@@ -462,6 +609,37 @@ class DownloadRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun fetchQuranComSingleAyah(slugOrId: String, surahId: Int, ayahNumber: Int): String {
+        val url = "https://api.quran.com/api/v4/tafsirs/$slugOrId/by_ayah/$surahId:$ayahNumber"
+        val req = Request.Builder().url(url).header("User-Agent", "QuranApp/1.0").build()
+        val bodyStr = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            resp.body?.string() ?: throw IllegalStateException("Empty response")
+        }
+        val root = JSONObject(bodyStr)
+        val tafsirObj = root.optJSONObject("tafsir")
+            ?: throw IllegalStateException("No tafsir text found")
+        val rawText = tafsirObj.optString("text", "")
+        val cleaned = stripHtmlCleanly(rawText)
+        if (cleaned.isBlank()) throw IllegalStateException("Empty tafsir")
+        return cleaned
+    }
+
+    private fun fetchAlQuranCloudSingleAyah(editionId: String, surahId: Int, ayahNumber: Int): String {
+        val url = "https://api.alquran.cloud/v1/ayah/$surahId:$ayahNumber/$editionId"
+        val req = Request.Builder().url(url).header("User-Agent", "QuranApp/1.0").build()
+        val bodyStr = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            resp.body?.string() ?: throw IllegalStateException("Empty response")
+        }
+        val root = JSONObject(bodyStr)
+        val data = root.optJSONObject("data")
+            ?: throw IllegalStateException("No tafsir text found")
+        val cleaned = stripHtmlCleanly(data.optString("text", ""))
+        if (cleaned.isBlank()) throw IllegalStateException("Empty tafsir")
+        return cleaned
     }
 
     private fun quranComTafsirId(packId: String): String? = when (packId) {

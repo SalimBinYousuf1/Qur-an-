@@ -1,5 +1,6 @@
 package com.example
 
+import android.view.Surface
 import com.example.data.download.DownloadRepository
 import com.example.data.download.Sha256Verifier
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -14,12 +15,16 @@ import com.example.domain.usecase.VerseOfTheDay
 import com.example.sensors.CompassMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class QuranLogicUnitTest {
 
@@ -182,5 +187,46 @@ class QuranLogicUnitTest {
         val html = "<h2>Commentary</h2><p>In the name of &quot;Allah&quot; &amp; His mercy.<br/>Line two.</p>"
         val clean = DownloadRepository.stripHtmlCleanly(html)
         assertEquals("Commentary\n\nIn the name of \"Allah\" & His mercy.\nLine two.", clean)
+    }
+
+    @Test
+    fun `compass 3d azimuth stays accurate across flat tilted upright rotations and declination`() {
+        fun buildRotationMatrix(azimuthDeg: Float, pitchDeg: Float): FloatArray {
+            val az = Math.toRadians(azimuthDeg.toDouble())
+            val p = Math.toRadians(pitchDeg.toDouble())
+            val cz = cos(-az); val sz = sin(-az)
+            val cx = cos(p); val sx = sin(p)
+            // Rz(-az) * Rx(pitch)
+            return floatArrayOf(
+                cz.toFloat(), (-sz * cx).toFloat(), (sz * sx).toFloat(),
+                sz.toFloat(), (cz * cx).toFloat(), (-cz * sx).toFloat(),
+                0f, sx.toFloat(), cx.toFloat()
+            )
+        }
+
+        val testAzimuths = listOf(0f, 45f, 90f, 137f, 180f, 256f, 315f)
+        val testPitches = listOf(0f, 35f, 60f, 89f)
+        for (az in testAzimuths) {
+            for (pitch in testPitches) {
+                val res = CompassMath.computeAzimuthDegrees(
+                    rotationMatrix = buildRotationMatrix(az, pitch),
+                    displayRotation = Surface.ROTATION_0,
+                    declinationDeg = 0f
+                )
+                assertNotNull(res)
+                val diff = abs(CompassMath.shortestAngleDiff(res!!.first, az))
+                assertTrue("Azimuth $az at pitch $pitch gave ${res.first} (diff $diff)", diff < 0.5f)
+                assertEquals(cos(Math.toRadians(pitch.toDouble())).toFloat() < 0.45f, res.second)
+            }
+        }
+
+        // Landscape rotation 90 shifts top of screen clockwise by 90 deg relative to natural Y axis
+        val flat215 = buildRotationMatrix(215f, 20f)
+        val rot90 = CompassMath.computeAzimuthDegrees(flat215, Surface.ROTATION_90, 0f)!!
+        assertTrue(abs(CompassMath.shortestAngleDiff(rot90.first, 305f)) < 0.5f)
+
+        // Eastward magnetic declination adds cleanly to magnetic azimuth
+        val withDecl = CompassMath.computeAzimuthDegrees(buildRotationMatrix(100f, 30f), Surface.ROTATION_0, 4.5f)!!
+        assertTrue(abs(CompassMath.shortestAngleDiff(withDecl.first, 104.5f)) < 0.5f)
     }
 }

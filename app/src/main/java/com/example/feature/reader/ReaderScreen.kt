@@ -743,6 +743,7 @@ fun ReaderScreen(
             onSelectEdition = { id -> viewModel.switchTafsirEdition(id) },
             onNavigateAyah = { delta -> viewModel.navigateTafsirAyah(delta) },
             onDownloadOffline = { viewModel.downloadSelectedTafsirOffline() },
+            onCancelDownload = { viewModel.cancelTafsirDownload() },
             onRetry = { viewModel.retryTafsirLoad() },
             onDismiss = { viewModel.dismissTafsir() }
         )

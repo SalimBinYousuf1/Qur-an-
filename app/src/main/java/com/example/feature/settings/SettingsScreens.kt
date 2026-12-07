@@ -684,6 +684,7 @@ fun SettingsScreen(
     if (showBackupDialog) {
         QuranOpaqueDialog(
             onDismissRequest = { showBackupDialog = false },
+            extendedColors = colors.asPopup(),
             title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -717,6 +718,7 @@ fun SettingsScreen(
     if (showClearCacheConfirm) {
         QuranOpaqueDialog(
             onDismissRequest = { showClearCacheConfirm = false },
+            extendedColors = colors.asPopup(),
             title = { Text("Clear audio cache?", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = { Text("Downloaded audio files (${formatBytesReadable(audioBytes)}) will be removed.", style = QuranTypographyTokens.Body, color = colors.textSecondary) },
             confirmButton = {
@@ -743,6 +745,7 @@ fun SettingsScreen(
         val prayerKeys = listOf("FAJR" to "Fajr", "DHUHR" to "Dhuhr", "ASR" to "Asr", "MAGHRIB" to "Maghrib", "ISHA" to "Isha")
         QuranOpaqueDialog(
             onDismissRequest = { showPrayerAlertPicker = false },
+            extendedColors = colors.asPopup(),
             title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Column {
@@ -892,13 +895,23 @@ fun TranslationScreen(
                     onDownload = {
                         if (isInstalled || isDownloading) return@PackItemCard
                         val job = scope.launch {
-                            if (container.downloadRepository.checkNetworkPermission() == NetworkCheckResult.OFFLINE) {
-                                snackbarHostState.showSnackbar(offlineMsg)
-                                return@launch
+                            when (container.downloadRepository.checkNetworkPermission()) {
+                                NetworkCheckResult.OFFLINE -> {
+                                    snackbarHostState.showSnackbar(offlineMsg)
+                                    return@launch
+                                }
+                                NetworkCheckResult.WIFI_REQUIRED -> {
+                                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                                    return@launch
+                                }
+                                NetworkCheckResult.OK -> Unit
                             }
                             val res = container.downloadRepository.downloadTranslationPack(pack)
                             if (res.isFailure) {
-                                snackbarHostState.showSnackbar("The download was incomplete. Try again.")
+                                snackbarHostState.showSnackbar(
+                                    res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                                        ?: "The download was incomplete. Try again."
+                                )
                             }
                         }
                         container.downloadRepository.registerJob(pack.id, job)
@@ -944,13 +957,23 @@ fun TranslationScreen(
                     onDownload = {
                         if (isInstalled || isDownloading) return@PackItemCard
                         val job = scope.launch {
-                            if (container.downloadRepository.checkNetworkPermission() == NetworkCheckResult.OFFLINE) {
-                                snackbarHostState.showSnackbar(offlineMsg)
-                                return@launch
+                            when (container.downloadRepository.checkNetworkPermission()) {
+                                NetworkCheckResult.OFFLINE -> {
+                                    snackbarHostState.showSnackbar(offlineMsg)
+                                    return@launch
+                                }
+                                NetworkCheckResult.WIFI_REQUIRED -> {
+                                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                                    return@launch
+                                }
+                                NetworkCheckResult.OK -> Unit
                             }
                             val res = container.downloadRepository.downloadTranslationPack(pack)
                             if (res.isFailure) {
-                                snackbarHostState.showSnackbar("The download was incomplete. Try again.")
+                                snackbarHostState.showSnackbar(
+                                    res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                                        ?: "The download was incomplete. Try again."
+                                )
                             }
                         }
                         container.downloadRepository.registerJob(pack.id, job)
@@ -1270,9 +1293,10 @@ private fun <T> OptionPickerDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
+    val colors = LocalQuranColors.current.asPopup()
     QuranOpaqueDialog(
         onDismissRequest = onDismiss,
+        extendedColors = colors,
         title = { Text(title, style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
         text = {
             Column {

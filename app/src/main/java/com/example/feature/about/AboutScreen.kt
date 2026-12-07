@@ -195,6 +195,7 @@ fun AboutScreen(
     if (showLicenses) {
         QuranOpaqueDialog(
             onDismissRequest = { showLicenses = false },
+            extendedColors = colors.asPopup(),
             title = { Text("Open-source licenses", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
             text = {
                 Text(

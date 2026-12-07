@@ -35,6 +35,14 @@ val SheetSurfaceLight = Color(0xFFF3F7F3)
 val SheetSurfaceDark = Color(0xFF161E19)
 val SheetBorderLight = Color(0xFFD3DFD5)
 val SheetBorderDark = Color(0xFF2C3B32)
+val PopupSurfaceLight = Color(0xFFFFFFFF)
+val PopupSurfaceDark = Color(0xFF1E2621)
+val PopupPaperLight = Color(0xFFFBF9F3)
+val PopupPaperDark = Color(0xFF202723)
+val PopupPrimarySoftLight = Color(0xFFE6F0E9)
+val PopupPrimarySoftDark = Color(0xFF1E3728)
+val PopupChipLight = Color(0xFFEEF1EE)
+val PopupChipDark = Color(0xFF252E29)
 
 // Reader & Overlay constants
 val AyahHighlightColor = Color(0x241E6B3C) // #1E6B3C at 14% alpha
