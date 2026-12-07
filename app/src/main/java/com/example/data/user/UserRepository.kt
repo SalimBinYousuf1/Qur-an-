@@ -1,5 +1,11 @@
 package com.example.data.user
 
+import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.QuranFontSize
+import com.example.data.prefs.ReadingMode
+import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.TimeFormatSetting
+import com.example.data.prefs.UserSettings
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -102,52 +108,14 @@ class UserRepository(private val db: UserDatabase) {
         db.noteDao().deleteByAyah(ayahGlobalIndex)
     }
 
-    suspend fun exportBackupJson(): String {
+    suspend fun exportBackupJson(settings: UserSettings? = null): String {
         val bookmarks = db.bookmarkDao().getAll()
         val notes = db.noteDao().getAll()
         val progress = db.progressDao().get()
-
-        val root = JSONObject()
-        root.put("schemaVersion", 1)
-        root.put("exportedAt", System.currentTimeMillis())
-
-        val bmArray = JSONArray()
-        bookmarks.forEach { b ->
-            bmArray.put(JSONObject().apply {
-                if (b.ayahGlobalIndex != null) put("ayahGlobalIndex", b.ayahGlobalIndex)
-                put("page", b.page)
-                put("surahId", b.surahId)
-                if (b.ayahNumber != null) put("ayahNumber", b.ayahNumber)
-                put("createdAt", b.createdAt)
-            })
-        }
-        root.put("bookmarks", bmArray)
-
-        val noteArray = JSONArray()
-        notes.forEach { n ->
-            noteArray.put(JSONObject().apply {
-                put("ayahGlobalIndex", n.ayahGlobalIndex)
-                put("surahId", n.surahId)
-                put("ayahNumber", n.ayahNumber)
-                put("text", n.text)
-                put("createdAt", n.createdAt)
-                put("updatedAt", n.updatedAt)
-            })
-        }
-        root.put("notes", noteArray)
-
-        if (progress != null) {
-            root.put("progress", JSONObject().apply {
-                put("lastAyahGlobalIndex", progress.lastAyahGlobalIndex)
-                put("lastPage", progress.lastPage)
-                put("lastSurahId", progress.lastSurahId)
-                put("updatedAt", progress.updatedAt)
-            })
-        }
-        return root.toString(2)
+        return buildBackupJson(bookmarks, notes, progress, settings)
     }
 
-    suspend fun importBackupJson(jsonText: String): Int {
+    suspend fun importBackupJson(jsonText: String, preferences: AppPreferences? = null): Int {
         val root = JSONObject(jsonText)
         var importedCount = 0
 
@@ -213,7 +181,166 @@ class UserRepository(private val db: UserDatabase) {
                 page = progressObj.getInt("lastPage"),
                 surahId = progressObj.getInt("lastSurahId")
             )
+            importedCount++
+        }
+
+        val settingsObj = root.optJSONObject("settings")
+        if (settingsObj != null && preferences != null) {
+            val restored = parseSettingsFromJson(settingsObj)
+            preferences.setLanguage(restored.language)
+            preferences.setThemeMode(restored.themeMode)
+            preferences.setFontSize(restored.fontSize)
+            preferences.setReadingMode(restored.readingMode)
+            preferences.setTwoPageLandscape(restored.twoPageLandscape)
+            preferences.setNightMode(restored.nightMode)
+            preferences.setKeepScreenOn(restored.keepScreenOn)
+            preferences.setReciterId(restored.selectedReciterId)
+            preferences.setAutoPlay(restored.autoPlay)
+            preferences.setPlaybackSpeed(restored.playbackSpeed)
+            preferences.setFollowAudioInReader(restored.followAudioInReader)
+            preferences.setAllowMobileDataDownloads(restored.allowMobileDataDownloads)
+            preferences.setSelectedTranslationId(restored.selectedTranslationId)
+            preferences.setSelectedTafsirId(restored.selectedTafsirId)
+            preferences.setShowTranslationInTextMode(restored.showTranslationInTextMode)
+            preferences.setCalculationMethod(restored.calculationMethod)
+            preferences.setAsrMethod(restored.asrMethod)
+            preferences.setTimeFormat(restored.timeFormat)
+            preferences.setPrayerNotificationsEnabled(restored.prayerNotificationsEnabled)
+            preferences.setEnabledPrayerAlerts(restored.enabledPrayerAlerts)
+            preferences.setNotificationsEnabled(restored.notificationsEnabled)
+            preferences.setCity(
+                cityId = restored.selectedCityId,
+                cityName = restored.selectedCityName,
+                lat = restored.selectedLat,
+                lon = restored.selectedLon,
+                timezone = restored.selectedTimezone,
+                usingDeviceLocation = restored.usingDeviceLocation
+            )
+            importedCount++
         }
         return importedCount
+    }
+
+    companion object {
+        internal fun buildBackupJson(
+            bookmarks: List<BookmarkEntity>,
+            notes: List<NoteEntity>,
+            progress: ProgressEntity?,
+            settings: UserSettings?
+        ): String {
+            val root = JSONObject()
+            root.put("schemaVersion", 2)
+            root.put("exportedAt", System.currentTimeMillis())
+
+            val bmArray = JSONArray()
+            bookmarks.forEach { b ->
+                bmArray.put(JSONObject().apply {
+                    if (b.ayahGlobalIndex != null) put("ayahGlobalIndex", b.ayahGlobalIndex)
+                    put("page", b.page)
+                    put("surahId", b.surahId)
+                    if (b.ayahNumber != null) put("ayahNumber", b.ayahNumber)
+                    put("createdAt", b.createdAt)
+                })
+            }
+            root.put("bookmarks", bmArray)
+
+            val noteArray = JSONArray()
+            notes.forEach { n ->
+                noteArray.put(JSONObject().apply {
+                    put("ayahGlobalIndex", n.ayahGlobalIndex)
+                    put("surahId", n.surahId)
+                    put("ayahNumber", n.ayahNumber)
+                    put("text", n.text)
+                    put("createdAt", n.createdAt)
+                    put("updatedAt", n.updatedAt)
+                })
+            }
+            root.put("notes", noteArray)
+
+            if (progress != null) {
+                root.put("progress", JSONObject().apply {
+                    put("lastAyahGlobalIndex", progress.lastAyahGlobalIndex)
+                    put("lastPage", progress.lastPage)
+                    put("lastSurahId", progress.lastSurahId)
+                    put("updatedAt", progress.updatedAt)
+                })
+            }
+
+            if (settings != null) {
+                root.put("settings", JSONObject().apply {
+                    put("language", settings.language)
+                    put("themeMode", settings.themeMode.name)
+                    put("fontSize", settings.fontSize.name)
+                    put("readingMode", settings.readingMode.name)
+                    put("twoPageLandscape", settings.twoPageLandscape)
+                    put("nightMode", settings.nightMode)
+                    put("keepScreenOn", settings.keepScreenOn)
+                    put("selectedReciterId", settings.selectedReciterId)
+                    put("autoPlay", settings.autoPlay)
+                    put("playbackSpeed", settings.playbackSpeed.toDouble())
+                    put("followAudioInReader", settings.followAudioInReader)
+                    put("allowMobileDataDownloads", settings.allowMobileDataDownloads)
+                    put("selectedTranslationId", settings.selectedTranslationId)
+                    put("selectedTafsirId", settings.selectedTafsirId)
+                    put("showTranslationInTextMode", settings.showTranslationInTextMode)
+                    put("calculationMethod", settings.calculationMethod)
+                    put("asrMethod", settings.asrMethod)
+                    put("timeFormat", settings.timeFormat.name)
+                    put("prayerNotificationsEnabled", settings.prayerNotificationsEnabled)
+                    put("enabledPrayerAlerts", JSONArray(settings.enabledPrayerAlerts.toList()))
+                    put("notificationsEnabled", settings.notificationsEnabled)
+                    put("selectedCityId", settings.selectedCityId)
+                    put("selectedCityName", settings.selectedCityName)
+                    put("selectedLat", settings.selectedLat)
+                    put("selectedLon", settings.selectedLon)
+                    put("selectedTimezone", settings.selectedTimezone)
+                    put("usingDeviceLocation", settings.usingDeviceLocation)
+                })
+            }
+            return root.toString(2)
+        }
+
+        internal fun parseSettingsFromJson(obj: JSONObject, defaults: UserSettings = UserSettings()): UserSettings {
+            val alertsArr = obj.optJSONArray("enabledPrayerAlerts")
+            val alertsSet = if (alertsArr != null) {
+                buildSet {
+                    for (i in 0 until alertsArr.length()) {
+                        val s = alertsArr.optString(i, "")
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            } else {
+                defaults.enabledPrayerAlerts
+            }
+            return defaults.copy(
+                language = obj.optString("language", defaults.language),
+                themeMode = runCatching { ThemeMode.valueOf(obj.optString("themeMode", defaults.themeMode.name)) }.getOrDefault(defaults.themeMode),
+                fontSize = runCatching { QuranFontSize.valueOf(obj.optString("fontSize", defaults.fontSize.name)) }.getOrDefault(defaults.fontSize),
+                readingMode = runCatching { ReadingMode.valueOf(obj.optString("readingMode", defaults.readingMode.name)) }.getOrDefault(defaults.readingMode),
+                twoPageLandscape = obj.optBoolean("twoPageLandscape", defaults.twoPageLandscape),
+                nightMode = obj.optBoolean("nightMode", defaults.nightMode),
+                keepScreenOn = obj.optBoolean("keepScreenOn", defaults.keepScreenOn),
+                selectedReciterId = obj.optString("selectedReciterId", defaults.selectedReciterId),
+                autoPlay = obj.optBoolean("autoPlay", defaults.autoPlay),
+                playbackSpeed = obj.optDouble("playbackSpeed", defaults.playbackSpeed.toDouble()).toFloat().coerceIn(0.5f, 2.0f),
+                followAudioInReader = obj.optBoolean("followAudioInReader", defaults.followAudioInReader),
+                allowMobileDataDownloads = obj.optBoolean("allowMobileDataDownloads", defaults.allowMobileDataDownloads),
+                selectedTranslationId = obj.optString("selectedTranslationId", defaults.selectedTranslationId),
+                selectedTafsirId = obj.optString("selectedTafsirId", defaults.selectedTafsirId),
+                showTranslationInTextMode = obj.optBoolean("showTranslationInTextMode", defaults.showTranslationInTextMode),
+                calculationMethod = obj.optString("calculationMethod", defaults.calculationMethod),
+                asrMethod = obj.optString("asrMethod", defaults.asrMethod),
+                timeFormat = runCatching { TimeFormatSetting.valueOf(obj.optString("timeFormat", defaults.timeFormat.name)) }.getOrDefault(defaults.timeFormat),
+                prayerNotificationsEnabled = obj.optBoolean("prayerNotificationsEnabled", defaults.prayerNotificationsEnabled),
+                enabledPrayerAlerts = alertsSet,
+                notificationsEnabled = obj.optBoolean("notificationsEnabled", defaults.notificationsEnabled),
+                selectedCityId = obj.optInt("selectedCityId", defaults.selectedCityId),
+                selectedCityName = obj.optString("selectedCityName", defaults.selectedCityName),
+                selectedLat = obj.optDouble("selectedLat", defaults.selectedLat),
+                selectedLon = obj.optDouble("selectedLon", defaults.selectedLon),
+                selectedTimezone = obj.optString("selectedTimezone", defaults.selectedTimezone),
+                usingDeviceLocation = obj.optBoolean("usingDeviceLocation", defaults.usingDeviceLocation)
+            )
+        }
     }
 }

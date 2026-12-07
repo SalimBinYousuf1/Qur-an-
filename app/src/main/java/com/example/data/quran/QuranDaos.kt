@@ -100,6 +100,9 @@ interface PageDao {
 
 @Dao
 interface CityDao {
+    @Query("SELECT * FROM city")
+    suspend fun getAllCities(): List<CityEntity>
+
     @Query("SELECT * FROM city ORDER BY population DESC LIMIT 40")
     suspend fun getTopCities(): List<CityEntity>
 

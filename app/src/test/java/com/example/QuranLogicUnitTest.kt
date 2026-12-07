@@ -3,6 +3,8 @@ package com.example
 import android.view.Surface
 import com.example.data.download.DownloadRepository
 import com.example.data.download.Sha256Verifier
+import com.example.data.quran.CityEntity
+import com.example.data.quran.QuranRepository
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.domain.usecase.AsrMethod
@@ -228,5 +230,36 @@ class QuranLogicUnitTest {
         // Eastward magnetic declination adds cleanly to magnetic azimuth
         val withDecl = CompassMath.computeAzimuthDegrees(buildRotationMatrix(100f, 30f), Surface.ROTATION_0, 4.5f)!!
         assertTrue(abs(CompassMath.shortestAngleDiff(withDecl.first, 104.5f)) < 0.5f)
+    }
+
+    @Test
+    fun `offline nearest city lookup and tafsir snippet extraction work accurately`() {
+        val cities = listOf(
+            CityEntity(1, "Makkah", "Makkah", "SA", 21.3891, 39.8579, "Asia/Riyadh", 1600000),
+            CityEntity(2, "London", "London", "GB", 51.5074, -0.1278, "Europe/London", 9000000),
+            CityEntity(3, "Srinagar", "Srinagar", "IN", 34.0837, 74.7973, "Asia/Kolkata", 1200000)
+        )
+        val nearJeddah = QuranRepository.findNearestCityFromList(21.5, 39.2, cities)
+        assertEquals("Makkah", nearJeddah?.name)
+
+        val nearOxford = QuranRepository.findNearestCityFromList(51.75, -1.25, cities)
+        assertEquals("London", nearOxford?.name)
+
+        val longText = "A".repeat(150) + " mercy and guidance for believers " + "B".repeat(150)
+        val snippet = QuranRepository.extractSnippet(longText, "mercy", maxLen = 80)
+        assertTrue(snippet.contains("mercy", ignoreCase = true))
+        assertTrue(snippet.length <= 85)
+    }
+
+    @Test
+    fun `quran com tafsir page url targets v4 tafsirs endpoint without stripping text field`() {
+        val url = DownloadRepository.buildQuranComTafsirPageUrl(
+            baseUrl = "https://api.quran.com/api/v4/tafsirs/169?chapter_number=2",
+            surahId = 2,
+            page = 3
+        )
+        assertEquals("https://api.quran.com/api/v4/tafsirs/169?chapter_number=2&per_page=50&page=3", url)
+        assertFalse(url.contains("fields="))
+        assertFalse(url.contains("/quran/tafsirs/"))
     }
 }

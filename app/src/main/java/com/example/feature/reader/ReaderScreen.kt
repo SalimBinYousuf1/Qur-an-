@@ -182,7 +182,7 @@ fun ReaderScreen(
     val copiedMsg = stringResource(R.string.copied_to_clipboard)
 
     LaunchedEffect(Unit) {
-        viewModel.events.collectLatest { event ->
+        viewModel.events.collect { event ->
             when (event) {
                 is ReaderEvent.BookmarkToggled -> {
                     val res = snackbarHostState.showSnackbar(
@@ -253,49 +253,90 @@ fun ReaderScreen(
                     val isWideViewport = maxWidth > maxHeight
                     val isLandscapeTwoPage = state.settings.twoPageLandscape && isWideViewport
                     if (isLandscapeTwoPage) {
-                        val rightPage = if (state.currentPage % 2 == 1) state.currentPage else (state.currentPage - 1).coerceAtLeast(1)
-                        val leftPage = (rightPage + 1).coerceAtMost(604)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                        ) {
-                            MushafPageCard(
-                                page = leftPage,
-                                boxes = if (leftPage == state.currentPage) state.pageBoxes else emptyList(),
-                                highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
-                                isNight = isNight,
-                                onToggleBars = { viewModel.toggleBars() },
-                                onTapPageNormalized = { nx, ny ->
-                                    if (leftPage == state.currentPage && viewModel.selectAyahByTap(nx, ny)) Unit
-                                    else viewModel.toggleBars()
-                                },
-                                onLongPressNormalized = { nx, ny ->
-                                    if (leftPage == state.currentPage) viewModel.selectAyahByTap(nx, ny)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                            if (leftPage != rightPage) {
-                                MushafPageCard(
-                                    page = rightPage,
-                                    boxes = if (rightPage == state.currentPage) state.pageBoxes else emptyList(),
-                                    highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
-                                    isNight = isNight,
-                                    onToggleBars = { viewModel.toggleBars() },
-                                    onTapPageNormalized = { nx, ny ->
-                                        if (rightPage == state.currentPage && viewModel.selectAyahByTap(nx, ny)) Unit
-                                        else viewModel.toggleBars()
-                                    },
-                                    onLongPressNormalized = { nx, ny ->
-                                        if (rightPage == state.currentPage) viewModel.selectAyahByTap(nx, ny)
-                                    },
+                        val spreadPagerState = rememberPagerState(
+                            initialPage = ((state.currentPage - 1) / 2).coerceIn(0, 301),
+                            pageCount = { 302 }
+                        )
+                        LaunchedEffect(state.currentPage) {
+                            val targetSpread = ((state.currentPage - 1) / 2).coerceIn(0, 301)
+                            if (spreadPagerState.currentPage != targetSpread && !spreadPagerState.isScrollInProgress) {
+                                spreadPagerState.scrollToPage(targetSpread)
+                            }
+                        }
+                        LaunchedEffect(spreadPagerState) {
+                            snapshotFlow { spreadPagerState.settledPage }
+                                .distinctUntilChanged()
+                                .collect { spreadIdx ->
+                                    val firstInSpread = spreadIdx * 2 + 1
+                                    if ((state.currentPage - 1) / 2 != spreadIdx) {
+                                        viewModel.onPageSelected(firstInSpread)
+                                    }
+                                }
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            HorizontalPager(
+                                state = spreadPagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier.fillMaxSize()
+                            ) { spreadIdx ->
+                                val rightPage = (spreadIdx * 2 + 1).coerceIn(1, 604)
+                                val leftPage = (rightPage + 1).coerceAtMost(604)
+                                val rightBoxes = when (rightPage) {
+                                    state.currentPage -> state.pageBoxes
+                                    state.companionPage -> state.companionPageBoxes
+                                    else -> emptyList()
+                                }
+                                val leftBoxes = when (leftPage) {
+                                    state.currentPage -> state.pageBoxes
+                                    state.companionPage -> state.companionPageBoxes
+                                    else -> emptyList()
+                                }
+                                val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
+                                        .fillMaxSize()
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    MushafPageCard(
+                                        page = leftPage,
+                                        boxes = leftBoxes,
+                                        highlightedAyahGlobal = highlightedGlobal,
+                                        isNight = isNight,
+                                        onToggleBars = { viewModel.toggleBars() },
+                                        onTapPageNormalized = { nx, ny ->
+                                            if (!viewModel.selectAyahByTapOnPage(leftPage, nx, ny)) {
+                                                viewModel.toggleBars()
+                                            }
+                                        },
+                                        onLongPressNormalized = { nx, ny ->
+                                            viewModel.selectAyahByTapOnPage(leftPage, nx, ny)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                    if (leftPage != rightPage) {
+                                        MushafPageCard(
+                                            page = rightPage,
+                                            boxes = rightBoxes,
+                                            highlightedAyahGlobal = highlightedGlobal,
+                                            isNight = isNight,
+                                            onToggleBars = { viewModel.toggleBars() },
+                                            onTapPageNormalized = { nx, ny ->
+                                                if (!viewModel.selectAyahByTapOnPage(rightPage, nx, ny)) {
+                                                    viewModel.toggleBars()
+                                                }
+                                            },
+                                            onLongPressNormalized = { nx, ny ->
+                                                viewModel.selectAyahByTapOnPage(rightPage, nx, ny)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -364,6 +405,7 @@ fun ReaderScreen(
                             }
                         }
                     },
+                    onSelectSurah = { nextSurahId -> viewModel.openSurah(nextSurahId, 1) },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -952,6 +994,7 @@ private fun TextModeReaderContent(
     isNight: Boolean,
     onTapBackground: () -> Unit,
     onTapAyah: (Int) -> Unit,
+    onSelectSurah: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
@@ -1055,6 +1098,81 @@ private fun TextModeReaderContent(
                 }
             }
             HorizontalDivider(color = colors.divider)
+        }
+
+        if (surah != null) {
+            item(key = "text_surah_footer_${surah.id}") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (surah.id > 1) {
+                        val prevSurah = state.allSurahs.firstOrNull { it.id == surah.id - 1 }
+                        Surface(
+                            onClick = { onSelectSurah(surah.id - 1) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isNight) Color(0xFF1F2B24) else colors.surface,
+                            border = BorderStroke(1.dp, if (isNight) Color(0xFF2D332F) else colors.divider),
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("text_prev_surah")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = stringResource(R.string.previous_surah),
+                                    style = QuranTypographyTokens.Caption,
+                                    color = secondaryInk
+                                )
+                                Text(
+                                    text = prevSurah?.nameTransliteration ?: "${surah.id - 1}",
+                                    style = QuranTypographyTokens.Label,
+                                    color = inkColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    if (surah.id < 114) {
+                        val nextSurah = state.allSurahs.firstOrNull { it.id == surah.id + 1 }
+                        Surface(
+                            onClick = { onSelectSurah(surah.id + 1) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isNight) Color(0xFF1F2B24) else colors.surface,
+                            border = BorderStroke(1.dp, if (isNight) Color(0xFF2D332F) else colors.divider),
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("text_next_surah")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.next_surah),
+                                    style = QuranTypographyTokens.Caption,
+                                    color = secondaryInk
+                                )
+                                Text(
+                                    text = nextSurah?.nameTransliteration ?: "${surah.id + 1}",
+                                    style = QuranTypographyTokens.Label,
+                                    color = inkColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

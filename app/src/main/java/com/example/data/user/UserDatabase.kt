@@ -154,6 +154,9 @@ interface DownloadDao {
     @Query("SELECT * FROM download ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<DownloadEntity>>
 
+    @Query("SELECT * FROM download ORDER BY updatedAt DESC")
+    suspend fun getAll(): List<DownloadEntity>
+
     @Query("SELECT * FROM download WHERE kind = :kind ORDER BY updatedAt DESC")
     fun observeByKind(kind: String): Flow<List<DownloadEntity>>
 
@@ -178,11 +181,29 @@ interface DownloadDao {
     @Query("SELECT ayahGlobalIndex, text FROM downloaded_translation_ayah WHERE translationId = :translationId")
     suspend fun getAllDownloadedTranslationForPack(translationId: String): List<TranslationPair>
 
-    @Query("SELECT * FROM downloaded_translation_ayah WHERE translationId = :translationId AND text LIKE '%' || :query || '%' LIMIT :limit OFFSET :offset")
+    @Query("SELECT ayahGlobalIndex, text FROM downloaded_translation_ayah WHERE translationId = :translationId AND ayahGlobalIndex IN (:globalIndices)")
+    suspend fun getDownloadedForIndices(translationId: String, globalIndices: List<Int>): List<TranslationPair>
+
+    @Query("SELECT * FROM downloaded_translation_ayah WHERE translationId = :translationId AND text LIKE '%' || :query || '%' ORDER BY ayahGlobalIndex ASC LIMIT :limit OFFSET :offset")
     suspend fun searchDownloadedTranslation(translationId: String, query: String, limit: Int, offset: Int): List<DownloadedTranslationAyahEntity>
+
+    @Query(
+        """
+        SELECT dta.* FROM downloaded_translation_ayah dta
+        INNER JOIN download d ON d.packId = dta.translationId AND d.kind = 'TAFSIR' AND d.status = 'COMPLETED'
+        WHERE (:packId IS NULL OR dta.translationId = :packId)
+          AND dta.text LIKE '%' || :query || '%'
+        ORDER BY dta.ayahGlobalIndex ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchDownloadedTafsirs(packId: String?, query: String, limit: Int, offset: Int): List<DownloadedTranslationAyahEntity>
 
     @Query("DELETE FROM downloaded_translation_ayah WHERE translationId = :translationId")
     suspend fun deleteTranslationPack(translationId: String)
+
+    @Query("DELETE FROM downloaded_translation_ayah")
+    suspend fun clearAllDownloadedTranslationAyahs()
 }
 
 data class TranslationPair(

@@ -3,9 +3,19 @@ package com.example
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.QuranFontSize
+import com.example.data.prefs.ReadingMode
+import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.TimeFormatSetting
+import com.example.data.prefs.UserSettings
 import com.example.data.quran.CatalogRepository
 import com.example.data.quran.QuranDatabase
 import com.example.data.quran.QuranRepository
+import com.example.data.user.DownloadEntity
+import com.example.data.user.DownloadKind
+import com.example.data.user.DownloadStatus
+import com.example.data.user.DownloadedTranslationAyahEntity
 import com.example.data.user.UserDatabase
 import com.example.data.user.UserRepository
 import kotlinx.coroutines.flow.first
@@ -122,20 +132,84 @@ class QuranDatabaseAndRepoTest {
         userRepo.saveProgress(ayahGlobalIndex = 262, page = 42, surahId = 2)
         assertEquals(42, userRepo.getProgress()?.lastPage)
 
-        val backupJson = userRepo.exportBackupJson()
+        val settings = UserSettings(
+            language = "ar",
+            themeMode = ThemeMode.DARK,
+            fontSize = QuranFontSize.LARGE,
+            readingMode = ReadingMode.TEXT,
+            selectedReciterId = "husary",
+            playbackSpeed = 1.25f,
+            selectedTranslationId = "en.pickthall",
+            selectedTafsirId = "ar.muyassar",
+            calculationMethod = "UMM_AL_QURA",
+            asrMethod = "HANAFI",
+            timeFormat = TimeFormatSetting.H24,
+            prayerNotificationsEnabled = true,
+            enabledPrayerAlerts = setOf("FAJR", "MAGHRIB"),
+            selectedCityId = 42,
+            selectedCityName = "Makkah",
+            selectedLat = 21.3891,
+            selectedLon = 39.8579,
+            selectedTimezone = "Asia/Riyadh"
+        )
+        val backupJson = userRepo.exportBackupJson(settings)
 
         val restoredDb = Room.inMemoryDatabaseBuilder(context, UserDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         try {
             val restoredRepo = UserRepository(restoredDb)
-            val importedCount = restoredRepo.importBackupJson(backupJson)
-            assertTrue(importedCount >= 2)
+            val prefs = AppPreferences(context)
+            val importedCount = restoredRepo.importBackupJson(backupJson, prefs)
+            assertTrue(importedCount >= 3)
             assertTrue(restoredRepo.isAyahBookmarked(262))
             assertEquals("Ayat al-Kursi reflection", restoredRepo.getNoteForAyah(262)?.text)
             assertEquals(42, restoredRepo.observeProgress().first()?.lastPage)
+
+            val restoredSettings = prefs.settings.first()
+            assertEquals("ar", restoredSettings.language)
+            assertEquals(ThemeMode.DARK, restoredSettings.themeMode)
+            assertEquals("en.pickthall", restoredSettings.selectedTranslationId)
+            assertEquals("HANAFI", restoredSettings.asrMethod)
+            assertEquals(setOf("FAJR", "MAGHRIB"), restoredSettings.enabledPrayerAlerts)
+            assertEquals("Makkah", restoredSettings.selectedCityName)
         } finally {
             restoredDb.close()
         }
+    }
+
+    @Test
+    fun `offline search hydrates downloaded translations searches tafsir and finds nearest city`() = runTest {
+        userDb.downloadDao().upsert(
+            DownloadEntity(
+                kind = DownloadKind.TAFSIR.name,
+                packId = "en.ibnkathir",
+                title = "Ibn Kathir (en)",
+                path = "db:en.ibnkathir",
+                sizeBytes = 1024L,
+                sha256 = "ok",
+                status = DownloadStatus.COMPLETED.name,
+                progressPercent = 100
+            )
+        )
+        userDb.downloadDao().insertTranslationAyahs(
+            listOf(
+                DownloadedTranslationAyahEntity("en.pickthall", 262, "Allah! There is no Deity save Him, the Alive, the Eternal."),
+                DownloadedTranslationAyahEntity("en.ibnkathir", 262, "This is Ayat Al-Kursi which affirms Allah's eternal sovereignty.")
+            )
+        )
+
+        val arabicRefHydrated = quranRepo.searchArabic("2:255", "en.pickthall", limit = 10, offset = 0)
+        assertEquals(1, arabicRefHydrated.size)
+        assertTrue(arabicRefHydrated.first().translationText?.contains("Eternal") == true)
+
+        assertTrue(quranRepo.hasCompletedTafsirDownloads())
+        val tafsirHits = quranRepo.searchTafsir("sovereignty", "en.ibnkathir", limit = 10, offset = 0)
+        assertEquals(1, tafsirHits.size)
+        assertEquals(2, tafsirHits.first().surahId)
+        assertEquals(255, tafsirHits.first().number)
+
+        val nearestSrinagar = quranRepo.findNearestCity(34.09, 74.80)
+        assertNotNull(nearestSrinagar)
     }
 }

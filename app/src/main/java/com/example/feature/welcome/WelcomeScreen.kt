@@ -75,15 +75,17 @@ fun WelcomeScreen(
         scope.launch {
             val coords = container.locationSource.getCurrentCoordinates()
             if (coords != null) {
+                val nearest = container.quranRepository.findNearestCity(coords.latitude, coords.longitude)
+                val label = nearest?.let { "Near ${it.name}" } ?: "Current Location"
                 container.preferences.setCity(
                     cityId = -1,
-                    cityName = "Current Location",
+                    cityName = label,
                     lat = coords.latitude,
                     lon = coords.longitude,
                     timezone = coords.timezoneId,
                     usingDeviceLocation = true
                 )
-                locationStatus = "Location updated"
+                locationStatus = label
             } else {
                 showCityPicker = true
             }

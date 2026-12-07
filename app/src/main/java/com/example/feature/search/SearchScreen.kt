@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,7 +79,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-enum class SearchTarget { ARABIC, TRANSLATION }
+enum class SearchTarget { ARABIC, TRANSLATION, TAFSIR }
 
 data class SearchUiState(
     val query: String = "",
@@ -85,7 +87,8 @@ data class SearchUiState(
     val results: List<SearchHit> = emptyList(),
     val hasSearched: Boolean = false,
     val canLoadMore: Boolean = false,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val hasDownloadedTafsirs: Boolean = true
 )
 
 class SearchViewModel(
@@ -129,13 +132,15 @@ class SearchViewModel(
         searchJob = viewModelScope.launch {
             if (!immediate) delay(200L)
             _uiState.value = _uiState.value.copy(isLoading = true)
-            val transId = container.preferences.settings.first().selectedTranslationId
-            val hits = executeQuery(query, _uiState.value.target, transId, offset = 0)
+            val settings = container.preferences.settings.first()
+            val hasTafsirs = container.quranRepository.hasCompletedTafsirDownloads()
+            val hits = executeQuery(query, _uiState.value.target, settings.selectedTranslationId, settings.selectedTafsirId, offset = 0)
             _uiState.value = _uiState.value.copy(
                 results = hits,
                 hasSearched = true,
                 canLoadMore = hits.size >= pageSize,
-                isLoading = false
+                isLoading = false,
+                hasDownloadedTafsirs = hasTafsirs
             )
         }
     }
@@ -145,8 +150,8 @@ class SearchViewModel(
         if (current.isLoading || !current.canLoadMore || current.query.isBlank()) return
         viewModelScope.launch {
             _uiState.value = current.copy(isLoading = true)
-            val transId = container.preferences.settings.first().selectedTranslationId
-            val more = executeQuery(current.query, current.target, transId, offset = current.results.size)
+            val settings = container.preferences.settings.first()
+            val more = executeQuery(current.query, current.target, settings.selectedTranslationId, settings.selectedTafsirId, offset = current.results.size)
             _uiState.value = _uiState.value.copy(
                 results = current.results + more,
                 canLoadMore = more.size >= pageSize,
@@ -159,11 +164,13 @@ class SearchViewModel(
         query: String,
         target: SearchTarget,
         translationId: String,
+        tafsirId: String,
         offset: Int
     ): List<SearchHit> {
         val raw = when (target) {
             SearchTarget.ARABIC -> container.quranRepository.searchArabic(query, translationId, pageSize, offset)
             SearchTarget.TRANSLATION -> container.quranRepository.searchTranslation(query, translationId, pageSize, offset)
+            SearchTarget.TAFSIR -> container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
         }
         return if (filterSurahId != null && filterSurahId in 1..114) {
             raw.filter { it.surahId == filterSurahId }
@@ -286,6 +293,7 @@ fun SearchScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = QuranDimens.ScreenHorizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -325,6 +333,24 @@ fun SearchScreen(
                 ),
                 modifier = Modifier.testTag("chip_search_translation")
             )
+            FilterChip(
+                selected = state.target == SearchTarget.TAFSIR,
+                onClick = { viewModel.onTargetChange(SearchTarget.TAFSIR) },
+                label = { Text(stringResource(R.string.search_in_tafsir), style = QuranTypographyTokens.Label) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.surface,
+                    labelColor = colors.textPrimary,
+                    selectedContainerColor = colors.primarySoft,
+                    selectedLabelColor = colors.primary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.target == SearchTarget.TAFSIR,
+                    borderColor = colors.divider,
+                    selectedBorderColor = colors.primary
+                ),
+                modifier = Modifier.testTag("chip_search_tafsir")
+            )
         }
 
         if (state.hasSearched) {
@@ -337,6 +363,11 @@ fun SearchScreen(
         }
 
         if (state.hasSearched && state.results.isEmpty() && !state.isLoading) {
+            val emptyMessage = if (state.target == SearchTarget.TAFSIR && !state.hasDownloadedTafsirs) {
+                stringResource(R.string.search_tafsir_empty_packs)
+            } else {
+                stringResource(R.string.search_empty, state.query)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -344,7 +375,7 @@ fun SearchScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = stringResource(R.string.search_empty, state.query),
+                    text = emptyMessage,
                     style = QuranTypographyTokens.Body,
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center,
@@ -360,11 +391,11 @@ fun SearchScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                itemsIndexed(state.results, key = { _, hit -> hit.globalIndex }) { _, hit ->
+                itemsIndexed(state.results, key = { idx, hit -> "${hit.globalIndex}_$idx" }) { _, hit ->
                     SearchResultCard(
                         hit = hit,
                         query = state.query,
-                        isTranslationSearch = state.target == SearchTarget.TRANSLATION,
+                        isTranslationSearch = state.target == SearchTarget.TRANSLATION || state.target == SearchTarget.TAFSIR,
                         highlightColor = colors.primarySoft,
                         onClick = { onOpenHit(hit.surahId, hit.number, hit.page) }
                     )

@@ -49,6 +49,9 @@ class DownloadRepository(
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
+    @Volatile
+    private var cachedBundledSizeBytes: Long = -1L
+
     fun observeAllDownloads(): Flow<List<DownloadEntity>> = downloadDao.observeAll()
     fun observeAudioDownloads(): Flow<List<DownloadEntity>> = downloadDao.observeByKind(DownloadKind.AUDIO.name)
 
@@ -60,10 +63,67 @@ class DownloadRepository(
     fun audioAyahFile(reciterId: String, surahId: Int, ayahNumber: Int): File =
         File(audioSurahDir(reciterId, surahId), "$ayahNumber.mp3")
 
+    suspend fun reconcileStaleDownloads() = withContext(Dispatchers.IO) {
+        val all = downloadDao.getAll()
+        for (item in all) {
+            if (item.kind == DownloadKind.AUDIO.name && item.status == DownloadStatus.COMPLETED.name) {
+                val parts = item.packId.split(":")
+                val surahId = parts.getOrNull(1)?.toIntOrNull()
+                val reciterId = parts.getOrNull(0)
+                val valid = if (reciterId != null && surahId != null) {
+                    val dir = audioSurahDir(reciterId, surahId)
+                    val surah = quranRepo.getSurah(surahId)
+                    val manifestOk = java.io.File(dir, "manifest.sha256").exists()
+                    val mp3Count = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
+                    dir.exists() && manifestOk && surah != null && mp3Count >= surah.ayahCount
+                } else {
+                    false
+                }
+                if (!valid) {
+                    downloadDao.delete(item.kind, item.packId)
+                }
+                continue
+            }
+            if (item.status == DownloadStatus.DOWNLOADING.name && activeJobs[item.packId]?.isActive != true) {
+                if (item.kind == DownloadKind.AUDIO.name) {
+                    val parts = item.packId.split(":")
+                    val dir = if (parts.size == 2) {
+                        parts[1].toIntOrNull()?.let { audioSurahDir(parts[0], it) }
+                    } else null
+                    val actualBytes = dir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+                    if (actualBytes > 0L) {
+                        downloadDao.upsert(
+                            item.copy(
+                                status = DownloadStatus.PAUSED.name,
+                                sizeBytes = actualBytes
+                            )
+                        )
+                    } else {
+                        downloadDao.delete(item.kind, item.packId)
+                    }
+                } else {
+                    downloadDao.upsert(
+                        item.copy(
+                            status = DownloadStatus.FAILED.name,
+                            progressPercent = 0
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     suspend fun isSurahDownloaded(reciterId: String, surahId: Int): Boolean {
         val entity = downloadDao.get(DownloadKind.AUDIO.name, audioPackId(reciterId, surahId))
-        return entity?.status == DownloadStatus.COMPLETED.name &&
-            audioSurahDir(reciterId, surahId).exists()
+        if (entity?.status != DownloadStatus.COMPLETED.name) return false
+        val dir = audioSurahDir(reciterId, surahId)
+        if (!dir.exists()) return false
+        val surah = quranRepo.getSurah(surahId) ?: return false
+        val firstOk = audioAyahFile(reciterId, surahId, 1).let { it.exists() && it.length() > 0L }
+        val lastOk = audioAyahFile(reciterId, surahId, surah.ayahCount).let { it.exists() && it.length() > 0L }
+        val manifestOk = File(dir, "manifest.sha256").exists()
+        val mp3Count = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
+        return firstOk && lastOk && manifestOk && mp3Count >= surah.ayahCount
     }
 
     suspend fun isSurahDownloading(reciterId: String, surahId: Int): Boolean {
@@ -102,12 +162,40 @@ class DownloadRepository(
         activeJobs.remove(packId)
     }
 
+    suspend fun downloadSurahsBatch(reciter: Reciter, surahIds: List<Int>): Result<Int> = withContext(Dispatchers.IO) {
+        var downloadedCount = 0
+        for (surahId in surahIds) {
+            currentCoroutineContext().ensureActive()
+            if (isSurahDownloaded(reciter.id, surahId)) {
+                downloadedCount++
+                continue
+            }
+            val check = checkNetworkPermission()
+            if (check != NetworkCheckResult.OK) {
+                val msg = if (check == NetworkCheckResult.WIFI_REQUIRED) {
+                    "Connect to Wi-Fi or allow mobile data in Settings."
+                } else {
+                    "Connect to the internet to continue downloading."
+                }
+                return@withContext Result.failure(IllegalStateException(msg))
+            }
+            val res = downloadSurahAudio(reciter, surahId)
+            if (res.isFailure) {
+                return@withContext Result.failure(
+                    res.exceptionOrNull() ?: IllegalStateException("Download interrupted.")
+                )
+            }
+            downloadedCount++
+        }
+        Result.success(downloadedCount)
+    }
+
     suspend fun downloadSurahAudio(reciter: Reciter, surahId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         val packId = audioPackId(reciter.id, surahId)
-        val existing = downloadDao.get(DownloadKind.AUDIO.name, packId)
-        if (existing?.status == DownloadStatus.COMPLETED.name && audioSurahDir(reciter.id, surahId).exists()) {
+        if (isSurahDownloaded(reciter.id, surahId)) {
             return@withContext Result.success(Unit)
         }
+        val existing = downloadDao.get(DownloadKind.AUDIO.name, packId)
         if (existing?.status == DownloadStatus.DOWNLOADING.name && activeJobs[packId]?.isActive == true) {
             return@withContext Result.success(Unit)
         }
@@ -180,33 +268,58 @@ class DownloadRepository(
             )
             Result.success(Unit)
         } catch (ce: CancellationException) {
-            downloadDao.upsert(
-                DownloadEntity(
-                    kind = DownloadKind.AUDIO.name,
-                    packId = packId,
-                    title = title,
-                    path = dir.absolutePath,
-                    sizeBytes = totalBytes,
-                    sha256 = "",
-                    status = DownloadStatus.PAUSED.name,
-                    progressPercent = 0
+            val partialBytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
+            val partialPct = ((completedFiles * 100) / surah.ayahCount).coerceIn(0, 99)
+            if (partialBytes > 0L) {
+                downloadDao.upsert(
+                    DownloadEntity(
+                        kind = DownloadKind.AUDIO.name,
+                        packId = packId,
+                        title = title,
+                        path = dir.absolutePath,
+                        sizeBytes = partialBytes,
+                        sha256 = "",
+                        status = DownloadStatus.PAUSED.name,
+                        progressPercent = partialPct
+                    )
                 )
-            )
+            } else {
+                downloadDao.delete(DownloadKind.AUDIO.name, packId)
+            }
             throw ce
         } catch (e: Exception) {
-            dir.deleteRecursively()
-            downloadDao.upsert(
-                DownloadEntity(
-                    kind = DownloadKind.AUDIO.name,
-                    packId = packId,
-                    title = title,
-                    path = dir.absolutePath,
-                    sizeBytes = 0L,
-                    sha256 = "",
-                    status = DownloadStatus.FAILED.name,
-                    progressPercent = 0
+            val partialBytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            if (partialBytes > 0L) {
+                val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
+                val partialPct = ((completedFiles * 100) / surah.ayahCount).coerceIn(0, 99)
+                downloadDao.upsert(
+                    DownloadEntity(
+                        kind = DownloadKind.AUDIO.name,
+                        packId = packId,
+                        title = title,
+                        path = dir.absolutePath,
+                        sizeBytes = partialBytes,
+                        sha256 = "",
+                        status = DownloadStatus.PAUSED.name,
+                        progressPercent = partialPct
+                    )
                 )
-            )
+            } else {
+                dir.deleteRecursively()
+                downloadDao.upsert(
+                    DownloadEntity(
+                        kind = DownloadKind.AUDIO.name,
+                        packId = packId,
+                        title = title,
+                        path = dir.absolutePath,
+                        sizeBytes = 0L,
+                        sha256 = "",
+                        status = DownloadStatus.FAILED.name,
+                        progressPercent = 0
+                    )
+                )
+            }
             Result.failure(e)
         }
     }
@@ -517,7 +630,7 @@ class DownloadRepository(
         var page = 1
         while (true) {
             currentCoroutineContext().ensureActive()
-            val pagedUrl = "$baseUrl?chapter_number=$surahId&fields=verse_key,chapter_id,verse_number&per_page=50&page=$page"
+            val pagedUrl = buildQuranComTafsirPageUrl(baseUrl, surahId, page)
             val req = Request.Builder().url(pagedUrl).header("User-Agent", "QuranApp/1.0").build()
             val bodyStr = client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
@@ -664,8 +777,63 @@ class DownloadRepository(
         downloadDao.get(kind, pack.id)?.status == DownloadStatus.COMPLETED.name
     }
 
+    suspend fun clearAllDownloadedPacks() = withContext(Dispatchers.IO) {
+        downloadDao.clearAllDownloadedTranslationAyahs()
+        downloadDao.deleteAllOfKind(DownloadKind.TRANSLATION.name)
+        downloadDao.deleteAllOfKind(DownloadKind.TAFSIR.name)
+    }
+
+    suspend fun getBundledPagesAndDbSizeBytes(): Long = withContext(Dispatchers.IO) {
+        if (cachedBundledSizeBytes >= 0L) return@withContext cachedBundledSizeBytes
+        var total = 0L
+        val dbFile = context.getDatabasePath("quran.db")
+        if (dbFile.exists()) {
+            total += dbFile.length()
+        } else {
+            total += measureAssetBytes("quran.db")
+        }
+        for (page in 1..604) {
+            val assetPath = "pages/page${page.toString().padStart(3, '0')}.png"
+            total += measureAssetBytes(assetPath)
+        }
+        cachedBundledSizeBytes = total
+        total
+    }
+
+    private fun measureAssetBytes(assetPath: String): Long {
+        return runCatching {
+            context.assets.openFd(assetPath).use { it.length }
+        }.getOrElse {
+            runCatching {
+                context.assets.open(assetPath).use { input ->
+                    val buf = ByteArray(16384)
+                    var sum = 0L
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        sum += read
+                    }
+                    sum
+                }
+            }.getOrDefault(0L)
+        }
+    }
+
     fun calculateInstalledPagesSizeBytes(): Long {
-        return 55L * 1024L * 1024L
+        val cached = cachedBundledSizeBytes
+        if (cached >= 0L) return cached
+        val dbFile = context.getDatabasePath("quran.db")
+        val dbBytes = if (dbFile.exists()) dbFile.length() else 0L
+        return dbBytes
+    }
+
+    fun calculateDownloadedPacksBytes(downloads: List<DownloadEntity>): Long {
+        return downloads
+            .filter {
+                (it.kind == DownloadKind.TRANSLATION.name || it.kind == DownloadKind.TAFSIR.name) &&
+                    it.status == DownloadStatus.COMPLETED.name
+            }
+            .sumOf { it.sizeBytes }
     }
 
     fun calculateDownloadedAudioBytes(): Long {
@@ -675,6 +843,11 @@ class DownloadRepository(
     }
 
     companion object {
+        internal fun buildQuranComTafsirPageUrl(baseUrl: String, surahId: Int, page: Int): String {
+            val resourceId = baseUrl.substringBefore("?").trimEnd('/').substringAfterLast('/')
+            return "https://api.quran.com/api/v4/tafsirs/$resourceId?chapter_number=$surahId&per_page=50&page=$page"
+        }
+
         internal fun stripHtmlCleanly(html: String): String {
             return html
                 .replace(Regex("(?i)<br\\s*/?>"), "\n")

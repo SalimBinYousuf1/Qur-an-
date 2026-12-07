@@ -10,6 +10,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
+import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.view.Display
 import android.view.Surface
@@ -17,12 +19,14 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
@@ -454,39 +458,52 @@ class LocationSource(private val context: Context) {
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasCoarse && !hasFine) return null
 
-        return suspendCancellableCoroutine { cont ->
+        val liveLocation = withTimeoutOrNull(6000L) {
+            fetchFusedCurrentLocation(hasFine)
+        }
+        if (liveLocation != null) {
+            return DeviceCoordinates(
+                latitude = liveLocation.latitude,
+                longitude = liveLocation.longitude,
+                timezoneId = TimeZone.getDefault().id
+            )
+        }
+
+        val fusedLast = withTimeoutOrNull(2500L) {
+            fetchFusedLastLocation()
+        }
+        if (fusedLast != null) {
+            return DeviceCoordinates(
+                latitude = fusedLast.latitude,
+                longitude = fusedLast.longitude,
+                timezoneId = TimeZone.getDefault().id
+            )
+        }
+
+        val offlineFallback = getOfflineLastKnownLocation(hasFine)
+        return offlineFallback?.let {
+            DeviceCoordinates(
+                latitude = it.latitude,
+                longitude = it.longitude,
+                timezoneId = TimeZone.getDefault().id
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun fetchFusedCurrentLocation(hasFine: Boolean): Location? =
+        suspendCancellableCoroutine { cont ->
+            val cts = CancellationTokenSource()
+            cont.invokeOnCancellation { cts.cancel() }
             try {
-                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                val priority = if (hasFine) {
+                    Priority.PRIORITY_HIGH_ACCURACY
+                } else {
+                    Priority.PRIORITY_BALANCED_POWER_ACCURACY
+                }
+                fusedClient.getCurrentLocation(priority, cts.token)
                     .addOnSuccessListener { location ->
-                        if (!cont.isActive) return@addOnSuccessListener
-                        if (location != null) {
-                            cont.resume(
-                                DeviceCoordinates(
-                                    latitude = location.latitude,
-                                    longitude = location.longitude,
-                                    timezoneId = TimeZone.getDefault().id
-                                )
-                            )
-                        } else {
-                            fusedClient.lastLocation
-                                .addOnSuccessListener { last ->
-                                    if (!cont.isActive) return@addOnSuccessListener
-                                    if (last != null) {
-                                        cont.resume(
-                                            DeviceCoordinates(
-                                                latitude = last.latitude,
-                                                longitude = last.longitude,
-                                                timezoneId = TimeZone.getDefault().id
-                                            )
-                                        )
-                                    } else {
-                                        cont.resume(null)
-                                    }
-                                }
-                                .addOnFailureListener {
-                                    if (cont.isActive) cont.resume(null)
-                                }
-                        }
+                        if (cont.isActive) cont.resume(location)
                     }
                     .addOnFailureListener {
                         if (cont.isActive) cont.resume(null)
@@ -497,5 +514,42 @@ class LocationSource(private val context: Context) {
                 if (cont.isActive) cont.resume(null)
             }
         }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun fetchFusedLastLocation(): Location? =
+        suspendCancellableCoroutine { cont ->
+            try {
+                fusedClient.lastLocation
+                    .addOnSuccessListener { location ->
+                        if (cont.isActive) cont.resume(location)
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(null)
+                    }
+            } catch (_: SecurityException) {
+                if (cont.isActive) cont.resume(null)
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+
+    @SuppressLint("MissingPermission")
+    private fun getOfflineLastKnownLocation(hasFine: Boolean): Location? {
+        return runCatching {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+            val providers = buildList {
+                if (hasFine) add(LocationManager.GPS_PROVIDER)
+                add(LocationManager.NETWORK_PROVIDER)
+                if (hasFine) add(LocationManager.PASSIVE_PROVIDER)
+            }
+            var best: Location? = null
+            for (provider in providers) {
+                val loc = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
+                if (best == null || loc.time > best.time) {
+                    best = loc
+                }
+            }
+            best
+        }.getOrNull()
     }
 }

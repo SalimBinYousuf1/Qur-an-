@@ -3,4 +3,5 @@
     <include domain="database" path="user.db" />
     <include domain="file" path="datastore" />
     <exclude domain="database" path="quran.db" />
+    <exclude domain="file" path="audio" />
 </full-backup-content>

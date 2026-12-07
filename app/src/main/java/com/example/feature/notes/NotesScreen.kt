@@ -1,7 +1,9 @@
 package com.example.feature.notes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +15,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -41,6 +49,7 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.user.NoteEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
@@ -56,7 +65,8 @@ import java.util.Date
 @Composable
 fun NotesScreen(
     container: AppContainer,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenReader: (surahId: Int, ayah: Int, page: Int) -> Unit
 ) {
     val colors = LocalQuranColors.current
     val notes by container.userRepository.observeNotes().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -64,20 +74,34 @@ fun NotesScreen(
     val surahMap = remember(surahs) { surahs.associateBy { it.id } }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var editingAyahText by remember { mutableStateOf("") }
+    var editingAyahPage by remember { mutableStateOf(1) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(editingNote) {
         val n = editingNote
-        editingAyahText = if (n != null) {
-            container.quranRepository.getAyah(n.ayahGlobalIndex)?.textUthmani ?: ""
-        } else ""
+        if (n != null) {
+            val ayah = container.quranRepository.getAyah(n.ayahGlobalIndex)
+            editingAyahText = ayah?.textUthmani ?: ""
+            editingAyahPage = ayah?.page ?: surahMap[n.surahId]?.startPage ?: 1
+        } else {
+            editingAyahText = ""
+            editingAyahPage = 1
+        }
     }
 
     if (editingNote != null) {
         val note = editingNote!!
         val surahName = surahMap[note.surahId]?.nameTransliteration ?: "Surah ${note.surahId}"
         var text by remember(note.id) { mutableStateOf(note.text) }
+
+        BackHandler {
+            if (showDeleteConfirm) {
+                showDeleteConfirm = false
+            } else {
+                editingNote = null
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -89,7 +113,15 @@ fun NotesScreen(
                 topBar = {
                     StandardTopBar(
                         title = "$surahName ${note.surahId}:${note.ayahNumber}",
-                        onBack = { editingNote = null }
+                        onBack = { editingNote = null },
+                        trailing = {
+                            CircleIconButton(
+                                icon = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.action_delete),
+                                onClick = { showDeleteConfirm = true },
+                                modifier = Modifier.testTag("note_delete_button")
+                            )
+                        }
                     )
                 },
                 modifier = Modifier
@@ -104,16 +136,39 @@ fun NotesScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (editingAyahText.isNotBlank()) {
-                        QuranCard {
-                            Text(
-                                text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
-                                style = QuranTypographyTokens.quranText(24),
-                                color = colors.textPrimary,
-                                textAlign = TextAlign.End,
+                        QuranCard(
+                            onClick = { onOpenReader(note.surahId, note.ayahNumber, editingAyahPage) }
+                        ) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp)
-                            )
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
+                                    style = QuranTypographyTokens.quranText(24),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.open_in_reader),
+                                        style = QuranTypographyTokens.Label,
+                                        color = colors.primary
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -135,49 +190,50 @@ fun NotesScreen(
                             .weight(1f)
                     )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        onClick = { editingNote = null },
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
-                    }
-                    QuranPrimaryButton(
-                        text = stringResource(R.string.action_save),
-                        onClick = {
-                            if (text.trim().isEmpty()) {
-                                showDeleteConfirm = true
-                            } else {
-                                scope.launch {
-                                    container.userRepository.saveNote(
-                                        note.ayahGlobalIndex,
-                                        note.surahId,
-                                        note.ayahNumber,
-                                        text
-                                    )
-                                    editingNote = null
+                        TextButton(
+                            onClick = { editingNote = null },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                        }
+                        QuranPrimaryButton(
+                            text = stringResource(R.string.action_save),
+                            onClick = {
+                                if (text.trim().isEmpty()) {
+                                    showDeleteConfirm = true
+                                } else {
+                                    scope.launch {
+                                        container.userRepository.saveNote(
+                                            note.ayahGlobalIndex,
+                                            note.surahId,
+                                            note.ayahNumber,
+                                            text
+                                        )
+                                        editingNote = null
+                                    }
                                 }
-                            }
-                        },
-                    modifier = Modifier.weight(1f)
-                    )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
-    }
 
         if (showDeleteConfirm) {
+            val popupColors = colors.asPopup()
             QuranOpaqueDialog(
                 onDismissRequest = { showDeleteConfirm = false },
-                extendedColors = colors.asPopup(),
+                extendedColors = popupColors,
                 title = {
                     Text(
                         text = stringResource(R.string.note_delete_empty),
                         style = QuranTypographyTokens.SectionTitle,
-                        color = colors.textPrimary
+                        color = popupColors.textPrimary
                     )
                 },
                 confirmButton = {
@@ -188,12 +244,12 @@ fun NotesScreen(
                             editingNote = null
                         }
                     }) {
-                        Text(stringResource(R.string.action_delete), color = colors.primary)
+                        Text(stringResource(R.string.action_delete), color = popupColors.primary)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                        Text(stringResource(R.string.action_cancel), color = popupColors.textSecondary)
                     }
                 }
             )

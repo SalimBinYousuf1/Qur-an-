@@ -161,14 +161,41 @@ class QuranRepository(
         else db.cityDao().searchCities(query.trim())
     }
 
+    suspend fun findNearestCity(lat: Double, lon: Double): CityEntity? = withContext(Dispatchers.IO) {
+        findNearestCityFromList(lat, lon, db.cityDao().getAllCities())
+    }
+
+    suspend fun hasCompletedTafsirDownloads(): Boolean = withContext(Dispatchers.IO) {
+        userDb.downloadDao().getAll().any {
+            it.kind == com.example.data.user.DownloadKind.TAFSIR.name &&
+                it.status == com.example.data.user.DownloadStatus.COMPLETED.name
+        }
+    }
+
+    private suspend fun hydrateTranslationHits(hits: List<SearchHit>, translationId: String): List<SearchHit> {
+        if (hits.isEmpty() || translationId == "none" || translationId == "en.sahih") return hits
+        val downloadedMap = HashMap<Int, String>(hits.size)
+        for (chunk in hits.map { it.globalIndex }.distinct().chunked(200)) {
+            val pairs = userDb.downloadDao().getDownloadedForIndices(translationId, chunk)
+            for (p in pairs) {
+                downloadedMap[p.ayahGlobalIndex] = p.text
+            }
+        }
+        return hits.map { hit ->
+            val downloaded = downloadedMap[hit.globalIndex]
+            if (!downloaded.isNullOrBlank()) hit.copy(translationText = downloaded) else hit
+        }
+    }
+
     suspend fun searchArabic(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
         withContext(Dispatchers.IO) {
+            val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
             // Check reference first: e.g. "2:255" or "Al-Baqarah 255"
             val refHit = parseReference(query)?.let { (s, a) ->
-                db.searchDao().findByReference(s, a, if (translationId == "none") "en.sahih" else translationId)
+                db.searchDao().findByReference(s, a, "en.sahih")
             }
             if (refHit != null && offset == 0) {
-                return@withContext listOf(refHit)
+                return@withContext hydrateTranslationHits(listOf(refHit), effectiveTrans)
             }
 
             val normalized = ArabicNormalizer.normalize(query)
@@ -192,23 +219,25 @@ class QuranRepository(
                 ORDER BY a.globalIndex ASC
                 LIMIT ? OFFSET ?
             """.trimIndent()
-            db.searchDao().searchRaw(
+            val hits = db.searchDao().searchRaw(
                 SimpleSQLiteQuery(
                     sql,
-                    arrayOf<Any>(if (translationId == "none") "en.sahih" else translationId, ftsMatch, limit, offset)
+                    arrayOf<Any>("en.sahih", ftsMatch, limit, offset)
                 )
             )
+            hydrateTranslationHits(hits, effectiveTrans)
         }
 
     suspend fun searchTranslation(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext emptyList()
+            val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
             val refHit = parseReference(trimmed)?.let { (s, a) ->
-                db.searchDao().findByReference(s, a, if (translationId == "none") "en.sahih" else translationId)
+                db.searchDao().findByReference(s, a, "en.sahih")
             }
             if (refHit != null && offset == 0) {
-                return@withContext listOf(refHit)
+                return@withContext hydrateTranslationHits(listOf(refHit), effectiveTrans)
             }
             if (translationId == "en.sahih" || translationId == "none") {
                 db.searchDao().searchTranslation("en.sahih", trimmed, limit, offset)
@@ -234,6 +263,36 @@ class QuranRepository(
             }
         }
 
+    suspend fun searchTafsir(query: String, preferredTafsirId: String?, limit: Int, offset: Int): List<SearchHit> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext emptyList()
+            val downloadedTafsirs = userDb.downloadDao().getAll().filter {
+                it.kind == com.example.data.user.DownloadKind.TAFSIR.name &&
+                    it.status == com.example.data.user.DownloadStatus.COMPLETED.name
+            }
+            if (downloadedTafsirs.isEmpty()) return@withContext emptyList()
+            val filterPackId = preferredTafsirId?.takeIf { id -> downloadedTafsirs.any { it.packId == id } }
+            val matches = userDb.downloadDao().searchDownloadedTafsirs(filterPackId, trimmed, limit, offset)
+            val surahs = db.surahDao().getAllSurahs().associateBy { it.id }
+            matches.mapNotNull { m ->
+                val ayah = db.ayahDao().getAyah(m.ayahGlobalIndex) ?: return@mapNotNull null
+                val s = surahs[ayah.surahId] ?: return@mapNotNull null
+                SearchHit(
+                    globalIndex = ayah.globalIndex,
+                    surahId = ayah.surahId,
+                    number = ayah.number,
+                    page = ayah.page,
+                    textUthmani = ayah.textUthmani,
+                    textNormalized = ayah.textNormalized,
+                    surahNameEnglish = s.nameEnglish,
+                    surahNameTranslit = s.nameTransliteration,
+                    surahNameArabic = s.nameArabic,
+                    translationText = extractSnippet(m.text, trimmed)
+                )
+            }
+        }
+
     private suspend fun parseReference(raw: String): Pair<Int, Int>? {
         val trimmed = raw.trim()
         val colonMatch = Regex("^(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})$").matchEntire(trimmed)
@@ -255,5 +314,45 @@ class QuranRepository(
             }
         }
         return null
+    }
+
+    companion object {
+        internal fun findNearestCityFromList(lat: Double, lon: Double, cities: List<CityEntity>): CityEntity? {
+            if (cities.isEmpty()) return null
+            var best: CityEntity? = null
+            var bestDist = Double.MAX_VALUE
+            for (city in cities) {
+                val dist = sphericalDistanceKm(lat, lon, city.latitude, city.longitude)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = city
+                }
+            }
+            return best
+        }
+
+        internal fun sphericalDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val r = 6371.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val sinLat = kotlin.math.sin(dLat / 2.0)
+            val sinLon = kotlin.math.sin(dLon / 2.0)
+            val a = sinLat * sinLat +
+                kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+                sinLon * sinLon
+            return 2.0 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
+        }
+
+        internal fun extractSnippet(text: String, query: String, maxLen: Int = 220): String {
+            if (text.length <= maxLen) return text
+            val idx = text.indexOf(query, ignoreCase = true)
+            if (idx < 0) return text.take(maxLen).trimEnd() + "…"
+            val half = maxLen / 2
+            val start = (idx - half).coerceAtLeast(0)
+            val end = (start + maxLen).coerceAtMost(text.length)
+            val prefix = if (start > 0) "…" else ""
+            val suffix = if (end < text.length) "…" else ""
+            return prefix + text.substring(start, end).trim() + suffix
+        }
     }
 }

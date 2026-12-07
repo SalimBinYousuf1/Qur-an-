@@ -67,6 +67,7 @@ class AudioController(
     val messages = _messages.asSharedFlow()
 
     private var currentSurahAyahGlobals: List<Int> = emptyList()
+    private var currentSurahAyahNumbers: List<Int> = emptyList()
     private var currentSurahAyahTexts: List<String> = emptyList()
     private var currentSurahPages: List<Int> = emptyList()
 
@@ -118,7 +119,7 @@ class AudioController(
         val globalIdx = currentSurahAyahGlobals[index]
         val text = currentSurahAyahTexts.getOrElse(index) { "" }
         val page = currentSurahPages.getOrElse(index) { 1 }
-        val ayahNum = index + 1
+        val ayahNum = currentSurahAyahNumbers.getOrElse(index) { index + 1 }
         _state.value = _state.value.copy(
             currentAyahNumber = ayahNum,
             currentAyahGlobalIndex = globalIdx,
@@ -173,9 +174,19 @@ class AudioController(
         }
         val surah = quranRepo.getSurah(surahId) ?: return false
         val ayahs = quranRepo.getAyahsInSurah(surahId)
+        if (ayahs.isEmpty()) return false
+        val missingOrEmpty = ayahs.any { ayah ->
+            val f = downloadRepo.audioAyahFile(reciterId, surahId, ayah.number)
+            !f.exists() || f.length() <= 0L
+        }
+        if (missingOrEmpty) {
+            _messages.tryEmit("Surah audio is incomplete. Please re-download.")
+            return false
+        }
         val reciter = catalogRepo.getReciter(reciterId)
 
         currentSurahAyahGlobals = ayahs.map { it.globalIndex }
+        currentSurahAyahNumbers = ayahs.map { it.number }
         currentSurahAyahTexts = ayahs.map { it.textUthmani }
         currentSurahPages = ayahs.map { it.page }
 
@@ -193,7 +204,9 @@ class AudioController(
                 .build()
         }
 
-        val startIdx = (startAyahNumber - 1).coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        val startIdx = ayahs.indexOfFirst { it.number == startAyahNumber }.let { found ->
+            if (found >= 0) found else (startAyahNumber - 1).coerceIn(0, items.lastIndex.coerceAtLeast(0))
+        }
         val speed = settings.playbackSpeed
 
         _state.value = _state.value.copy(
@@ -203,7 +216,7 @@ class AudioController(
             reciterName = reciter.displayName(settings.language == "ar"),
             surahId = surah.id,
             surahName = if (settings.language == "ar") surah.nameArabic else surah.nameTransliteration,
-            currentAyahNumber = startIdx + 1,
+            currentAyahNumber = currentSurahAyahNumbers.getOrElse(startIdx) { startIdx + 1 },
             currentAyahGlobalIndex = currentSurahAyahGlobals.getOrElse(startIdx) { 1 },
             currentAyahText = currentSurahAyahTexts.getOrElse(startIdx) { "" },
             totalAyahsInSurah = ayahs.size,

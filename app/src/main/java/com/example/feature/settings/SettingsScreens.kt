@@ -1,8 +1,11 @@
 package com.example.feature.settings
 
 import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,6 +73,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,6 +121,7 @@ import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -136,7 +141,10 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
-    val downloads by container.downloadRepository.observeAudioDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+    val allDownloads by container.downloadRepository.observeAllDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloads = remember(allDownloads) {
+        allDownloads.filter { it.kind == DownloadKind.AUDIO.name }
+    }
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -151,11 +159,18 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = container.userRepository.exportBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                }
-                snackbarHostState.showSnackbar("Bookmarks and notes exported.")
+                val ok = runCatching {
+                    val currentSettings = container.preferences.settings.first()
+                    val json = container.userRepository.exportBackupJson(currentSettings)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot write file")
+                    }
+                }.isSuccess
+                snackbarHostState.showSnackbar(
+                    if (ok) "Bookmarks, notes, and settings exported." else "Could not save backup file."
+                )
             }
         }
     }
@@ -165,11 +180,17 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
                 if (!text.isNullOrBlank()) {
-                    val count = runCatching { container.userRepository.importBackupJson(text) }.getOrNull()
+                    val count = runCatching {
+                        container.userRepository.importBackupJson(text, container.preferences)
+                    }.getOrNull()
                     if (count != null) {
-                        snackbarHostState.showSnackbar("Imported $count items.")
+                        snackbarHostState.showSnackbar("Restored $count items from backup.")
                     } else {
                         snackbarHostState.showSnackbar("Could not read backup file.")
                     }
@@ -185,23 +206,45 @@ fun SettingsScreen(
             scope.launch {
                 val coords = container.locationSource.getCurrentCoordinates()
                 if (coords != null) {
-                    container.preferences.setCity(-1, "Current Location", coords.latitude, coords.longitude, coords.timezoneId, true)
-                    snackbarHostState.showSnackbar("Location updated.")
+                    val nearest = container.quranRepository.findNearestCity(coords.latitude, coords.longitude)
+                    val label = nearest?.let { "Near ${it.name}" } ?: "Current Location"
+                    container.preferences.setCity(-1, label, coords.latitude, coords.longitude, coords.timezoneId, true)
+                    snackbarHostState.showSnackbar("Location updated ($label).")
+                } else {
+                    snackbarHostState.showSnackbar("Could not read GPS location. Select a city manually.")
                 }
             }
         }
     }
 
-    fun matchesFilter(label: String): Boolean {
-        return searchQuery.isBlank() || label.contains(searchQuery.trim(), ignoreCase = true)
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        scope.launch {
+            if (granted) {
+                container.preferences.setPrayerNotificationsEnabled(true)
+                showPrayerAlertPicker = true
+            } else {
+                container.preferences.setPrayerNotificationsEnabled(false)
+                snackbarHostState.showSnackbar("Notification permission is needed for prayer alerts.")
+            }
+        }
+    }
+
+    fun matchesFilter(vararg labels: String): Boolean {
+        return searchQuery.isBlank() || labels.any { it.contains(searchQuery.trim(), ignoreCase = true) }
     }
 
     val isArabic = settings.language == "ar"
     val currentReciter = remember(settings.selectedReciterId) {
         container.catalogRepository.getReciter(settings.selectedReciterId)
     }
-    val audioBytes = remember(downloads) { container.downloadRepository.calculateDownloadedAudioBytes() }
-    val pagesBytes = remember { container.downloadRepository.calculateInstalledPagesSizeBytes() }
+    var pagesBytes by remember { mutableStateOf(container.downloadRepository.calculateInstalledPagesSizeBytes()) }
+    LaunchedEffect(Unit) {
+        pagesBytes = container.downloadRepository.getBundledPagesAndDbSizeBytes()
+    }
+    val audioBytes = remember(allDownloads) { container.downloadRepository.calculateDownloadedAudioBytes() }
+    val packsBytes = remember(allDownloads) { container.downloadRepository.calculateDownloadedPacksBytes(allDownloads) }
 
     Box(
         modifier = Modifier
@@ -315,59 +358,74 @@ fun SettingsScreen(
 
             // Appearance
             SettingsGroup(title = stringResource(R.string.section_appearance)) {
-                if (matchesFilter("Theme")) {
+                val themeTitle = stringResource(R.string.setting_theme)
+                val themeValue = when (settings.themeMode) {
+                    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                    ThemeMode.DARK -> stringResource(R.string.theme_dark)
+                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                }
+                if (matchesFilter("Theme", themeTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Palette,
-                        label = "Theme",
-                        value = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() },
+                        label = themeTitle,
+                        value = themeValue,
                         onClick = { pickerDialog = "theme" },
                         modifier = Modifier.testTag("setting_theme")
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Font Size")) {
+                val fontSizeTitle = stringResource(R.string.setting_font_size)
+                if (matchesFilter("Font Size", fontSizeTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.FormatSize,
-                        label = "Font Size",
+                        label = fontSizeTitle,
                         value = settings.fontSize.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
                         onClick = { pickerDialog = "font_size" },
                         modifier = Modifier.testTag("setting_font_size")
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Reading Mode Page Style")) {
+                val readingModeTitle = stringResource(R.string.setting_reading_mode)
+                if (matchesFilter("Reading Mode Page Style", readingModeTitle)) {
                     SettingsNavRow(
                         icon = Icons.AutoMirrored.Outlined.MenuBook,
-                        label = "Reading Mode",
-                        value = if (settings.readingMode == ReadingMode.MUSHAF) "Mushaf" else "Text",
+                        label = readingModeTitle,
+                        value = if (settings.readingMode == ReadingMode.MUSHAF) {
+                            stringResource(R.string.reading_mode_mushaf)
+                        } else {
+                            stringResource(R.string.reading_mode_text)
+                        },
                         onClick = { pickerDialog = "reading_mode" },
                         modifier = Modifier.testTag("setting_reading_mode")
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Page View")) {
+                val pageViewTitle = stringResource(R.string.sheet_page_view)
+                if (matchesFilter("Page View", pageViewTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.ChromeReaderMode,
-                        label = stringResource(R.string.sheet_page_view),
+                        label = pageViewTitle,
                         value = if (settings.twoPageLandscape) stringResource(R.string.page_view_two) else stringResource(R.string.page_view_single),
                         onClick = { scope.launch { container.preferences.setTwoPageLandscape(!settings.twoPageLandscape) } }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Night Mode")) {
+                val nightModeTitle = stringResource(R.string.sheet_night_mode)
+                if (matchesFilter("Night Mode", nightModeTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.DarkMode,
-                        label = stringResource(R.string.sheet_night_mode),
+                        label = nightModeTitle,
                         checked = settings.nightMode,
                         onCheckedChange = { v -> scope.launch { container.preferences.setNightMode(v) } },
                         modifier = Modifier.testTag("setting_night_mode")
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Keep screen on")) {
+                val keepScreenTitle = stringResource(R.string.setting_keep_screen_on)
+                if (matchesFilter("Keep screen on", keepScreenTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Visibility,
-                        label = "Keep screen on",
+                        label = keepScreenTitle,
                         checked = settings.keepScreenOn,
                         onCheckedChange = { v -> scope.launch { container.preferences.setKeepScreenOn(v) } }
                     )
@@ -376,55 +434,61 @@ fun SettingsScreen(
 
             // Audio & Recitation
             SettingsGroup(title = stringResource(R.string.section_audio)) {
-                if (matchesFilter("Reciter")) {
+                val reciterTitle = stringResource(R.string.reciter_label)
+                if (matchesFilter("Reciter", reciterTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Headphones,
-                        label = stringResource(R.string.reciter_label),
+                        label = reciterTitle,
                         value = currentReciter.displayName(isArabic),
                         onClick = onOpenReciter
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Auto Play")) {
+                val autoPlayTitle = stringResource(R.string.setting_auto_play)
+                if (matchesFilter("Auto Play", autoPlayTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.PlayArrow,
-                        label = "Auto Play",
+                        label = autoPlayTitle,
                         checked = settings.autoPlay,
                         onCheckedChange = { v -> scope.launch { container.preferences.setAutoPlay(v) } }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Playback Speed")) {
+                val speedTitle = stringResource(R.string.setting_playback_speed)
+                if (matchesFilter("Playback Speed", speedTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Speed,
-                        label = "Playback Speed",
+                        label = speedTitle,
                         value = "${settings.playbackSpeed}x",
                         onClick = { pickerDialog = "speed" }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Follow audio in reader")) {
+                val followTitle = stringResource(R.string.setting_follow_audio)
+                if (matchesFilter("Follow audio in reader", followTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.AutoMirrored.Outlined.MenuBook,
-                        label = "Follow audio in reader",
+                        label = followTitle,
                         checked = settings.followAudioInReader,
                         onCheckedChange = { v -> scope.launch { container.preferences.setFollowAudioInReader(v) } }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Downloads")) {
+                val downloadsTitle = stringResource(R.string.downloads_title)
+                if (matchesFilter("Downloads", downloadsTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.CloudDownload,
-                        label = stringResource(R.string.downloads_title),
+                        label = downloadsTitle,
                         value = formatBytesReadable(audioBytes),
                         onClick = onOpenDownloads
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Allow mobile data")) {
+                val mobileDataTitle = stringResource(R.string.setting_mobile_data)
+                if (matchesFilter("Allow mobile data", mobileDataTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.CloudDownload,
-                        label = "Allow mobile data for downloads",
+                        label = mobileDataTitle,
                         checked = settings.allowMobileDataDownloads,
                         onCheckedChange = { v -> scope.launch { container.preferences.setAllowMobileDataDownloads(v) } }
                     )
@@ -434,10 +498,18 @@ fun SettingsScreen(
             // Translation & Text
             SettingsGroup(title = stringResource(R.string.section_translation)) {
                 if (matchesFilter("Translation")) {
+                    val translationDisplayName = remember(settings.selectedTranslationId) {
+                        if (settings.selectedTranslationId == "none") {
+                            "None"
+                        } else {
+                            container.catalogRepository.getPack(settings.selectedTranslationId)?.name
+                                ?: settings.selectedTranslationId
+                        }
+                    }
                     SettingsNavRow(
                         icon = Icons.Outlined.Language,
                         label = stringResource(R.string.sheet_translation),
-                        value = settings.selectedTranslationId,
+                        value = translationDisplayName,
                         onClick = onOpenTranslation,
                         modifier = Modifier.testTag("setting_translation")
                     )
@@ -467,74 +539,78 @@ fun SettingsScreen(
 
             // Prayer & Qibla
             SettingsGroup(title = stringResource(R.string.section_prayer)) {
-                if (matchesFilter("Calculation Method")) {
+                val calcMethodTitle = stringResource(R.string.setting_calc_method)
+                if (matchesFilter("Calculation Method", calcMethodTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Schedule,
-                        label = "Calculation Method",
+                        label = calcMethodTitle,
                         value = CalculationMethod.fromId(settings.calculationMethod).displayName,
                         onClick = onOpenCalculationMethod
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Asr Method")) {
+                val asrTitle = stringResource(R.string.setting_asr_method)
+                if (matchesFilter("Asr Method", asrTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Schedule,
-                        label = "Asr Method",
+                        label = asrTitle,
                         value = if (settings.asrMethod == "HANAFI") "Hanafi" else "Standard",
                         onClick = { pickerDialog = "asr" }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Time Format")) {
+                val timeFmtTitle = stringResource(R.string.setting_time_format)
+                if (matchesFilter("Time Format", timeFmtTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Schedule,
-                        label = "Time Format",
+                        label = timeFmtTitle,
                         value = when (settings.timeFormat) {
-                            TimeFormatSetting.SYSTEM -> "System"
-                            TimeFormatSetting.H12 -> "12-hour"
-                            TimeFormatSetting.H24 -> "24-hour"
+                            TimeFormatSetting.SYSTEM -> stringResource(R.string.theme_system)
+                            TimeFormatSetting.H12 -> "12h"
+                            TimeFormatSetting.H24 -> "24h"
                         },
                         onClick = { pickerDialog = "time_format" }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Prayer Notifications")) {
+                val prayerNotifsTitle = stringResource(R.string.setting_prayer_notifs)
+                if (matchesFilter("Prayer Notifications", prayerNotifsTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Notifications,
-                        label = "Prayer Notifications",
+                        label = prayerNotifsTitle,
                         checked = settings.prayerNotificationsEnabled,
                         onCheckedChange = { enabled ->
                             scope.launch {
-                                container.preferences.setPrayerNotificationsEnabled(enabled)
                                 if (enabled) {
-                                    val times = PrayerTimesCalculator.calculate(
-                                        LocalDate.now(),
-                                        settings.selectedLat,
-                                        settings.selectedLon,
-                                        settings.selectedTimezone,
-                                        CalculationMethod.fromId(settings.calculationMethod),
-                                        AsrMethod.fromId(settings.asrMethod)
-                                    )
-                                    PrayerScheduler.scheduleDailyAlarms(
-                                        context,
-                                        times,
-                                        settings.selectedCityName,
-                                        settings.selectedTimezone,
-                                        settings.enabledPrayerAlerts
-                                    )
+                                    val needsRuntimePerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    if (needsRuntimePerm) {
+                                        runCatching {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        return@launch
+                                    }
+                                    container.preferences.setPrayerNotificationsEnabled(true)
+                                    if (!settings.notificationsEnabled) {
+                                        snackbarHostState.showSnackbar("General Notifications are turned off below.")
+                                    }
                                     showPrayerAlertPicker = true
                                 } else {
-                                    PrayerScheduler.cancelAll(context)
+                                    container.preferences.setPrayerNotificationsEnabled(false)
                                 }
                             }
                         }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Location")) {
+                val locationTitle = stringResource(R.string.setting_location)
+                if (matchesFilter("Location", locationTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.LocationOn,
-                        label = "Location",
+                        label = locationTitle,
                         value = settings.selectedCityName,
                         onClick = { showCityPicker = true }
                     )
@@ -543,39 +619,44 @@ fun SettingsScreen(
 
             // General
             SettingsGroup(title = stringResource(R.string.section_general)) {
-                if (matchesFilter("Notifications")) {
+                val notificationsTitle = stringResource(R.string.setting_notifications)
+                if (matchesFilter("Notifications", notificationsTitle)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Notifications,
-                        label = "Notifications",
+                        label = notificationsTitle,
                         checked = settings.notificationsEnabled,
                         onCheckedChange = { v -> scope.launch { container.preferences.setNotificationsEnabled(v) } }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Language")) {
+                val languageTitle = stringResource(R.string.welcome_language)
+                if (matchesFilter("Language", languageTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Language,
-                        label = stringResource(R.string.welcome_language),
+                        label = languageTitle,
                         value = if (isArabic) "العربية" else "English",
                         onClick = { pickerDialog = "language" },
                         modifier = Modifier.testTag("setting_language")
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Backup & Restore")) {
+                val backupTitle = stringResource(R.string.setting_backup_restore)
+                if (matchesFilter("Backup & Restore", backupTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Backup,
-                        label = "Backup & Restore",
+                        label = backupTitle,
                         value = null,
                         onClick = { showBackupDialog = true }
                     )
                     SettingsDivider()
                 }
-                if (matchesFilter("Storage Clear audio cache")) {
+                val storageTitle = stringResource(R.string.storage_title)
+                if (matchesFilter("Storage Clear audio cache", storageTitle)) {
+                    val totalDownloadedBytes = audioBytes + packsBytes
                     SettingsNavRow(
                         icon = Icons.Outlined.Storage,
-                        label = "Storage",
-                        value = "Pages ${formatBytesReadable(pagesBytes)} • Audio ${formatBytesReadable(audioBytes)}",
+                        label = storageTitle,
+                        value = "${formatBytesReadable(pagesBytes)} • ${formatBytesReadable(totalDownloadedBytes)}",
                         onClick = { showClearCacheConfirm = true }
                     )
                 }
@@ -586,7 +667,7 @@ fun SettingsScreen(
                 SettingsNavRow(
                     icon = Icons.Outlined.Info,
                     label = stringResource(R.string.about_title),
-                    value = "Version ${BuildConfig.VERSION_NAME}",
+                    value = "v${BuildConfig.VERSION_NAME}",
                     onClick = onOpenAbout,
                     modifier = Modifier.testTag("setting_about")
                 )
@@ -600,14 +681,18 @@ fun SettingsScreen(
     // Pickers
     when (pickerDialog) {
         "theme" -> OptionPickerDialog(
-            title = "Theme",
-            options = listOf(ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark", ThemeMode.SYSTEM to "System"),
+            title = stringResource(R.string.setting_theme),
+            options = listOf(
+                ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                ThemeMode.DARK to stringResource(R.string.theme_dark),
+                ThemeMode.SYSTEM to stringResource(R.string.theme_system)
+            ),
             selected = settings.themeMode,
             onSelect = { m -> scope.launch { container.preferences.setThemeMode(m) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "font_size" -> OptionPickerDialog(
-            title = "Font Size",
+            title = stringResource(R.string.setting_font_size),
             options = listOf(
                 QuranFontSize.SMALL to "Small",
                 QuranFontSize.MEDIUM to "Medium",
@@ -619,14 +704,17 @@ fun SettingsScreen(
             onDismiss = { pickerDialog = null }
         )
         "reading_mode" -> OptionPickerDialog(
-            title = "Reading Mode",
-            options = listOf(ReadingMode.MUSHAF to "Mushaf", ReadingMode.TEXT to "Text"),
+            title = stringResource(R.string.setting_reading_mode),
+            options = listOf(
+                ReadingMode.MUSHAF to stringResource(R.string.reading_mode_mushaf),
+                ReadingMode.TEXT to stringResource(R.string.reading_mode_text)
+            ),
             selected = settings.readingMode,
             onSelect = { m -> scope.launch { container.preferences.setReadingMode(m) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "speed" -> OptionPickerDialog(
-            title = "Playback Speed",
+            title = stringResource(R.string.setting_playback_speed),
             options = listOf(0.75f to "0.75x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x"),
             selected = settings.playbackSpeed,
             onSelect = { s ->
@@ -636,16 +724,16 @@ fun SettingsScreen(
             onDismiss = { pickerDialog = null }
         )
         "asr" -> OptionPickerDialog(
-            title = "Asr Method",
+            title = stringResource(R.string.setting_asr_method),
             options = listOf("STANDARD" to "Standard (Shafi'i, Maliki, Hanbali)", "HANAFI" to "Hanafi"),
             selected = settings.asrMethod,
             onSelect = { a -> scope.launch { container.preferences.setAsrMethod(a) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "time_format" -> OptionPickerDialog(
-            title = "Time Format",
+            title = stringResource(R.string.setting_time_format),
             options = listOf(
-                TimeFormatSetting.SYSTEM to "System default",
+                TimeFormatSetting.SYSTEM to stringResource(R.string.theme_system),
                 TimeFormatSetting.H12 to "12-hour",
                 TimeFormatSetting.H24 to "24-hour"
             ),
@@ -682,71 +770,107 @@ fun SettingsScreen(
     }
 
     if (showBackupDialog) {
+        val popupColors = colors.asPopup()
         QuranOpaqueDialog(
             onDismissRequest = { showBackupDialog = false },
-            extendedColors = colors.asPopup(),
-            title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
+            extendedColors = popupColors,
+            title = { Text("Backup & Restore", style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Export or import your bookmarks, notes, and reading progress as JSON.",
+                        text = "Export or import your bookmarks, notes, reading progress, and preferences as an offline JSON file.",
                         style = QuranTypographyTokens.Body,
-                        color = colors.textSecondary
+                        color = popupColors.textSecondary
                     )
                     TextButton(onClick = {
                         showBackupDialog = false
                         runCatching { exportLauncher.launch("quran_app_backup.json") }
                     }) {
-                        Text("Export bookmarks and notes", color = colors.primary)
+                        Text("Export backup JSON", color = popupColors.primary)
                     }
                     TextButton(onClick = {
                         showBackupDialog = false
                         runCatching { importLauncher.launch(arrayOf("application/json", "*/*")) }
                     }) {
-                        Text("Import backup JSON", color = colors.primary)
+                        Text("Import backup JSON", color = popupColors.primary)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showBackupDialog = false }) {
-                    Text(stringResource(R.string.action_close), color = colors.textSecondary)
+                    Text(stringResource(R.string.action_close), color = popupColors.textSecondary)
                 }
             }
         )
     }
 
     if (showClearCacheConfirm) {
+        val popupColors = colors.asPopup()
         QuranOpaqueDialog(
             onDismissRequest = { showClearCacheConfirm = false },
-            extendedColors = colors.asPopup(),
-            title = { Text("Clear audio cache?", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
-            text = { Text("Downloaded audio files (${formatBytesReadable(audioBytes)}) will be removed.", style = QuranTypographyTokens.Body, color = colors.textSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        container.audioController.stop()
-                        container.downloadRepository.clearAllAudioCache()
-                        showClearCacheConfirm = false
-                        snackbarHostState.showSnackbar("Audio cache cleared.")
+            extendedColors = popupColors,
+            title = { Text("Offline Storage", style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Bundled Qur'an & 604 Pages: ${formatBytesReadable(pagesBytes)}",
+                        style = QuranTypographyTokens.Body,
+                        color = popupColors.textPrimary
+                    )
+                    Text(
+                        text = "Downloaded Audio: ${formatBytesReadable(audioBytes)}",
+                        style = QuranTypographyTokens.Body,
+                        color = popupColors.textSecondary
+                    )
+                    Text(
+                        text = "Offline Translations & Tafsirs: ${formatBytesReadable(packsBytes)}",
+                        style = QuranTypographyTokens.Body,
+                        color = popupColors.textSecondary
+                    )
+                    if (audioBytes > 0L) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                container.audioController.stop()
+                                container.downloadRepository.clearAllAudioCache()
+                                showClearCacheConfirm = false
+                                snackbarHostState.showSnackbar("Audio cache cleared.")
+                            }
+                        }) {
+                            Text("Clear audio cache (${formatBytesReadable(audioBytes)})", color = popupColors.primary)
+                        }
                     }
-                }) {
-                    Text(stringResource(R.string.action_delete), color = colors.primary)
+                    if (packsBytes > 0L) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                container.downloadRepository.clearAllDownloadedPacks()
+                                val currentPack = container.catalogRepository.getPack(settings.selectedTranslationId)
+                                if (currentPack != null && !currentPack.bundled && settings.selectedTranslationId != "none") {
+                                    container.preferences.setSelectedTranslationId("en.sahih")
+                                }
+                                showClearCacheConfirm = false
+                                snackbarHostState.showSnackbar("Downloaded packs cleared.")
+                            }
+                        }) {
+                            Text("Clear downloaded packs (${formatBytesReadable(packsBytes)})", color = popupColors.primary)
+                        }
+                    }
                 }
             },
-            dismissButton = {
+            confirmButton = {
                 TextButton(onClick = { showClearCacheConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    Text(stringResource(R.string.action_close), color = popupColors.textSecondary)
                 }
             }
         )
     }
 
     if (showPrayerAlertPicker) {
+        val popupColors = colors.asPopup()
         val prayerKeys = listOf("FAJR" to "Fajr", "DHUHR" to "Dhuhr", "ASR" to "Asr", "MAGHRIB" to "Maghrib", "ISHA" to "Isha")
         QuranOpaqueDialog(
             onDismissRequest = { showPrayerAlertPicker = false },
-            extendedColors = colors.asPopup(),
-            title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary) },
+            extendedColors = popupColors,
+            title = { Text("Prayer alerts", style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
             text = {
                 Column {
                     prayerKeys.forEach { (key, label) ->
@@ -766,16 +890,16 @@ fun SettingsScreen(
                                     val next = if (checked) settings.enabledPrayerAlerts - key else settings.enabledPrayerAlerts + key
                                     scope.launch { container.preferences.setEnabledPrayerAlerts(next) }
                                 },
-                                colors = CheckboxDefaults.colors(checkedColor = colors.primary)
+                                colors = CheckboxDefaults.colors(checkedColor = popupColors.primary)
                             )
-                            Text(label, style = QuranTypographyTokens.Body, color = colors.textPrimary)
+                            Text(label, style = QuranTypographyTokens.Body, color = popupColors.textPrimary)
                         }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showPrayerAlertPicker = false }) {
-                    Text(stringResource(R.string.action_close), color = colors.primary)
+                    Text(stringResource(R.string.action_close), color = popupColors.primary)
                 }
             }
         )
@@ -1128,7 +1252,7 @@ fun CalculationMethodScreen(
             containerColor = Color.Transparent,
             topBar = {
                 StandardTopBar(
-                    title = "Calculation Method",
+                    title = stringResource(R.string.setting_calc_method),
                     onBack = onBack
                 )
             },

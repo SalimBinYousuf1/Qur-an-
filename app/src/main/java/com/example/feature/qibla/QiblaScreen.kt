@@ -163,9 +163,11 @@ fun QiblaScreen(
         ) {
             val coords = container.locationSource.getCurrentCoordinates()
             if (coords != null) {
+                val nearest = container.quranRepository.findNearestCity(coords.latitude, coords.longitude)
+                val label = nearest?.let { "Near ${it.name}" } ?: "Current Location"
                 container.preferences.setCity(
                     cityId = -1,
-                    cityName = "Current Location",
+                    cityName = label,
                     lat = coords.latitude,
                     lon = coords.longitude,
                     timezone = coords.timezoneId,
@@ -193,7 +195,13 @@ fun QiblaScreen(
         verseAyah = ayah
         if (ayah != null) {
             verseSurah = container.quranRepository.getSurah(ayah.surahId)
-            verseTranslation = container.quranRepository.getTranslationText(settings.selectedTranslationId, ayah.globalIndex)
+            verseTranslation = if (settings.selectedTranslationId == "none") {
+                null
+            } else {
+                container.quranRepository.getTranslationText(settings.selectedTranslationId, ayah.globalIndex)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: container.quranRepository.getTranslationText("en.sahih", ayah.globalIndex)
+            }
         }
     }
 
@@ -205,9 +213,11 @@ fun QiblaScreen(
             scope.launch {
                 val coords = container.locationSource.getCurrentCoordinates()
                 if (coords != null) {
+                    val nearest = container.quranRepository.findNearestCity(coords.latitude, coords.longitude)
+                    val label = nearest?.let { "Near ${it.name}" } ?: "Current Location"
                     container.preferences.setCity(
                         cityId = -1,
-                        cityName = "Current Location",
+                        cityName = label,
                         lat = coords.latitude,
                         lon = coords.longitude,
                         timezone = coords.timezoneId,
@@ -419,12 +429,14 @@ fun QiblaScreen(
                         modifier = Modifier.testTag("qibla_bearing_pill")
                     ) {
                         val turnRounded = angularDiff.roundToInt()
+                        val turnFormatted = formatNumber(turnRounded, isArabic)
+                        val qiblaFormatted = formatNumber(qibla.bearingDegrees, isArabic)
                         val pillText = when {
                             qibla.isAtKaaba -> stringResource(R.string.qibla_at_kaaba)
-                            isAligned -> "${stringResource(R.string.qibla_aligned)} • ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
-                            compassReading.hasSensor && signedTurnDiff > 3f -> "Turn ${formatNumber(turnRounded, isArabic)}° Right ▸  •  Qibla ${formatNumber(qibla.bearingDegrees, isArabic)}°"
-                            compassReading.hasSensor && signedTurnDiff < -3f -> "◂ Turn ${formatNumber(turnRounded, isArabic)}° Left  •  Qibla ${formatNumber(qibla.bearingDegrees, isArabic)}°"
-                            else -> "Qibla: ${formatNumber(qibla.bearingDegrees, isArabic)}° ${qibla.compassDirection}"
+                            isAligned -> "${stringResource(R.string.qibla_aligned)} • $qiblaFormatted° ${qibla.compassDirection}"
+                            compassReading.hasSensor && signedTurnDiff > 3f -> stringResource(R.string.qibla_turn_right, turnFormatted, qiblaFormatted)
+                            compassReading.hasSensor && signedTurnDiff < -3f -> stringResource(R.string.qibla_turn_left, turnFormatted, qiblaFormatted)
+                            else -> stringResource(R.string.qibla_bearing_only, qiblaFormatted, qibla.compassDirection)
                         }
                         Text(
                             text = pillText,
@@ -508,7 +520,11 @@ fun QiblaScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (settings.usingDeviceLocation) "Live GPS" else "Use GPS",
+                                text = if (settings.usingDeviceLocation) {
+                                    stringResource(R.string.qibla_live_gps)
+                                } else {
+                                    stringResource(R.string.qibla_use_gps)
+                                },
                                 style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
                                 color = if (settings.usingDeviceLocation) colors.primary else colors.textPrimary
                             )

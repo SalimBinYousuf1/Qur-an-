@@ -54,6 +54,9 @@ data class ReaderUiState(
     val allSurahs: List<SurahEntity> = emptyList(),
     val pageAyahs: List<AyahEntity> = emptyList(),
     val pageBoxes: List<AyahBoxEntity> = emptyList(),
+    val companionPage: Int = 0,
+    val companionPageAyahs: List<AyahEntity> = emptyList(),
+    val companionPageBoxes: List<AyahBoxEntity> = emptyList(),
     val textModeAyahs: List<AyahWithTranslation> = emptyList(),
     val isPageBookmarked: Boolean = false,
     val barsVisible: Boolean = true,
@@ -181,6 +184,11 @@ class ReaderViewModel(
         val boxes = container.quranRepository.getBoxesForPage(page)
         val isBookmarked = container.userRepository.isPageBookmarked(page)
         val surahs = _uiState.value.allSurahs.ifEmpty { container.quranRepository.getAllSurahs() }
+        val oddRight = if (page % 2 == 1) page else (page - 1).coerceAtLeast(1)
+        val evenLeft = (oddRight + 1).coerceAtMost(604)
+        val companion = if (page == oddRight) evenLeft else oddRight
+        val compAyahs = if (companion != page) container.quranRepository.getAyahsOnPage(companion) else emptyList()
+        val compBoxes = if (companion != page) container.quranRepository.getBoxesForPage(companion) else emptyList()
 
         val firstAyah = ayahsOnPage.firstOrNull()
         val surahId = preferredSurahId ?: firstAyah?.surahId ?: 1
@@ -194,6 +202,9 @@ class ReaderViewModel(
             allSurahs = surahs,
             pageAyahs = ayahsOnPage,
             pageBoxes = boxes,
+            companionPage = companion,
+            companionPageAyahs = compAyahs,
+            companionPageBoxes = compBoxes,
             isPageBookmarked = isBookmarked
         )
 
@@ -225,11 +236,26 @@ class ReaderViewModel(
     }
 
     fun selectAyahByTap(normX: Float, normY: Float): Boolean {
-        val hit = _uiState.value.pageBoxes.firstOrNull { b ->
+        return selectAyahByTapOnPage(_uiState.value.currentPage, normX, normY)
+    }
+
+    fun selectAyahByTapOnPage(page: Int, normX: Float, normY: Float): Boolean {
+        val boxes: List<AyahBoxEntity>
+        val ayahs: List<AyahEntity>
+        if (page == _uiState.value.currentPage) {
+            boxes = _uiState.value.pageBoxes
+            ayahs = _uiState.value.pageAyahs
+        } else if (page == _uiState.value.companionPage) {
+            boxes = _uiState.value.companionPageBoxes
+            ayahs = _uiState.value.companionPageAyahs
+        } else {
+            return false
+        }
+        val hit = boxes.firstOrNull { b ->
             normX >= (b.x - 0.015f) && normX <= (b.x + b.width + 0.015f) &&
                 normY >= (b.y - 0.01f) && normY <= (b.y + b.height + 0.01f)
         } ?: return false
-        val ayah = _uiState.value.pageAyahs.firstOrNull { it.globalIndex == hit.ayahGlobalIndex } ?: return false
+        val ayah = ayahs.firstOrNull { it.globalIndex == hit.ayahGlobalIndex } ?: return false
         selectAyah(ayah)
         return true
     }

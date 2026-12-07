@@ -101,7 +101,11 @@ import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -151,6 +155,40 @@ fun AudioHomeScreen(
     val incompleteMsg = stringResource(R.string.download_incomplete_msg)
     val downloadedAudioBytes = remember(audioDownloads) {
         container.downloadRepository.calculateDownloadedAudioBytes()
+    }
+    val downloadedCountForReciter = remember(audioDownloads, reciter.id) {
+        audioDownloads.count {
+            it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.COMPLETED.name
+        }
+    }
+    var activeBatchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun launchBatchDownload(surahIds: List<Int>) {
+        activeBatchJob?.cancel()
+        val batchJob = scope.launch {
+            when (container.downloadRepository.checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    snackbarHostState.showSnackbar(offlineMsg)
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val result = container.downloadRepository.downloadSurahsBatch(reciter, surahIds)
+            if (result.isFailure) {
+                snackbarHostState.showSnackbar(
+                    result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: incompleteMsg
+                )
+            }
+        }
+        activeBatchJob = batchJob
+        batchJob.invokeOnCompletion {
+            if (activeBatchJob === batchJob) activeBatchJob = null
+        }
+        container.downloadRepository.registerJob("batch:${reciter.id}", batchJob)
     }
 
     Box(
@@ -226,6 +264,92 @@ fun AudioHomeScreen(
                             contentDescription = null,
                             tint = colors.textSecondary
                         )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                CardSection {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.audio_offline_library),
+                                    style = QuranTypographyTokens.SectionTitle,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.audio_surahs_downloaded_count,
+                                        downloadedCountForReciter,
+                                        reciter.displayName(isArabic)
+                                    ),
+                                    style = QuranTypographyTokens.Caption,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            if (activeBatchJob?.isActive == true) {
+                                TextButton(onClick = {
+                                    container.downloadRepository.cancelDownload("batch:${reciter.id}")
+                                    activeBatchJob?.cancel()
+                                    activeBatchJob = null
+                                }) {
+                                    Text(stringResource(R.string.action_cancel), color = colors.primary)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { launchBatchDownload((78..114).toList()) },
+                                enabled = downloadedCountForReciter < 114,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = colors.primarySoft,
+                                    contentColor = colors.primary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("audio_download_juz_amma")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_download_juz_amma),
+                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { launchBatchDownload((1..114).toList()) },
+                                enabled = downloadedCountForReciter < 114,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = colors.surface,
+                                    contentColor = colors.textPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("audio_download_all")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_download_full_quran),
+                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -322,6 +446,36 @@ fun AudioHomeScreen(
                                             }
                                         }
                                     }
+                                    DownloadStatus.PAUSED.name -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = colors.primarySoft,
+                                            border = BorderStroke(1.dp, colors.divider),
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.audio_paused_pct, dl?.progressPercent ?: 0),
+                                                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                                                color = colors.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    DownloadStatus.FAILED.name -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = colors.surface,
+                                            border = BorderStroke(1.dp, colors.divider),
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.action_retry),
+                                                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                                                color = colors.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
                                     else -> {
                                         Icon(
                                             imageVector = Icons.Outlined.CloudDownload,
@@ -407,8 +561,15 @@ fun AudioHomeScreen(
                         style = QuranTypographyTokens.Body,
                         color = colors.textSecondary
                     )
+                    val buttonLabel = if (liveStatus == DownloadStatus.PAUSED.name) {
+                        stringResource(R.string.action_resume)
+                    } else if (liveStatus == DownloadStatus.FAILED.name) {
+                        stringResource(R.string.action_retry)
+                    } else {
+                        stringResource(R.string.download_action)
+                    }
                     QuranPrimaryButton(
-                        text = stringResource(R.string.download_action),
+                        text = buttonLabel,
                         onClick = {
                             downloadPromptSurah = null
                             val job = scope.launch {
@@ -433,6 +594,19 @@ fun AudioHomeScreen(
                             .fillMaxWidth()
                             .testTag("audio_confirm_download")
                     )
+                    if (liveStatus == DownloadStatus.PAUSED.name || liveStatus == DownloadStatus.FAILED.name) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    container.downloadRepository.deleteAudioPack(packId)
+                                    downloadPromptSurah = null
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(stringResource(R.string.action_delete), color = colors.textSecondary)
+                        }
+                    }
                     TextButton(
                         onClick = { downloadPromptSurah = null },
                         modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -852,13 +1026,66 @@ fun DownloadsScreen(
 ) {
     val colors = LocalQuranColors.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val allDownloads by container.downloadRepository.observeAllDownloads().collectAsStateWithLifecycle(initialValue = emptyList())
     val visibleDownloads = remember(allDownloads) {
         allDownloads.filter {
-            it.status == DownloadStatus.DOWNLOADING.name || it.status == DownloadStatus.COMPLETED.name
+            it.status == DownloadStatus.DOWNLOADING.name ||
+                it.status == DownloadStatus.PAUSED.name ||
+                it.status == DownloadStatus.FAILED.name ||
+                it.status == DownloadStatus.COMPLETED.name
         }
     }
     var confirmDeletePack by remember { mutableStateOf<DownloadEntity?>(null) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
+    var bundledBytes by remember { mutableStateOf(container.downloadRepository.calculateInstalledPagesSizeBytes()) }
+    LaunchedEffect(Unit) {
+        bundledBytes = container.downloadRepository.getBundledPagesAndDbSizeBytes()
+    }
+    val audioBytes = remember(allDownloads) { container.downloadRepository.calculateDownloadedAudioBytes() }
+    val packsBytes = remember(allDownloads) { container.downloadRepository.calculateDownloadedPacksBytes(allDownloads) }
+    val offlineMsg = stringResource(R.string.offline_download_msg)
+    val incompleteMsg = stringResource(R.string.download_incomplete_msg)
+
+    fun retryOrResumeItem(item: DownloadEntity) {
+        val job = scope.launch {
+            when (container.downloadRepository.checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    snackbarHostState.showSnackbar(offlineMsg)
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val result = if (item.kind == DownloadKind.AUDIO.name) {
+                val parts = item.packId.split(":")
+                val reciterId = parts.getOrNull(0)
+                val surahId = parts.getOrNull(1)?.toIntOrNull()
+                if (reciterId != null && surahId != null) {
+                    val reciter = container.catalogRepository.getReciter(reciterId)
+                    container.downloadRepository.downloadSurahAudio(reciter, surahId)
+                } else {
+                    Result.failure(IllegalArgumentException("Invalid pack"))
+                }
+            } else {
+                val pack = container.catalogRepository.getPack(item.packId)
+                if (pack != null) {
+                    container.downloadRepository.downloadTranslationPack(pack)
+                } else {
+                    Result.failure(IllegalArgumentException("Pack not found"))
+                }
+            }
+            if (result.isFailure) {
+                snackbarHostState.showSnackbar(
+                    result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: incompleteMsg
+                )
+            }
+        }
+        container.downloadRepository.registerJob(item.packId, job)
+    }
 
     Box(
         modifier = Modifier
@@ -867,6 +1094,7 @@ fun DownloadsScreen(
     ) {
         Scaffold(
             containerColor = Color.Transparent,
+            snackbarHost = { QuranSnackbarHost(snackbarHostState) },
             topBar = {
                 StandardTopBar(
                     title = stringResource(R.string.downloads_title),
@@ -878,30 +1106,82 @@ fun DownloadsScreen(
                 .navigationBarsPadding()
                 .testTag("downloads_screen")
         ) { padding ->
-            if (visibleDownloads.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No downloaded packs yet.",
-                        style = QuranTypographyTokens.Body,
-                        color = colors.textSecondary
-                    )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "storage_summary_card") {
+                    CardSection {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Storage,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.storage_title),
+                                        style = QuranTypographyTokens.SectionTitle,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                                if (visibleDownloads.isNotEmpty()) {
+                                    TextButton(onClick = { showClearAllConfirm = true }) {
+                                        Text(stringResource(R.string.clear_all_label), color = colors.primary)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Bundled Qur'an & 604 Pages: ${formatBytesReadable(bundledBytes)}",
+                                style = QuranTypographyTokens.Caption,
+                                color = colors.textSecondary
+                            )
+                            Text(
+                                text = "Downloaded Audio: ${formatBytesReadable(audioBytes)} • Translations & Tafsirs: ${formatBytesReadable(packsBytes)}",
+                                style = QuranTypographyTokens.Caption,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+
+                if (visibleDownloads.isEmpty()) {
+                    item(key = "downloads_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No downloaded packs yet.",
+                                style = QuranTypographyTokens.Body,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                } else {
                     items(visibleDownloads, key = { "${it.kind}_${it.packId}" }) { item ->
                         val isDownloading = item.status == DownloadStatus.DOWNLOADING.name
+                        val isPaused = item.status == DownloadStatus.PAUSED.name
+                        val isFailed = item.status == DownloadStatus.FAILED.name
                         QuranCard(
                             containerColor = if (isDownloading) colors.primarySoft else colors.surface,
                             borderColor = if (isDownloading) colors.primary else colors.divider
@@ -916,15 +1196,17 @@ fun DownloadsScreen(
                                             style = QuranTypographyTokens.Body,
                                             color = colors.textPrimary
                                         )
-                                        val statusText = if (isDownloading) {
-                                            stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100))
-                                        } else {
-                                            "${item.kind.lowercase().replaceFirstChar { it.uppercase() }} • ${formatBytesReadable(item.sizeBytes)} • ${stringResource(R.string.already_downloaded_label)}"
+                                        val kindLabel = item.kind.lowercase().replaceFirstChar { it.uppercase() }
+                                        val statusText = when {
+                                            isDownloading -> stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100))
+                                            isPaused -> "$kindLabel • ${stringResource(R.string.audio_paused_pct, item.progressPercent.coerceIn(0, 99))}"
+                                            isFailed -> "$kindLabel • ${stringResource(R.string.audio_failed_label)}"
+                                            else -> "$kindLabel • ${formatBytesReadable(item.sizeBytes)} • ${stringResource(R.string.already_downloaded_label)}"
                                         }
                                         Text(
                                             text = statusText,
                                             style = QuranTypographyTokens.Caption,
-                                            color = if (isDownloading) colors.primary else colors.textSecondary
+                                            color = if (isDownloading || isPaused || isFailed) colors.primary else colors.textSecondary
                                         )
                                     }
                                     if (isDownloading) {
@@ -932,6 +1214,14 @@ fun DownloadsScreen(
                                             Text(stringResource(R.string.action_cancel), color = colors.primary)
                                         }
                                     } else {
+                                        if (isPaused || isFailed) {
+                                            TextButton(onClick = { retryOrResumeItem(item) }) {
+                                                Text(
+                                                    text = if (isPaused) stringResource(R.string.action_resume) else stringResource(R.string.action_retry),
+                                                    color = colors.primary
+                                                )
+                                            }
+                                        }
                                         IconButton(onClick = { confirmDeletePack = item }) {
                                             Icon(
                                                 imageVector = Icons.Outlined.DeleteOutline,
@@ -941,7 +1231,7 @@ fun DownloadsScreen(
                                         }
                                     }
                                 }
-                                if (isDownloading) {
+                                if (isDownloading || isPaused) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     LinearProgressIndicator(
                                         progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
@@ -982,12 +1272,46 @@ fun DownloadsScreen(
                         confirmDeletePack = null
                     }
                 }) {
-                    Text(stringResource(R.string.action_delete), color = colors.primary)
+                    Text(stringResource(R.string.action_delete), color = popupColors.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeletePack = null }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    Text(stringResource(R.string.action_cancel), color = popupColors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showClearAllConfirm) {
+        val popupColors = colors.asPopup()
+        QuranOpaqueDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            extendedColors = popupColors,
+            title = { Text("Clear all downloads?", style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
+            text = {
+                Text(
+                    text = "Remove downloaded audio (${formatBytesReadable(audioBytes)}) and offline translations/tafsirs (${formatBytesReadable(packsBytes)})? Bundled Qur'an text and 604 pages remain offline.",
+                    style = QuranTypographyTokens.Body,
+                    color = popupColors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        container.audioController.stop()
+                        container.downloadRepository.clearAllAudioCache()
+                        container.downloadRepository.clearAllDownloadedPacks()
+                        showClearAllConfirm = false
+                        snackbarHostState.showSnackbar("All downloaded packs cleared.")
+                    }
+                }) {
+                    Text(stringResource(R.string.action_delete), color = popupColors.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel), color = popupColors.textSecondary)
                 }
             }
         )

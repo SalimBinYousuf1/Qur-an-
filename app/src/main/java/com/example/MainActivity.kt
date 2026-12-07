@@ -345,7 +345,10 @@ fun QuranRootApp(container: AppContainer) {
                         composable(Routes.NOTES) {
                             NotesScreen(
                                 container = container,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onOpenReader = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                }
                             )
                         }
 

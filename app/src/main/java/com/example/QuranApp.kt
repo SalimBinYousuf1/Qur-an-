@@ -10,8 +10,15 @@ import com.example.data.quran.QuranDatabase
 import com.example.data.quran.QuranRepository
 import com.example.data.user.UserDatabase
 import com.example.data.user.UserRepository
+import com.example.feature.qibla.PrayerScheduler
 import com.example.sensors.CompassSensor
 import com.example.sensors.LocationSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
     val preferences = AppPreferences(application)
@@ -36,6 +43,8 @@ class QuranApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) {
@@ -47,5 +56,29 @@ class QuranApp : Application() {
             )
         }
         container = AppContainer(this)
+
+        appScope.launch {
+            runCatching { container.downloadRepository.reconcileStaleDownloads() }
+        }
+
+        appScope.launch {
+            container.preferences.settings
+                .distinctUntilChangedBy { s ->
+                    listOf(
+                        s.notificationsEnabled,
+                        s.prayerNotificationsEnabled,
+                        s.enabledPrayerAlerts,
+                        s.selectedLat,
+                        s.selectedLon,
+                        s.selectedTimezone,
+                        s.selectedCityName,
+                        s.calculationMethod,
+                        s.asrMethod
+                    )
+                }
+                .collectLatest { settings ->
+                    PrayerScheduler.syncFromSettings(this@QuranApp, settings)
+                }
+        }
     }
 }

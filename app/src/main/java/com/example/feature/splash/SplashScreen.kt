@@ -51,6 +51,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+
 @Composable
 fun SplashScreen(
     container: AppContainer,
@@ -59,17 +62,24 @@ fun SplashScreen(
 ) {
     val colors = LocalQuranColors.current
     var showPreparingNote by remember { mutableStateOf(false) }
+    var integrityError by remember { mutableStateOf(false) }
+    var retryTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(retryTick) {
+        integrityError = false
         val minDelay = async { delay(1200L) }
         val slowNoteJob = async {
             delay(8000L)
             showPreparingNote = true
         }
-        container.quranRepository.verifyIntegrity()
-        val settings = container.preferences.settings.first()
+        val ok = runCatching { container.quranRepository.verifyIntegrity() }.getOrDefault(false)
         minDelay.await()
         slowNoteJob.cancel()
+        if (!ok) {
+            integrityError = true
+            return@LaunchedEffect
+        }
+        val settings = container.preferences.settings.first()
         withContext(Dispatchers.Main) {
             if (settings.onboardingCompleted) {
                 onNavigateToHome()
@@ -192,19 +202,34 @@ fun SplashScreen(
                     color = colors.textSecondary
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                if (showPreparingNote) {
-                    Text(
-                        text = stringResource(R.string.splash_preparing),
-                        style = QuranTypographyTokens.Caption,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(28.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.primary
-                    )
+                when {
+                    integrityError -> {
+                        Text(
+                            text = stringResource(R.string.splash_integrity_error),
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = { retryTick++ }) {
+                            Text(stringResource(R.string.action_retry), color = colors.primary)
+                        }
+                    }
+                    showPreparingNote -> {
+                        Text(
+                            text = stringResource(R.string.splash_preparing),
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    else -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.primary
+                        )
+                    }
                 }
             }
         }
