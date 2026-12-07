@@ -79,12 +79,10 @@ import com.example.data.user.ProgressEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
-import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranCard
 import com.example.ui.components.SurahRow
-import com.example.ui.components.appleBackdropBrush
-import com.example.ui.components.appleGlassBorderBrush
-import com.example.ui.components.appleGlassFillBrush
-import com.example.ui.components.appleOuterShadow
+import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -165,7 +163,7 @@ fun HomeScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .testTag("home_screen")
     ) {
         val isWide = maxWidth >= 600.dp
@@ -262,7 +260,7 @@ fun HomeScreen(
                 }
             }
 
-            // Continue reading Apple Liquid Glass card
+            // Continue reading solid app-themed card
             item {
                 val hasProgress = state.progress != null
                 val savedPage = state.progress?.lastPage ?: 1
@@ -279,7 +277,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = QuranDimens.ScreenHorizontalPadding)
                         .padding(top = 12.dp)
-                        .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                        .quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
                 ) {
                     Surface(
                         modifier = Modifier
@@ -358,7 +356,7 @@ fun HomeScreen(
                                     .size(QuranDimens.PlayButtonSize)
                                     .then(
                                         if (playEnabled) {
-                                            Modifier.appleOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.16f)
+                                            Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.16f)
                                         } else {
                                             Modifier
                                         }
@@ -511,7 +509,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { surah ->
-                            QuranGlassCard(
+                            QuranCard(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(20.dp),
                                 shadowElevation = 4.dp
@@ -531,7 +529,7 @@ fun HomeScreen(
                 }
             } else {
                 itemsIndexed(state.surahs, key = { _, item -> item.id }) { _, surah ->
-                    QuranGlassCard(
+                    QuranCard(
                         modifier = Modifier
                             .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 4.5.dp),
                         shape = RoundedCornerShape(20.dp),
@@ -572,7 +570,7 @@ private fun QuickAccessTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+            .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
     ) {
         Surface(
             onClick = onClick,
@@ -581,7 +579,7 @@ private fun QuickAccessTile(
             shape = RoundedCornerShape(20.dp),
             color = colors.surface,
             contentColor = colors.textPrimary,
-            border = BorderStroke(1.dp, appleGlassBorderBrush()),
+            border = BorderStroke(1.dp, colors.divider),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {

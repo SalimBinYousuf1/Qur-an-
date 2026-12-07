@@ -78,7 +78,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -109,13 +108,11 @@ import com.example.feature.qibla.PrayerScheduler
 import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
-import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
-import com.example.ui.components.appleBackdropBrush
-import com.example.ui.components.appleGlassBorderBrush
-import com.example.ui.components.appleGlassFillBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -209,7 +206,7 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -811,7 +808,7 @@ fun TranslationScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -854,20 +851,10 @@ fun TranslationScreen(
 
             item(key = "translation_none") {
                 val noneSelected = settings.selectedTranslationId == "none"
-                val cardFill = if (noneSelected) {
-                    Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
-                } else {
-                    appleGlassFillBrush()
-                }
-                val cardBorder = if (noneSelected) {
-                    Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
-                } else {
-                    appleGlassBorderBrush()
-                }
-                QuranGlassCard(
+                QuranCard(
                     onClick = { scope.launch { container.preferences.setSelectedTranslationId("none") } },
-                    fillBrush = cardFill,
-                    borderBrush = cardBorder
+                    containerColor = if (noneSelected) colors.primarySoft else colors.surface,
+                    borderColor = if (noneSelected) colors.primary else colors.divider
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -997,24 +984,14 @@ private fun PackItemCard(
     onDelete: () -> Unit
 ) {
     val colors = LocalQuranColors.current
-    val cardFill = if (isSelected) {
-        Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
-    } else {
-        appleGlassFillBrush()
-    }
-    val cardBorder = if (isSelected) {
-        Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
-    } else {
-        appleGlassBorderBrush()
-    }
-    QuranGlassCard(
+    QuranCard(
         onClick = {
             if (isInstalled || canSelectWithoutDownload) {
                 onSelect()
             }
         },
-        fillBrush = cardFill,
-        borderBrush = cardBorder,
+        containerColor = if (isSelected) colors.primarySoft else colors.surface,
+        borderColor = if (isSelected) colors.primary else colors.divider,
         modifier = Modifier.testTag("pack_${pack.id}")
     ) {
         Row(
@@ -1122,7 +1099,7 @@ fun CalculationMethodScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -1146,25 +1123,15 @@ fun CalculationMethodScreen(
             ) {
                 items(CalculationMethod.entries, key = { it.id }) { method ->
                     val selected = settings.calculationMethod == method.id
-                    val cardFill = if (selected) {
-                        Brush.verticalGradient(listOf(colors.primarySoft, colors.surface))
-                    } else {
-                        appleGlassFillBrush()
-                    }
-                    val cardBorder = if (selected) {
-                        Brush.verticalGradient(listOf(colors.primary, colors.primaryDark))
-                    } else {
-                        appleGlassBorderBrush()
-                    }
-                    QuranGlassCard(
+                    QuranCard(
                         onClick = {
                             scope.launch {
                                 container.preferences.setCalculationMethod(method.id)
                                 withContext(Dispatchers.Main) { onBack() }
                             }
                         },
-                        fillBrush = cardFill,
-                        borderBrush = cardBorder
+                        containerColor = if (selected) colors.primarySoft else colors.surface,
+                        borderColor = if (selected) colors.primary else colors.divider
                     ) {
                         Row(
                             modifier = Modifier.padding(16.dp),

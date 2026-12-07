@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -65,11 +66,12 @@ import com.example.feature.settings.SettingsScreen
 import com.example.feature.settings.TranslationScreen
 import com.example.feature.splash.SplashScreen
 import com.example.feature.welcome.WelcomeScreen
+import androidx.compose.material3.HorizontalDivider
 import com.example.ui.components.BottomTabBar
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TabItem
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranAppTheme
 import com.example.ui.theme.QuranDimens
@@ -187,7 +189,7 @@ fun QuranRootApp(container: AppContainer) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(appleBackdropBrush())
+                    .background(appBackdropBrush())
             ) {
                 CompositionLocalProvider(LocalBottomChromePadding provides bottomChromePadding) {
                     NavHost(
@@ -424,17 +426,10 @@ fun QuranRootApp(container: AppContainer) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        dockScrimColor,
-                                        dockScrimColor
-                                    )
-                                )
-                            )
-                            .padding(top = 12.dp)
+                            .background(dockScrimColor)
                     ) {
+                        HorizontalDivider(color = rootColors.divider)
+                        Spacer(modifier = Modifier.padding(top = 6.dp))
                         MiniPlayerBar(
                             state = audioState,
                             isArabicUi = isArabic,

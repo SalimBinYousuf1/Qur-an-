@@ -63,10 +63,9 @@ import com.example.data.quran.SearchHit
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
-import com.example.ui.components.QuranGlassCard
-import com.example.ui.components.appleBackdropBrush
-import com.example.ui.components.appleGlassBorderBrush
-import com.example.ui.components.appleOuterShadow
+import com.example.ui.components.QuranCard
+import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -212,7 +211,7 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("search_screen")
@@ -233,7 +232,7 @@ fun SearchScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .appleOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark)
+                    .quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark)
             ) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
@@ -384,7 +383,7 @@ private fun SearchResultCard(
     onClick: () -> Unit
 ) {
     val colors = LocalQuranColors.current
-    QuranGlassCard(
+    QuranCard(
         onClick = onClick,
         cornerRadius = 20.dp,
         modifier = Modifier.testTag("search_hit_${hit.surahId}_${hit.number}")

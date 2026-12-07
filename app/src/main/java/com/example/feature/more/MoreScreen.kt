@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.CardSection
 import com.example.ui.components.LocalBottomChromePadding
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -56,7 +56,7 @@ fun MoreScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())

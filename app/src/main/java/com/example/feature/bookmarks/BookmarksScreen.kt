@@ -56,10 +56,10 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.user.BookmarkEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
-import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -97,7 +97,7 @@ fun BookmarksScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -200,7 +200,7 @@ fun BookmarksScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(QuranDimens.CardRadius))
-                                        .background(ErrorRed.copy(alpha = 0.14f))
+                                        .background(if (colors.isDark) Color(0xFF3E1B18) else Color(0xFFFBE9E7))
                                         .padding(horizontal = 20.dp),
                                     contentAlignment = Alignment.CenterEnd
                                 ) {
@@ -246,7 +246,7 @@ private fun BookmarkRowCard(
         "$surahName • Page ${bookmark.page}"
     }
 
-    QuranGlassCard(
+    QuranCard(
         onClick = onClick,
         cornerRadius = 20.dp
     ) {

@@ -58,11 +58,11 @@ import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
-import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SurahRow
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -89,7 +89,7 @@ fun QuranTabScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .statusBarsPadding()
             .testTag("quran_tab_screen")
     ) {
@@ -140,7 +140,7 @@ fun QuranTabScreen(
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     itemsIndexed(surahs, key = { _, s -> s.id }) { _, surah ->
-                        QuranGlassCard(
+                        QuranCard(
                             shape = RoundedCornerShape(20.dp),
                             shadowElevation = 4.dp
                         ) {
@@ -173,7 +173,7 @@ fun QuranTabScreen(
                             if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic) else it.nameTransliteration
                         } ?: ""
 
-                        QuranGlassCard(
+                        QuranCard(
                             shape = RoundedCornerShape(20.dp),
                             shadowElevation = 4.dp
                         ) {

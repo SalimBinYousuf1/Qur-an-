@@ -18,6 +18,8 @@ import com.example.data.prefs.ThemeMode
 data class QuranExtendedColors(
     val background: Color,
     val surface: Color,
+    val sheetSurface: Color,
+    val sheetBorder: Color,
     val paper: Color,
     val primary: Color,
     val primaryDark: Color,
@@ -35,6 +37,8 @@ val LocalQuranColors = staticCompositionLocalOf {
     QuranExtendedColors(
         background = BackgroundLight,
         surface = SurfaceLight,
+        sheetSurface = SheetSurfaceLight,
+        sheetBorder = SheetBorderLight,
         paper = PaperLight,
         primary = PrimaryGreen,
         primaryDark = PrimaryDarkGreen,
@@ -52,6 +56,8 @@ val LocalQuranColors = staticCompositionLocalOf {
 internal val LightExtendedColors = QuranExtendedColors(
     background = BackgroundLight,
     surface = SurfaceLight,
+    sheetSurface = SheetSurfaceLight,
+    sheetBorder = SheetBorderLight,
     paper = PaperLight,
     primary = PrimaryGreen,
     primaryDark = PrimaryDarkGreen,
@@ -68,6 +74,8 @@ internal val LightExtendedColors = QuranExtendedColors(
 internal val DarkExtendedColors = QuranExtendedColors(
     background = BackgroundDark,
     surface = SurfaceDark,
+    sheetSurface = SheetSurfaceDark,
+    sheetBorder = SheetBorderDark,
     paper = PaperDark,
     primary = PrimaryGreenDarkTheme,
     primaryDark = PrimaryDarkGreenDarkTheme,
@@ -81,7 +89,7 @@ internal val DarkExtendedColors = QuranExtendedColors(
     isDark = true
 )
 
-private val AppLightColorScheme = lightColorScheme(
+internal val AppLightColorScheme = lightColorScheme(
     primary = PrimaryGreen,
     onPrimary = Color.White,
     primaryContainer = PrimarySoftLight,
@@ -95,9 +103,9 @@ private val AppLightColorScheme = lightColorScheme(
     surfaceBright = SurfaceLight,
     surfaceDim = BackgroundLight,
     surfaceContainerLowest = SurfaceLight,
-    surfaceContainerLow = SurfaceLight,
+    surfaceContainerLow = SheetSurfaceLight,
     surfaceContainer = PaperLight,
-    surfaceContainerHigh = SurfaceLight,
+    surfaceContainerHigh = SheetSurfaceLight,
     surfaceContainerHighest = ChipLight,
     surfaceVariant = ChipLight,
     onSurfaceVariant = TextSecondaryLight,
@@ -108,7 +116,7 @@ private val AppLightColorScheme = lightColorScheme(
     error = ErrorRed
 )
 
-private val AppDarkColorScheme = darkColorScheme(
+internal val AppDarkColorScheme = darkColorScheme(
     primary = PrimaryGreenDarkTheme,
     onPrimary = Color.White,
     primaryContainer = PrimarySoftDark,
@@ -122,9 +130,9 @@ private val AppDarkColorScheme = darkColorScheme(
     surfaceBright = ChipDark,
     surfaceDim = BackgroundDark,
     surfaceContainerLowest = BackgroundDark,
-    surfaceContainerLow = SurfaceDark,
+    surfaceContainerLow = SheetSurfaceDark,
     surfaceContainer = PaperDark,
-    surfaceContainerHigh = SurfaceDark,
+    surfaceContainerHigh = SheetSurfaceDark,
     surfaceContainerHighest = ChipDark,
     surfaceVariant = ChipDark,
     onSurfaceVariant = TextSecondaryDark,

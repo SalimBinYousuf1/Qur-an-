@@ -46,7 +46,7 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranOutlinedButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -65,7 +65,7 @@ fun AboutScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,

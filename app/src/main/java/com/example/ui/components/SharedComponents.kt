@@ -37,18 +37,20 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -56,8 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -82,25 +82,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.audio.AudioPlaybackState
 import com.example.data.quran.SurahEntity
 import com.example.data.user.DownloadEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.theme.AppDarkColorScheme
+import com.example.ui.theme.AppLightColorScheme
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.AppTypography
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranExtendedColors
 import com.example.ui.theme.QuranTypographyTokens
+import com.example.ui.theme.ScrimColor
 
 val LocalBottomChromePadding = compositionLocalOf<Dp> { 0.dp }
 
-/**
- * Subtle ambient atmospheric backdrop so Apple-style translucent glass surfaces show depth.
- */
 @Composable
-fun appleBackdropBrush(): Brush {
+fun appBackdropBrush(): Brush {
     val colors = LocalQuranColors.current
     return if (colors.isDark) {
         Brush.verticalGradient(
@@ -122,13 +126,12 @@ fun appleBackdropBrush(): Brush {
 }
 
 /**
- * Draws a soft drop shadow strictly OUTSIDE the rounded bounds using ClipOp.Difference so
- * semi-transparent glass fills never suffer from muddy interior shadow bleed.
+ * Draws a soft elevation shadow strictly OUTSIDE the rounded bounds using ClipOp.Difference.
  */
-fun Modifier.appleOuterShadow(
+fun Modifier.quranOuterShadow(
     cornerRadius: Dp,
     isDark: Boolean = false,
-    alpha: Float = if (isDark) 0.28f else 0.06f,
+    alpha: Float = if (isDark) 0.28f else 0.07f,
     layers: Int = 3,
     spreadStep: Dp = 1.6.dp,
     offsetY: Dp = 2.dp
@@ -161,65 +164,25 @@ fun Modifier.appleOuterShadow(
     }
 }
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
-fun appleGlassFillBrush(
-    topAlphaLight: Float = 1f,
-    bottomAlphaLight: Float = 1f,
-    topAlphaDark: Float = 1f,
-    bottomAlphaDark: Float = 1f
-): Brush {
-    val colors = LocalQuranColors.current
-    return Brush.verticalGradient(
-        colors = if (colors.isDark) {
-            listOf(
-                colors.surface,
-                Color(0xFF171D1A)
-            )
-        } else {
-            listOf(
-                colors.surface,
-                Color(0xFFF8FAF8)
-            )
-        }
-    )
-}
-
-@Composable
-fun appleGlassBorderBrush(): Brush {
-    val colors = LocalQuranColors.current
-    return Brush.verticalGradient(
-        colors = if (colors.isDark) {
-            listOf(
-                Color(0xFF35403A),
-                colors.divider
-            )
-        } else {
-            listOf(
-                Color(0xFFE7EDE7),
-                colors.divider
-            )
-        }
-    )
-}
-
-@Composable
-fun QuranGlassCard(
+fun QuranCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     shadowElevation: Dp = 4.dp,
-    fillBrush: Brush = appleGlassFillBrush(),
-    borderBrush: Brush = appleGlassBorderBrush(),
+    containerColor: Color = LocalQuranColors.current.surface,
+    borderColor: Color = LocalQuranColors.current.divider,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
+    val opaqueContainer = containerColor.copy(alpha = 1f)
+    val opaqueBorder = borderColor.copy(alpha = 1f)
     val outerMod = modifier
         .fillMaxWidth()
         .then(
             if (shadowElevation > 0.dp) {
-                Modifier.appleOuterShadow(cornerRadius = cornerRadius, isDark = colors.isDark)
+                Modifier.quranOuterShadow(cornerRadius = cornerRadius, isDark = colors.isDark)
             } else {
                 Modifier
             }
@@ -230,16 +193,16 @@ fun QuranGlassCard(
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
-                color = colors.surface,
+                color = opaqueContainer,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, borderBrush),
+                border = BorderStroke(1.dp, opaqueBorder),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(fillBrush),
+                        .background(opaqueContainer),
                     content = content
                 )
             }
@@ -247,18 +210,71 @@ fun QuranGlassCard(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
-                color = colors.surface,
+                color = opaqueContainer,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, borderBrush),
+                border = BorderStroke(1.dp, opaqueBorder),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(fillBrush),
+                        .background(opaqueContainer),
                     content = content
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuranOpaqueBottomSheet(
+    onDismissRequest: () -> Unit,
+    extendedColors: QuranExtendedColors = LocalQuranColors.current,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheetShape = RoundedCornerShape(
+        topStart = QuranDimens.SheetTopRadius,
+        topEnd = QuranDimens.SheetTopRadius
+    )
+    val opaqueBg = extendedColors.sheetSurface.copy(alpha = 1f)
+    val opaqueBorder = extendedColors.sheetBorder.copy(alpha = 1f)
+    val m3Scheme = if (extendedColors.isDark) AppDarkColorScheme else AppLightColorScheme
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = sheetShape,
+        containerColor = opaqueBg,
+        contentColor = extendedColors.textPrimary,
+        tonalElevation = 0.dp,
+        scrimColor = ScrimColor,
+        dragHandle = null
+    ) {
+        CompositionLocalProvider(LocalQuranColors provides extendedColors) {
+            MaterialTheme(
+                colorScheme = m3Scheme,
+                typography = AppTypography,
+                shapes = AppShapes
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = sheetShape,
+                    color = opaqueBg,
+                    contentColor = extendedColors.textPrimary,
+                    border = BorderStroke(1.2.dp, opaqueBorder),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 16.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(opaqueBg, sheetShape),
+                        content = content
+                    )
+                }
             }
         }
     }
@@ -275,51 +291,61 @@ fun QuranOpaqueDialog(
     modifier: Modifier = Modifier
 ) {
     val dialogShape = RoundedCornerShape(24.dp)
+    val opaqueBg = extendedColors.sheetSurface.copy(alpha = 1f)
+    val opaqueBorder = extendedColors.sheetBorder.copy(alpha = 1f)
+    val m3Scheme = if (extendedColors.isDark) AppDarkColorScheme else AppLightColorScheme
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         CompositionLocalProvider(LocalQuranColors provides extendedColors) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
+            MaterialTheme(
+                colorScheme = m3Scheme,
+                typography = AppTypography,
+                shapes = AppShapes
             ) {
-                Surface(
-                    shape = dialogShape,
-                    color = extendedColors.surface,
-                    contentColor = extendedColors.textPrimary,
-                    border = BorderStroke(1.dp, extendedColors.divider),
-                    shadowElevation = 16.dp,
-                    tonalElevation = 0.dp,
-                    modifier = modifier
+                Box(
+                    modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 420.dp)
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        modifier = Modifier
+                    Surface(
+                        shape = dialogShape,
+                        color = opaqueBg,
+                        contentColor = extendedColors.textPrimary,
+                        border = BorderStroke(1.2.dp, opaqueBorder),
+                        shadowElevation = 16.dp,
+                        tonalElevation = 0.dp,
+                        modifier = modifier
                             .fillMaxWidth()
-                            .background(extendedColors.surface, dialogShape)
-                            .padding(24.dp)
+                            .widthIn(max = 420.dp)
                     ) {
-                        if (title != null) {
-                            title()
-                            if (text != null) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                            }
-                        }
-                        if (text != null) {
-                            text()
-                        }
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(opaqueBg, dialogShape)
+                                .padding(24.dp)
                         ) {
-                            dismissButton?.invoke()
-                            confirmButton()
+                            if (title != null) {
+                                title()
+                                if (text != null) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                }
+                            }
+                            if (text != null) {
+                                text()
+                            }
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                dismissButton?.invoke()
+                                confirmButton()
+                            }
                         }
                     }
                 }
@@ -341,10 +367,10 @@ fun QuranSheetDragHandle(
     ) {
         Box(
             modifier = Modifier
-                .width(38.dp)
+                .width(40.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(50))
-                .background(colors.divider)
+                .background(colors.sheetBorder)
         )
     }
 }
@@ -361,76 +387,71 @@ fun QuranSnackbarHost(
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .navigationBarsPadding()
     ) { data ->
-        val containerBrush = Brush.verticalGradient(
-            colors = if (colors.isDark) {
-                listOf(Color(0xFF1E3127), Color(0xFF15241C))
-            } else {
-                listOf(colors.primaryDark, colors.primaryDark)
-            }
-        )
-        val borderColor = if (colors.isDark) colors.primary.copy(alpha = 0.65f) else GoldAccent.copy(alpha = 0.75f)
+        val opaqueBg = if (colors.isDark) Color(0xFF15241C) else colors.primaryDark
+        val borderColor = if (colors.isDark) colors.primary else GoldAccent
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, alpha = 0.14f)
+                .quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, alpha = 0.14f)
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = if (colors.isDark) Color(0xFF15241C) else colors.primaryDark,
-                border = BorderStroke(0.9.dp, borderColor),
+                color = opaqueBg,
+                border = BorderStroke(1.dp, borderColor),
                 shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("quran_snackbar")
             ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(containerBrush)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(GoldAccent)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = data.visuals.message,
-                    style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-                val actionLabel = data.visuals.actionLabel
-                if (actionLabel != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(
-                        onClick = { data.performAction() },
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text(
-                            text = actionLabel,
-                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                            color = GoldAccent
-                        )
-                    }
-                } else if (data.visuals.withDismissAction) {
-                    IconButton(
-                        onClick = { data.dismiss() },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        .fillMaxWidth()
+                        .background(opaqueBg)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(GoldAccent)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = data.visuals.message,
+                        style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val actionLabel = data.visuals.actionLabel
+                    if (actionLabel != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(
+                            onClick = { data.performAction() },
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                color = GoldAccent
+                            )
+                        }
+                    } else if (data.visuals.withDismissAction) {
+                        IconButton(
+                            onClick = { data.dismiss() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -443,14 +464,15 @@ fun ActiveDownloadsCard(
 ) {
     if (activeDownloads.isEmpty()) return
     val colors = LocalQuranColors.current
+    val opaqueBg = colors.primarySoft.copy(alpha = 1f)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+            .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = colors.primarySoft,
+            color = opaqueBg,
             contentColor = colors.textPrimary,
             border = BorderStroke(1.dp, colors.primary),
             shadowElevation = 0.dp,
@@ -459,76 +481,76 @@ fun ActiveDownloadsCard(
                 .fillMaxWidth()
                 .testTag("active_downloads_card")
         ) {
-        Column(
-            modifier = Modifier
-                .background(colors.primarySoft)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier
+                    .background(opaqueBg)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.CloudDownload,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = stringResource(R.string.downloading_active_title),
-                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.primary
-                )
-            }
-            activeDownloads.forEachIndexed { idx, item ->
-                if (idx > 0) {
-                    HorizontalDivider(color = colors.divider)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100)),
-                                style = QuranTypographyTokens.Caption,
-                                color = colors.primary
-                            )
-                        }
-                        TextButton(
-                            onClick = { onCancel(item.packId) },
-                            modifier = Modifier.height(36.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_cancel),
-                                style = QuranTypographyTokens.Label,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                    LinearProgressIndicator(
-                        progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
-                        color = colors.primary,
-                        trackColor = colors.surface,
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(50))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudDownload,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.downloading_active_title),
+                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary
                     )
                 }
+                activeDownloads.forEachIndexed { idx, item ->
+                    if (idx > 0) {
+                        HorizontalDivider(color = colors.divider)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.downloading_status_pct, item.progressPercent.coerceIn(0, 100)),
+                                    style = QuranTypographyTokens.Caption,
+                                    color = colors.primary
+                                )
+                            }
+                            TextButton(
+                                onClick = { onCancel(item.packId) },
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_cancel),
+                                    style = QuranTypographyTokens.Label,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { (item.progressPercent.coerceIn(0, 100)) / 100f },
+                            color = colors.primary,
+                            trackColor = colors.surface,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                    }
+                }
             }
-        }
         }
     }
 }
@@ -561,7 +583,7 @@ fun CircleIconButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, spreadStep = 1.4.dp, offsetY = 1.5.dp)
+            .quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, spreadStep = 1.4.dp, offsetY = 1.5.dp)
     ) {
         Surface(
             onClick = onClick,
@@ -668,7 +690,7 @@ fun QuranPrimaryButton(
             }
             .then(
                 if (enabled) {
-                    Modifier.appleOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark, alpha = 0.14f)
+                    Modifier.quranOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark, alpha = 0.14f)
                 } else {
                     Modifier
                 }
@@ -681,7 +703,7 @@ fun QuranPrimaryButton(
             shape = RoundedCornerShape(50),
             color = if (enabled) colors.primaryDark else colors.chip,
             border = BorderStroke(
-                width = 0.9.dp,
+                width = 1.dp,
                 color = if (enabled) colors.primaryDark else colors.divider
             ),
             shadowElevation = 0.dp,
@@ -721,6 +743,7 @@ fun QuranOutlinedButton(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "outlined_btn_scale"
     )
+    val opaqueBg = colors.surface.copy(alpha = 1f)
     Box(
         modifier = modifier
             .height(QuranDimens.PrimaryButtonHeight)
@@ -728,13 +751,13 @@ fun QuranOutlinedButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .appleOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark)
+            .quranOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark)
     ) {
         Surface(
             onClick = onClick,
             interactionSource = interactionSource,
             shape = RoundedCornerShape(50),
-            color = colors.surface,
+            color = opaqueBg,
             contentColor = colors.primary,
             border = BorderStroke(1.dp, colors.divider),
             shadowElevation = 0.dp,
@@ -744,7 +767,7 @@ fun QuranOutlinedButton(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(colors.surface)
+                    .background(opaqueBg)
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -771,14 +794,14 @@ fun CardSection(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+            .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             color = opaqueBg,
             contentColor = colors.textPrimary,
-            border = BorderStroke(1.dp, appleGlassBorderBrush()),
+            border = BorderStroke(1.dp, colors.divider),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -798,14 +821,14 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val trackFill = colors.chip
-    val thumbFill = if (colors.isDark) colors.primaryDark else colors.surface
+    val trackFill = colors.chip.copy(alpha = 1f)
+    val thumbFill = (if (colors.isDark) colors.primaryDark else colors.surface).copy(alpha = 1f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
-            .appleOuterShadow(cornerRadius = 23.dp, isDark = colors.isDark)
+            .quranOuterShadow(cornerRadius = 23.dp, isDark = colors.isDark)
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -835,14 +858,14 @@ fun SegmentedControl(
                         .offset(x = indicatorOffset)
                         .width(segmentWidth)
                         .fillMaxHeight()
-                        .appleOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark, spreadStep = 1.dp, offsetY = 1.dp)
+                        .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark, spreadStep = 1.dp, offsetY = 1.dp)
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         shape = RoundedCornerShape(50),
                         color = thumbFill,
                         border = BorderStroke(
-                            width = 0.85.dp,
+                            width = 0.9.dp,
                             color = if (colors.isDark) colors.primary else colors.divider
                         ),
                         shadowElevation = 0.dp,
@@ -852,37 +875,37 @@ fun SegmentedControl(
                     }
                 }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                options.forEachIndexed { index, label ->
-                    val selected = index == selectedIndex
-                    val textColor by animateColorAsState(
-                        targetValue = when {
-                            selected && colors.isDark -> Color.White
-                            selected -> colors.primary
-                            else -> colors.textSecondary
-                        },
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "segment_text_color"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onSelect(index) }
-                            .testTag("segment_$index"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = QuranTypographyTokens.Label.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = textColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Row(modifier = Modifier.fillMaxSize()) {
+                    options.forEachIndexed { index, label ->
+                        val selected = index == selectedIndex
+                        val textColor by animateColorAsState(
+                            targetValue = when {
+                                selected && colors.isDark -> Color.White
+                                selected -> colors.primary
+                                else -> colors.textSecondary
+                            },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "segment_text_color"
                         )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onSelect(index) }
+                                .testTag("segment_$index"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = QuranTypographyTokens.Label.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -992,19 +1015,20 @@ fun MiniPlayerBar(
 ) {
     if (!state.isActive) return
     val colors = LocalQuranColors.current
+    val opaqueBg = colors.surface.copy(alpha = 1f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .padding(bottom = 8.dp)
-            .appleOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.38f else 0.12f)
+            .quranOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.38f else 0.12f)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("mini_player"),
             shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
+            color = opaqueBg,
             contentColor = colors.textPrimary,
             border = BorderStroke(1.dp, colors.divider),
             shadowElevation = 0.dp,
@@ -1014,7 +1038,7 @@ fun MiniPlayerBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(62.dp)
-                    .background(colors.surface)
+                    .background(opaqueBg)
                     .clickable(onClick = onOpenPlayer)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1090,6 +1114,8 @@ fun BottomTabBar(
 ) {
     val colors = LocalQuranColors.current
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val opaqueBarBg = colors.surface.copy(alpha = 1f)
+    val opaqueCapsuleBg = colors.primarySoft.copy(alpha = 1f)
 
     Box(
         modifier = modifier
@@ -1101,12 +1127,12 @@ fun BottomTabBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(QuranDimens.BottomTabBarHeight)
-                .appleOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.40f else 0.12f)
+                .quranOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.40f else 0.12f)
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(32.dp),
-                color = colors.surface,
+                color = opaqueBarBg,
                 contentColor = colors.textPrimary,
                 border = BorderStroke(1.dp, colors.divider),
                 shadowElevation = 0.dp,
@@ -1115,7 +1141,7 @@ fun BottomTabBar(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(colors.surface)
+                        .background(opaqueBarBg)
                         .padding(4.dp)
                 ) {
                     val count = tabs.size.coerceAtLeast(1)
@@ -1133,7 +1159,7 @@ fun BottomTabBar(
                             .width(tabWidth)
                             .fillMaxHeight(),
                         shape = RoundedCornerShape(28.dp),
-                        color = colors.primarySoft,
+                        color = opaqueCapsuleBg,
                         border = BorderStroke(1.dp, colors.divider),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp
@@ -1141,53 +1167,52 @@ fun BottomTabBar(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(colors.primarySoft)
+                                .background(opaqueCapsuleBg)
                         )
                     }
 
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEach { tab ->
-                        val selected = tab.route == selectedRoute
-                        val tintColor by animateColorAsState(
-                            targetValue = if (selected) colors.primary else colors.textSecondary,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "tab_tint"
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(28.dp))
-                                .clickable { onSelect(tab) }
-                                .testTag("tab_${tab.route}"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (selected) tab.filledIcon else tab.outlinedIcon,
-                                contentDescription = stringResource(tab.labelRes),
-                                tint = tintColor,
-                                modifier = Modifier.size(22.dp)
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = tab.route == selectedRoute
+                            val tintColor by animateColorAsState(
+                                targetValue = if (selected) colors.primary else colors.textSecondary,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "tab_tint"
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(tab.labelRes),
-                                style = QuranTypographyTokens.Caption.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = tintColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .clickable { onSelect(tab) }
+                                    .testTag("tab_${tab.route}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) tab.filledIcon else tab.outlinedIcon,
+                                    contentDescription = stringResource(tab.labelRes),
+                                    tint = tintColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(tab.labelRes),
+                                    style = QuranTypographyTokens.Caption.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = tintColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-        }
     }
 }
-

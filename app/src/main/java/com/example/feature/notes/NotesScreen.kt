@@ -41,11 +41,11 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.user.NoteEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
-import com.example.ui.components.QuranGlassCard
+import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -82,7 +82,7 @@ fun NotesScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(appleBackdropBrush())
+                .background(appBackdropBrush())
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -104,7 +104,7 @@ fun NotesScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (editingAyahText.isNotBlank()) {
-                        QuranGlassCard {
+                        QuranCard {
                             Text(
                                 text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
                                 style = QuranTypographyTokens.quranText(24),
@@ -203,7 +203,7 @@ fun NotesScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -266,7 +266,7 @@ fun NotesScreen(
                         val dateStr = remember(note.updatedAt) {
                             DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(note.updatedAt))
                         }
-                        QuranGlassCard(
+                        QuranCard(
                             onClick = { editingNote = note },
                             cornerRadius = 20.dp
                         ) {

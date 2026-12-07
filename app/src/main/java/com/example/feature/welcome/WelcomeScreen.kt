@@ -51,7 +51,7 @@ import com.example.data.prefs.UserSettings
 import com.example.feature.qibla.CityPickerDialog
 import com.example.ui.components.CardSection
 import com.example.ui.components.QuranPrimaryButton
-import com.example.ui.components.appleBackdropBrush
+import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -103,7 +103,7 @@ fun WelcomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = QuranDimens.ScreenHorizontalPadding)

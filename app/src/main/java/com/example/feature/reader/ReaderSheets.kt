@@ -47,7 +47,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -55,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +78,7 @@ import com.example.R
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.ui.components.QuranOpaqueBottomSheet
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
@@ -92,7 +89,6 @@ import com.example.ui.theme.LightExtendedColors
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
-import com.example.ui.theme.ScrimColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,37 +118,20 @@ fun ReaderMoreBottomSheet(
         if (isArabic) it.nameArabic else it.nameTransliteration
     } ?: ""
 
-    val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
-    ModalBottomSheet(
+    QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = sheetShape,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        tonalElevation = 0.dp,
-        scrimColor = ScrimColor,
-        dragHandle = null
+        extendedColors = colors,
+        sheetState = sheetState
     ) {
-        CompositionLocalProvider(LocalQuranColors provides colors) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = sheetShape,
-                color = colors.surface,
-                contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, colors.divider),
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface, sheetShape)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 16.dp)
-                        .testTag("reader_more_sheet")
-                ) {
-                    QuranSheetDragHandle()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
+                .testTag("reader_more_sheet")
+        ) {
+            QuranSheetDragHandle()
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -310,8 +289,8 @@ fun ReaderMoreBottomSheet(
                     .height(QuranDimens.PrimaryButtonHeight)
                     .testTag("sheet_close_button"),
                 shape = RoundedCornerShape(50),
-                color = colors.chip,
-                border = BorderStroke(1.dp, colors.divider),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.sheetBorder),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
@@ -322,8 +301,6 @@ fun ReaderMoreBottomSheet(
                         color = colors.textPrimary
                     )
                 }
-            }
-        }
             }
         }
     }
@@ -338,8 +315,8 @@ private fun ReaderGridTile(
     active: Boolean = false
 ) {
     val colors = LocalQuranColors.current
-    val containerColor = if (active) colors.primarySoft else colors.paper
-    val borderColor = if (active) colors.primary else colors.divider
+    val containerColor = if (active) colors.primarySoft else colors.surface
+    val borderColor = if (active) colors.primary else colors.sheetBorder
 
     Surface(
         onClick = onClick,
@@ -440,38 +417,21 @@ fun AyahActionBottomSheet(
     val baseColors = LocalQuranColors.current
     val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
-    ModalBottomSheet(
+    QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = sheetShape,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        tonalElevation = 0.dp,
-        scrimColor = ScrimColor,
-        dragHandle = null
+        extendedColors = colors,
+        sheetState = sheetState
     ) {
-        CompositionLocalProvider(LocalQuranColors provides colors) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = sheetShape,
-                color = colors.surface,
-                contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, colors.divider),
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface, sheetShape)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 12.dp)
-                        .verticalScroll(rememberScrollState())
-                        .testTag("ayah_action_sheet")
-                ) {
-                    QuranSheetDragHandle()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp)
+                .verticalScroll(rememberScrollState())
+                .testTag("ayah_action_sheet")
+        ) {
+            QuranSheetDragHandle()
             Text(
                 text = "${info.surahName} ${info.ayah.surahId}:${info.ayah.number}",
                 style = QuranTypographyTokens.SectionTitle,
@@ -552,8 +512,6 @@ fun AyahActionBottomSheet(
                 )
             }
         }
-            }
-        }
     }
 }
 
@@ -573,36 +531,19 @@ fun TafsirBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
 
-    val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
-    ModalBottomSheet(
+    QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = sheetShape,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        tonalElevation = 0.dp,
-        scrimColor = ScrimColor,
-        dragHandle = null
+        extendedColors = colors,
+        sheetState = sheetState
     ) {
-        CompositionLocalProvider(LocalQuranColors provides colors) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = sheetShape,
-                color = colors.surface,
-                contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, colors.divider),
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface, sheetShape)
-                        .heightIn(max = 620.dp)
-                        .navigationBarsPadding()
-                        .testTag("tafsir_sheet")
-                ) {
-                    QuranSheetDragHandle()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .navigationBarsPadding()
+                .testTag("tafsir_sheet")
+        ) {
+            QuranSheetDragHandle()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -666,7 +607,7 @@ fun TafsirBottomSheet(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.chip,
+                            containerColor = colors.surface,
                             labelColor = colors.textPrimary,
                             selectedContainerColor = colors.primarySoft,
                             selectedLabelColor = colors.primary
@@ -674,7 +615,7 @@ fun TafsirBottomSheet(
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = colors.divider,
+                            borderColor = colors.sheetBorder,
                             selectedBorderColor = colors.primary
                         ),
                         modifier = Modifier.testTag("tafsir_chip_${pack.id}")
@@ -694,8 +635,8 @@ fun TafsirBottomSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = colors.paper,
-                    border = BorderStroke(1.dp, colors.divider),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.sheetBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -825,8 +766,6 @@ fun TafsirBottomSheet(
                 }
             }
         }
-            }
-        }
     }
 }
 
@@ -910,11 +849,11 @@ fun GoToPageDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.textPrimary,
                         unfocusedTextColor = colors.textPrimary,
-                        focusedContainerColor = colors.paper,
-                        unfocusedContainerColor = colors.paper,
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface,
                         cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
-                        unfocusedBorderColor = colors.divider
+                        unfocusedBorderColor = colors.sheetBorder
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -957,55 +896,36 @@ fun JumpToSurahSheet(
     val baseColors = LocalQuranColors.current
     val colors = if (baseColors.isDark || isNightMode) DarkExtendedColors else LightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = QuranDimens.SheetTopRadius, topEnd = QuranDimens.SheetTopRadius)
-    ModalBottomSheet(
+    QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = sheetShape,
-        containerColor = colors.surface,
-        contentColor = colors.textPrimary,
-        tonalElevation = 0.dp,
-        scrimColor = ScrimColor,
-        dragHandle = null
+        extendedColors = colors,
+        sheetState = sheetState
     ) {
-        CompositionLocalProvider(LocalQuranColors provides colors) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = sheetShape,
-                color = colors.surface,
-                contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, colors.divider),
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface, sheetShape)
-                        .heightIn(max = 520.dp)
-                        .navigationBarsPadding()
-                ) {
-                    QuranSheetDragHandle()
-                    Text(
-                        text = stringResource(R.string.sheet_jump_to_surah),
-                        style = QuranTypographyTokens.SectionTitle,
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .navigationBarsPadding()
+        ) {
+            QuranSheetDragHandle()
+            Text(
+                text = stringResource(R.string.sheet_jump_to_surah),
+                style = QuranTypographyTokens.SectionTitle,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+            HorizontalDivider(color = colors.divider)
+            LazyColumn {
+                items(surahs, key = { it.id }) { surah ->
+                    SurahRow(
+                        surah = surah,
+                        isArabicUi = isArabicUi,
+                        onClick = { onSelectSurah(surah.id) }
                     )
-                    HorizontalDivider(color = colors.divider)
-                    LazyColumn {
-                        items(surahs, key = { it.id }) { surah ->
-                            SurahRow(
-                                surah = surah,
-                                isArabicUi = isArabicUi,
-                                onClick = { onSelectSurah(surah.id) }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = colors.divider
-                            )
-                        }
-                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = colors.divider
+                    )
                 }
             }
         }
@@ -1053,11 +973,11 @@ fun NoteEditorDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.textPrimary,
                         unfocusedTextColor = colors.textPrimary,
-                        focusedContainerColor = colors.paper,
-                        unfocusedContainerColor = colors.paper,
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface,
                         cursorColor = colors.primary,
                         focusedBorderColor = colors.primary,
-                        unfocusedBorderColor = colors.divider
+                        unfocusedBorderColor = colors.sheetBorder
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

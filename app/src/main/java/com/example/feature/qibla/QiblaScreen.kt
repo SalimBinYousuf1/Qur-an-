@@ -109,11 +109,9 @@ import com.example.sensors.CompassReading
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
-import com.example.ui.components.QuranGlassCard
-import com.example.ui.components.appleBackdropBrush
-import com.example.ui.components.appleGlassBorderBrush
-import com.example.ui.components.appleGlassFillBrush
-import com.example.ui.components.appleOuterShadow
+import com.example.ui.components.QuranCard
+import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -249,7 +247,7 @@ fun QiblaScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appleBackdropBrush())
+            .background(appBackdropBrush())
             .verticalScroll(rememberScrollState())
             .testTag("qibla_screen")
     ) {
@@ -353,7 +351,7 @@ fun QiblaScreen(
                             .testTag("qibla_compass")
                     )
                 } else {
-                    QuranGlassCard(
+                    QuranCard(
                         modifier = Modifier.padding(vertical = 12.dp)
                     ) {
                         Text(
@@ -396,7 +394,7 @@ fun QiblaScreen(
                     label = "qibla_pill_fg"
                 )
                 Box(
-                    modifier = Modifier.appleOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                    modifier = Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -455,7 +453,9 @@ fun QiblaScreen(
                             style = QuranTypographyTokens.Caption,
                             color = colors.textSecondary,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            modifier = Modifier
+                                .background(colors.surface)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -517,7 +517,7 @@ fun QiblaScreen(
                         }
 
                         Box(
-                            modifier = Modifier.appleOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
+                            modifier = Modifier.quranOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
                         ) {
                             Surface(
                                 onClick = { showCityPicker = true },
@@ -990,14 +990,14 @@ private fun QiblaCompassDial(
         Box(
             modifier = Modifier
                 .size(142.dp)
-                .appleOuterShadow(cornerRadius = 71.dp, isDark = isDark)
+                .quranOuterShadow(cornerRadius = 71.dp, isDark = isDark)
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color.Transparent,
+                color = surfaceColor,
                 border = BorderStroke(
                     width = if (isAligned) 2.2.dp else 1.2.dp,
-                    color = if (isAligned) GoldAccent else Color.White.copy(alpha = if (isDark) 0.25f else 0.90f)
+                    color = if (isAligned) GoldAccent else ringNeutral
                 ),
                 shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxSize()

@@ -114,10 +114,8 @@ import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
-import com.example.ui.components.appleBackdropBrush
-import com.example.ui.components.appleGlassBorderBrush
-import com.example.ui.components.appleGlassFillBrush
-import com.example.ui.components.appleOuterShadow
+import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -241,7 +239,7 @@ fun ReaderScreen(
         snackbarHost = { QuranSnackbarHost(snackbarHostState) },
         modifier = Modifier
             .fillMaxSize()
-            .then(if (isNight) Modifier else Modifier.background(appleBackdropBrush()))
+            .then(if (isNight) Modifier else Modifier.background(appBackdropBrush()))
             .testTag("reader_screen")
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -383,7 +381,7 @@ fun ReaderScreen(
                 val pillFill = if (isNight) barBg else colors.surface
                 val pillBorder = if (isNight) barDivider else colors.divider
                 Box(
-                    modifier = Modifier.appleOuterShadow(cornerRadius = 20.dp, isDark = isNight)
+                    modifier = Modifier.quranOuterShadow(cornerRadius = 20.dp, isDark = isNight)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -516,7 +514,7 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.40f else 0.12f)
+                        .quranOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.40f else 0.12f)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
@@ -562,11 +560,11 @@ fun ReaderScreen(
                                 modifier = Modifier.testTag("reader_search_button")
                             )
 
-                            // Center 56dp glossy glass Play circle
+                            // Center 56dp solid emerald Play circle
                             Box(
                                 modifier = Modifier
                                     .size(QuranDimens.PlayButtonSize)
-                                    .appleOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = 0.16f)
+                                    .quranOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = 0.16f)
                             ) {
                                 Surface(
                                     onClick = {
@@ -966,7 +964,7 @@ private fun TextModeReaderContent(
         modifier = modifier
             .then(
                 if (isNight) Modifier.background(paperBg)
-                else Modifier.background(appleBackdropBrush())
+                else Modifier.background(appBackdropBrush())
             )
             .clickable(onClick = onTapBackground)
             .testTag("text_reader_list"),
@@ -1055,7 +1053,7 @@ private fun TextModeReaderContent(
                     )
                 }
             }
-            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+            HorizontalDivider(color = colors.divider)
         }
     }
 }

@@ -30,9 +30,15 @@ val TextTertiaryDark = Color(0xFF727B75)
 val DividerDark = Color(0xFF2B322E)
 val ChipDark = Color(0xFF242B27)
 
+// Opaque App-Themed Sheet & Popup Surfaces
+val SheetSurfaceLight = Color(0xFFF3F7F3)
+val SheetSurfaceDark = Color(0xFF161E19)
+val SheetBorderLight = Color(0xFFD3DFD5)
+val SheetBorderDark = Color(0xFF2C3B32)
+
 // Reader & Overlay constants
 val AyahHighlightColor = Color(0x241E6B3C) // #1E6B3C at 14% alpha
 val NightOverlayColor = Color(0x59000000)  // #000000 at 35% alpha
 val ReaderNightNeutral = Color(0xFF1A1D1B)
-val ScrimColor = Color(0x8C000000)         // #000000 at 55% alpha
+val ScrimColor = Color(0x9908100B)         // 60% opaque deep forest-black scrim
 val ErrorRed = Color(0xFFB3261E)
