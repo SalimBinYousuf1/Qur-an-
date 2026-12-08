@@ -161,34 +161,17 @@ fun AudioHomeScreen(
             it.packId.startsWith("${reciter.id}:") && it.status == DownloadStatus.COMPLETED.name
         }
     }
-    var activeBatchJob by remember { mutableStateOf<Job?>(null) }
+    val activeBatchReciters by container.downloadRepository.activeBatchReciters.collectAsStateWithLifecycle()
+    val isBatchActiveForReciter = reciter.id in activeBatchReciters
 
     fun launchBatchDownload(surahIds: List<Int>) {
-        activeBatchJob?.cancel()
-        val batchJob = scope.launch {
-            when (container.downloadRepository.checkNetworkPermission()) {
-                NetworkCheckResult.OFFLINE -> {
-                    snackbarHostState.showSnackbar(offlineMsg)
-                    return@launch
-                }
-                NetworkCheckResult.WIFI_REQUIRED -> {
-                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                    return@launch
-                }
-                NetworkCheckResult.OK -> Unit
+        container.downloadRepository.startBatchDownload(
+            reciter = reciter,
+            surahIds = surahIds,
+            onFailureMessage = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
-            val result = container.downloadRepository.downloadSurahsBatch(reciter, surahIds)
-            if (result.isFailure) {
-                snackbarHostState.showSnackbar(
-                    result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: incompleteMsg
-                )
-            }
-        }
-        activeBatchJob = batchJob
-        batchJob.invokeOnCompletion {
-            if (activeBatchJob === batchJob) activeBatchJob = null
-        }
-        container.downloadRepository.registerJob("batch:${reciter.id}", batchJob)
+        )
     }
 
     Box(
@@ -295,11 +278,9 @@ fun AudioHomeScreen(
                                     color = colors.textSecondary
                                 )
                             }
-                            if (activeBatchJob?.isActive == true) {
+                            if (isBatchActiveForReciter) {
                                 TextButton(onClick = {
                                     container.downloadRepository.cancelDownload("batch:${reciter.id}")
-                                    activeBatchJob?.cancel()
-                                    activeBatchJob = null
                                 }) {
                                     Text(stringResource(R.string.action_cancel), color = colors.primary)
                                 }
@@ -550,7 +531,7 @@ fun AudioHomeScreen(
                     Text(
                         text = stringResource(
                             R.string.download_surah_title,
-                            if (isArabic) surah.nameArabic else surah.nameTransliteration,
+                            if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic) else surah.nameTransliteration,
                             sizeText
                         ),
                         style = QuranTypographyTokens.SectionTitle,
@@ -572,23 +553,13 @@ fun AudioHomeScreen(
                         text = buttonLabel,
                         onClick = {
                             downloadPromptSurah = null
-                            val job = scope.launch {
-                                when (container.downloadRepository.checkNetworkPermission()) {
-                                    NetworkCheckResult.OFFLINE -> {
-                                        snackbarHostState.showSnackbar(offlineMsg)
-                                    }
-                                    NetworkCheckResult.WIFI_REQUIRED -> {
-                                        snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                                    }
-                                    NetworkCheckResult.OK -> {
-                                        val result = container.downloadRepository.downloadSurahAudio(reciter, surah.id)
-                                        if (result.isFailure) {
-                                            snackbarHostState.showSnackbar(incompleteMsg)
-                                        }
-                                    }
+                            container.downloadRepository.startSurahDownload(
+                                reciter = reciter,
+                                surahId = surah.id,
+                                onFailureMessage = { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
                                 }
-                            }
-                            container.downloadRepository.registerJob(packId, job)
+                            )
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1048,43 +1019,12 @@ fun DownloadsScreen(
     val incompleteMsg = stringResource(R.string.download_incomplete_msg)
 
     fun retryOrResumeItem(item: DownloadEntity) {
-        val job = scope.launch {
-            when (container.downloadRepository.checkNetworkPermission()) {
-                NetworkCheckResult.OFFLINE -> {
-                    snackbarHostState.showSnackbar(offlineMsg)
-                    return@launch
-                }
-                NetworkCheckResult.WIFI_REQUIRED -> {
-                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                    return@launch
-                }
-                NetworkCheckResult.OK -> Unit
+        container.downloadRepository.resumeOrRetryDownload(
+            item = item,
+            onFailureMessage = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
-            val result = if (item.kind == DownloadKind.AUDIO.name) {
-                val parts = item.packId.split(":")
-                val reciterId = parts.getOrNull(0)
-                val surahId = parts.getOrNull(1)?.toIntOrNull()
-                if (reciterId != null && surahId != null) {
-                    val reciter = container.catalogRepository.getReciter(reciterId)
-                    container.downloadRepository.downloadSurahAudio(reciter, surahId)
-                } else {
-                    Result.failure(IllegalArgumentException("Invalid pack"))
-                }
-            } else {
-                val pack = container.catalogRepository.getPack(item.packId)
-                if (pack != null) {
-                    container.downloadRepository.downloadTranslationPack(pack)
-                } else {
-                    Result.failure(IllegalArgumentException("Pack not found"))
-                }
-            }
-            if (result.isFailure) {
-                snackbarHostState.showSnackbar(
-                    result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: incompleteMsg
-                )
-            }
-        }
-        container.downloadRepository.registerJob(item.packId, job)
+        )
     }
 
     Box(
@@ -1158,6 +1098,91 @@ fun DownloadsScreen(
                                 style = QuranTypographyTokens.Caption,
                                 color = colors.textSecondary
                             )
+                        }
+                    }
+                }
+
+                item(key = "ultra_hd_pages_card") {
+                    val hdVersion by container.hdPageManager.cachedVersion.collectAsStateWithLifecycle()
+                    val hdCachedCount = remember(hdVersion) { container.hdPageManager.cachedCount() }
+                    val hdItem = allDownloads.firstOrNull {
+                        it.kind == DownloadKind.HD_PAGES.name || it.packId == com.example.data.quran.HdPageManager.HD_PACK_ID
+                    }
+                    val hdDownloading = hdItem?.status == DownloadStatus.DOWNLOADING.name
+                    val hdComplete = hdItem?.status == DownloadStatus.COMPLETED.name ||
+                        hdCachedCount >= com.example.data.quran.HdPageManager.TOTAL_PAGES
+                    QuranCard(
+                        containerColor = if (hdDownloading) colors.primarySoft else colors.surface,
+                        borderColor = if (hdDownloading || hdComplete) colors.primary else colors.divider
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Ultra HD Qur'an Pages (1920px)",
+                                        style = QuranTypographyTokens.Body,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = when {
+                                            hdDownloading -> "Downloading Ultra HD pages (${hdItem?.progressPercent ?: 0}%)"
+                                            hdComplete -> "All 604 Ultra HD pages ready offline (${formatBytesReadable(container.hdPageManager.cachedSizeBytes())})"
+                                            hdCachedCount > 0 -> "$hdCachedCount / 604 pages cached • Tap to finish offline pack (~95 MB)"
+                                            else -> "Crystal-clear 1920px Madani calligraphy for comfortable reading (~95 MB)"
+                                        },
+                                        style = QuranTypographyTokens.Caption,
+                                        color = if (hdDownloading || hdComplete) colors.primary else colors.textSecondary
+                                    )
+                                }
+                                when {
+                                    hdDownloading -> {
+                                        TextButton(onClick = {
+                                            container.downloadRepository.cancelDownload(com.example.data.quran.HdPageManager.HD_PACK_ID)
+                                        }) {
+                                            Text(stringResource(R.string.action_cancel), color = colors.primary)
+                                        }
+                                    }
+                                    hdComplete -> {
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                container.downloadRepository.deleteHdPagesPack()
+                                                snackbarHostState.showSnackbar("Ultra HD page cache cleared.")
+                                            }
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = stringResource(R.string.action_delete),
+                                                tint = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        TextButton(onClick = {
+                                            container.downloadRepository.startHdPagesDownload { msg ->
+                                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                                            }
+                                        }) {
+                                            Text(
+                                                text = if (hdCachedCount > 0) stringResource(R.string.action_resume) else stringResource(R.string.download_action),
+                                                color = colors.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (hdDownloading) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { (hdItem?.progressPercent ?: 0).coerceIn(0, 100) / 100f },
+                                    color = colors.primary,
+                                    trackColor = colors.surface,
+                                    strokeCap = StrokeCap.Round,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                )
+                            }
                         }
                     }
                 }
@@ -1262,10 +1287,10 @@ fun DownloadsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        if (pack.kind == DownloadKind.AUDIO.name) {
-                            container.downloadRepository.deleteAudioPack(pack.packId)
-                        } else {
-                            container.catalogRepository.getPack(pack.packId)?.let {
+                        when (pack.kind) {
+                            DownloadKind.AUDIO.name -> container.downloadRepository.deleteAudioPack(pack.packId)
+                            DownloadKind.HD_PAGES.name -> container.downloadRepository.deleteHdPagesPack()
+                            else -> container.catalogRepository.getPack(pack.packId)?.let {
                                 container.downloadRepository.deleteTranslationPack(it)
                             }
                         }

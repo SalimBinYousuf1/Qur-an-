@@ -1018,27 +1018,12 @@ fun TranslationScreen(
                     },
                     onDownload = {
                         if (isInstalled || isDownloading) return@PackItemCard
-                        val job = scope.launch {
-                            when (container.downloadRepository.checkNetworkPermission()) {
-                                NetworkCheckResult.OFFLINE -> {
-                                    snackbarHostState.showSnackbar(offlineMsg)
-                                    return@launch
-                                }
-                                NetworkCheckResult.WIFI_REQUIRED -> {
-                                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                                    return@launch
-                                }
-                                NetworkCheckResult.OK -> Unit
+                        container.downloadRepository.startTranslationPackDownload(
+                            pack = pack,
+                            onFailureMessage = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
-                            val res = container.downloadRepository.downloadTranslationPack(pack)
-                            if (res.isFailure) {
-                                snackbarHostState.showSnackbar(
-                                    res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                                        ?: "The download was incomplete. Try again."
-                                )
-                            }
-                        }
-                        container.downloadRepository.registerJob(pack.id, job)
+                        )
                     },
                     onCancelDownload = {
                         container.downloadRepository.cancelDownload(pack.id)
@@ -1080,27 +1065,12 @@ fun TranslationScreen(
                     },
                     onDownload = {
                         if (isInstalled || isDownloading) return@PackItemCard
-                        val job = scope.launch {
-                            when (container.downloadRepository.checkNetworkPermission()) {
-                                NetworkCheckResult.OFFLINE -> {
-                                    snackbarHostState.showSnackbar(offlineMsg)
-                                    return@launch
-                                }
-                                NetworkCheckResult.WIFI_REQUIRED -> {
-                                    snackbarHostState.showSnackbar("Connect to Wi-Fi or allow mobile data in Settings.")
-                                    return@launch
-                                }
-                                NetworkCheckResult.OK -> Unit
+                        container.downloadRepository.startTranslationPackDownload(
+                            pack = pack,
+                            onFailureMessage = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
-                            val res = container.downloadRepository.downloadTranslationPack(pack)
-                            if (res.isFailure) {
-                                snackbarHostState.showSnackbar(
-                                    res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                                        ?: "The download was incomplete. Try again."
-                                )
-                            }
-                        }
-                        container.downloadRepository.registerJob(pack.id, job)
+                        )
                     },
                     onCancelDownload = {
                         container.downloadRepository.cancelDownload(pack.id)

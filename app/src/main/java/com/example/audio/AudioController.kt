@@ -14,6 +14,7 @@ import com.example.data.prefs.AppPreferences
 import com.example.data.quran.CatalogRepository
 import com.example.data.quran.QuranRepository
 import com.example.data.user.UserRepository
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -215,7 +216,7 @@ class AudioController(
             reciterId = reciter.id,
             reciterName = reciter.displayName(settings.language == "ar"),
             surahId = surah.id,
-            surahName = if (settings.language == "ar") surah.nameArabic else surah.nameTransliteration,
+            surahName = if (settings.language == "ar") ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic) else surah.nameTransliteration,
             currentAyahNumber = currentSurahAyahNumbers.getOrElse(startIdx) { startIdx + 1 },
             currentAyahGlobalIndex = currentSurahAyahGlobals.getOrElse(startIdx) { 1 },
             currentAyahText = currentSurahAyahTexts.getOrElse(startIdx) { "" },

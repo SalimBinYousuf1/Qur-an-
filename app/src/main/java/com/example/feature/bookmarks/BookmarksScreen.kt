@@ -279,10 +279,12 @@ private fun BookmarkRowCard(
                 if (!ayahText.isNullOrBlank()) {
                     Text(
                         text = ArabicDiacriticsHelper.formatSilkDisplay(ayahText),
-                        style = QuranTypographyTokens.Caption,
+                        style = QuranTypographyTokens.ArabicListName,
                         color = colors.textSecondary,
+                        textAlign = TextAlign.End,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Text(

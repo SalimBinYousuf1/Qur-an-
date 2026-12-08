@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.data.prefs.AppPreferences
 import com.example.data.quran.CatalogRepository
+import com.example.data.quran.HdPageManager
 import com.example.data.quran.QuranRepository
 import com.example.data.user.DownloadDao
 import com.example.data.user.DownloadEntity
@@ -14,21 +15,33 @@ import com.example.data.user.DownloadedTranslationAyahEntity
 import com.example.domain.model.Reciter
 import com.example.domain.model.TranslationPack
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 enum class NetworkCheckResult {
@@ -40,14 +53,21 @@ class DownloadRepository(
     private val downloadDao: DownloadDao,
     private val quranRepo: QuranRepository,
     private val catalogRepo: CatalogRepository,
-    private val prefs: AppPreferences
+    private val prefs: AppPreferences,
+    private val hdPageManager: HdPageManager = HdPageManager(context)
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCalls = ConcurrentHashMap<String, CopyOnWriteArrayList<Call>>()
+    private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
+
+    private val _activeBatchReciters = MutableStateFlow<Set<String>>(emptySet())
+    val activeBatchReciters: StateFlow<Set<String>> = _activeBatchReciters.asStateFlow()
 
     @Volatile
     private var cachedBundledSizeBytes: Long = -1L
@@ -56,6 +76,7 @@ class DownloadRepository(
     fun observeAudioDownloads(): Flow<List<DownloadEntity>> = downloadDao.observeByKind(DownloadKind.AUDIO.name)
 
     fun audioPackId(reciterId: String, surahId: Int): String = "$reciterId:$surahId"
+    fun batchPackId(reciterId: String): String = "batch:$reciterId"
 
     fun audioSurahDir(reciterId: String, surahId: Int): File =
         File(context.filesDir, "audio/$reciterId/$surahId")
@@ -73,7 +94,7 @@ class DownloadRepository(
                 val valid = if (reciterId != null && surahId != null) {
                     val dir = audioSurahDir(reciterId, surahId)
                     val surah = quranRepo.getSurah(surahId)
-                    val manifestOk = java.io.File(dir, "manifest.sha256").exists()
+                    val manifestOk = File(dir, "manifest.sha256").exists()
                     val mp3Count = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
                     dir.exists() && manifestOk && surah != null && mp3Count >= surah.ayahCount
                 } else {
@@ -90,7 +111,9 @@ class DownloadRepository(
                     val dir = if (parts.size == 2) {
                         parts[1].toIntOrNull()?.let { audioSurahDir(parts[0], it) }
                     } else null
-                    val actualBytes = dir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+                    dir?.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+                    val actualBytes = dir?.listFiles { f -> f.isFile && f.extension == "mp3" && f.length() > 0L }
+                        ?.sumOf { it.length() } ?: 0L
                     if (actualBytes > 0L) {
                         downloadDao.upsert(
                             item.copy(
@@ -102,12 +125,7 @@ class DownloadRepository(
                         downloadDao.delete(item.kind, item.packId)
                     }
                 } else {
-                    downloadDao.upsert(
-                        item.copy(
-                            status = DownloadStatus.FAILED.name,
-                            progressPercent = 0
-                        )
-                    )
+                    downloadDao.delete(item.kind, item.packId)
                 }
             }
         }
@@ -154,44 +172,484 @@ class DownloadRepository(
 
     fun registerJob(packId: String, job: Job) {
         activeJobs[packId] = job
-        job.invokeOnCompletion { activeJobs.remove(packId) }
+        job.invokeOnCompletion {
+            activeJobs.remove(packId, job)
+        }
+    }
+
+    fun startBatchDownload(
+        reciter: Reciter,
+        surahIds: List<Int>,
+        onFailureMessage: (String) -> Unit = {}
+    ): Job {
+        val batchId = batchPackId(reciter.id)
+        cancelSingleKeyInternal(batchId)
+        cancelledIds.remove(batchId)
+        for (sId in surahIds) {
+            cancelledIds.remove(audioPackId(reciter.id, sId))
+        }
+        _activeBatchReciters.update { it + reciter.id }
+
+        val job = downloadScope.launch {
+            when (checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    onFailureMessage("Connect to the internet to download this.")
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    onFailureMessage("Connect to Wi-Fi or allow mobile data in Settings.")
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val result = downloadSurahsBatch(reciter, surahIds)
+            val err = result.exceptionOrNull()
+            if (result.isFailure && err !is CancellationException && batchId !in cancelledIds) {
+                onFailureMessage(err?.message?.takeIf { it.isNotBlank() } ?: "The download was incomplete. Try again.")
+            }
+        }
+        registerJob(batchId, job)
+        job.invokeOnCompletion {
+            if (activeJobs[batchId] == null || activeJobs[batchId] === job) {
+                _activeBatchReciters.update { it - reciter.id }
+            }
+        }
+        return job
+    }
+
+    fun startSurahDownload(
+        reciter: Reciter,
+        surahId: Int,
+        onFailureMessage: (String) -> Unit = {}
+    ): Job {
+        val packId = audioPackId(reciter.id, surahId)
+        cancelledIds.remove(packId)
+        cancelledIds.remove(batchPackId(reciter.id))
+        val job = downloadScope.launch {
+            when (checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    onFailureMessage("Connect to the internet to download this.")
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    onFailureMessage("Connect to Wi-Fi or allow mobile data in Settings.")
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val res = downloadSurahAudio(reciter, surahId)
+            val err = res.exceptionOrNull()
+            if (res.isFailure && err !is CancellationException && packId !in cancelledIds) {
+                onFailureMessage(err?.message?.takeIf { it.isNotBlank() } ?: "The download was incomplete. Try again.")
+            }
+        }
+        registerJob(packId, job)
+        return job
+    }
+
+    fun startTranslationPackDownload(
+        pack: TranslationPack,
+        onComplete: (Result<Unit>) -> Unit = {},
+        onFailureMessage: (String) -> Unit = {}
+    ): Job {
+        cancelledIds.remove(pack.id)
+        val job = downloadScope.launch {
+            when (checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    val msg = "Connect to the internet to download this."
+                    onFailureMessage(msg)
+                    onComplete(Result.failure(IllegalStateException(msg)))
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    val msg = "Connect to Wi-Fi or allow mobile data in Settings."
+                    onFailureMessage(msg)
+                    onComplete(Result.failure(IllegalStateException(msg)))
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val res = downloadTranslationPack(pack)
+            val err = res.exceptionOrNull()
+            if (err is CancellationException || pack.id in cancelledIds) {
+                return@launch
+            }
+            if (res.isFailure) {
+                onFailureMessage(err?.message?.takeIf { it.isNotBlank() } ?: "The download was incomplete. Try again.")
+            }
+            onComplete(res)
+        }
+        registerJob(pack.id, job)
+        return job
+    }
+
+    fun startHdPagesDownload(
+        onFailureMessage: (String) -> Unit = {}
+    ): Job {
+        val packId = HdPageManager.HD_PACK_ID
+        cancelledIds.remove(packId)
+        val job = downloadScope.launch {
+            when (checkNetworkPermission()) {
+                NetworkCheckResult.OFFLINE -> {
+                    onFailureMessage("Connect to the internet to download Ultra HD pages.")
+                    return@launch
+                }
+                NetworkCheckResult.WIFI_REQUIRED -> {
+                    onFailureMessage("Connect to Wi-Fi or allow mobile data in Settings.")
+                    return@launch
+                }
+                NetworkCheckResult.OK -> Unit
+            }
+            val result = downloadAllHdPages()
+            val err = result.exceptionOrNull()
+            if (result.isFailure && err !is CancellationException && packId !in cancelledIds) {
+                onFailureMessage(err?.message?.takeIf { it.isNotBlank() } ?: "The Ultra HD pages download was incomplete.")
+            }
+        }
+        registerJob(packId, job)
+        return job
+    }
+
+    private suspend fun downloadAllHdPages(): Result<Unit> = withContext(Dispatchers.IO) {
+        val packId = HdPageManager.HD_PACK_ID
+        val title = "Ultra HD Qur'an Pages (604 · 1920px)"
+        try {
+            val initialCount = hdPageManager.cachedCount()
+            downloadDao.upsert(
+                DownloadEntity(
+                    kind = DownloadKind.HD_PAGES.name,
+                    packId = packId,
+                    title = title,
+                    path = hdPageManager.hdDir.absolutePath,
+                    sizeBytes = hdPageManager.cachedSizeBytes(),
+                    sha256 = "",
+                    status = DownloadStatus.DOWNLOADING.name,
+                    progressPercent = ((initialCount * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                )
+            )
+            var failed = 0
+            for (pg in 1..HdPageManager.TOTAL_PAGES) {
+                if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                    throw CancellationException("Download cancelled")
+                }
+                val ok = hdPageManager.downloadPageBlocking(
+                    page = pg,
+                    registerCall = { call ->
+                        activeCalls.computeIfAbsent(packId) { CopyOnWriteArrayList() }.add(call)
+                    },
+                    unregisterCall = { call ->
+                        activeCalls[packId]?.remove(call)
+                    }
+                )
+                if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                    throw CancellationException("Download cancelled")
+                }
+                if (!ok) failed++
+                if (pg % 6 == 0 || pg == HdPageManager.TOTAL_PAGES) {
+                    val pct = ((pg * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = DownloadKind.HD_PAGES.name,
+                            packId = packId,
+                            title = title,
+                            path = hdPageManager.hdDir.absolutePath,
+                            sizeBytes = hdPageManager.cachedSizeBytes(),
+                            sha256 = "",
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progressPercent = pct
+                        )
+                    )
+                }
+            }
+            val finalCount = hdPageManager.cachedCount()
+            if (finalCount < HdPageManager.TOTAL_PAGES) {
+                downloadDao.upsert(
+                    DownloadEntity(
+                        kind = DownloadKind.HD_PAGES.name,
+                        packId = packId,
+                        title = title,
+                        path = hdPageManager.hdDir.absolutePath,
+                        sizeBytes = hdPageManager.cachedSizeBytes(),
+                        sha256 = "",
+                        status = DownloadStatus.PAUSED.name,
+                        progressPercent = ((finalCount * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                    )
+                )
+                return@withContext Result.failure(IllegalStateException("Downloaded $finalCount/${HdPageManager.TOTAL_PAGES} pages ($failed failed)."))
+            }
+            downloadDao.upsert(
+                DownloadEntity(
+                    kind = DownloadKind.HD_PAGES.name,
+                    packId = packId,
+                    title = title,
+                    path = hdPageManager.hdDir.absolutePath,
+                    sizeBytes = hdPageManager.cachedSizeBytes(),
+                    sha256 = "",
+                    status = DownloadStatus.COMPLETED.name,
+                    progressPercent = 100
+                )
+            )
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                val count = hdPageManager.cachedCount()
+                if (count > 0) {
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = DownloadKind.HD_PAGES.name,
+                            packId = packId,
+                            title = title,
+                            path = hdPageManager.hdDir.absolutePath,
+                            sizeBytes = hdPageManager.cachedSizeBytes(),
+                            sha256 = "",
+                            status = DownloadStatus.PAUSED.name,
+                            progressPercent = ((count * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                        )
+                    )
+                } else {
+                    downloadDao.delete(DownloadKind.HD_PAGES.name, packId)
+                }
+            }
+            Result.failure(ce)
+        } catch (t: Throwable) {
+            downloadDao.upsert(
+                DownloadEntity(
+                    kind = DownloadKind.HD_PAGES.name,
+                    packId = packId,
+                    title = title,
+                    path = hdPageManager.hdDir.absolutePath,
+                    sizeBytes = hdPageManager.cachedSizeBytes(),
+                    sha256 = "",
+                    status = DownloadStatus.FAILED.name,
+                    progressPercent = ((hdPageManager.cachedCount() * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                )
+            )
+            Result.failure(t)
+        }
+    }
+
+    suspend fun deleteHdPagesPack() = withContext(Dispatchers.IO) {
+        cancelDownload(HdPageManager.HD_PACK_ID)
+        hdPageManager.clearAll()
+        downloadDao.delete(DownloadKind.HD_PAGES.name, HdPageManager.HD_PACK_ID)
+    }
+
+    fun resumeOrRetryDownload(
+        item: DownloadEntity,
+        onFailureMessage: (String) -> Unit = {}
+    ) {
+        if (item.kind == DownloadKind.HD_PAGES.name || item.packId == HdPageManager.HD_PACK_ID) {
+            startHdPagesDownload(onFailureMessage)
+        } else if (item.kind == DownloadKind.AUDIO.name) {
+            val parts = item.packId.split(":")
+            val reciterId = parts.getOrNull(0)
+            val surahId = parts.getOrNull(1)?.toIntOrNull()
+            if (reciterId != null && surahId != null) {
+                val reciter = catalogRepo.getReciter(reciterId)
+                startSurahDownload(reciter, surahId, onFailureMessage)
+            } else {
+                onFailureMessage("Invalid download item.")
+            }
+        } else {
+            val pack = catalogRepo.getPack(item.packId)
+            if (pack != null) {
+                startTranslationPackDownload(pack, onFailureMessage = onFailureMessage)
+            } else {
+                onFailureMessage("Pack not found.")
+            }
+        }
     }
 
     fun cancelDownload(packId: String) {
-        activeJobs[packId]?.cancel()
-        activeJobs.remove(packId)
+        val hadActiveJob = activeJobs.containsKey(packId)
+        cancelSingleKeyInternal(packId)
+
+        if (packId.startsWith("batch:")) {
+            val reciterId = packId.removePrefix("batch:")
+            _activeBatchReciters.update { it - reciterId }
+            val childPrefix = "$reciterId:"
+            val childKeys = (activeJobs.keys + activeCalls.keys).filter { it.startsWith(childPrefix) }
+            childKeys.forEach { cancelSingleKeyInternal(it) }
+            // Ensure any orphaned Room DOWNLOADING rows for this reciter also settle immediately
+            downloadScope.launch(NonCancellable) {
+                val allAudio = downloadDao.getAll().filter {
+                    it.kind == DownloadKind.AUDIO.name &&
+                        it.packId.startsWith(childPrefix) &&
+                        it.status == DownloadStatus.DOWNLOADING.name
+                }
+                for (row in allAudio) {
+                    if (activeJobs[row.packId]?.isActive != true) {
+                        settleCancelledAudioRow(row.packId, row.title)
+                    }
+                }
+            }
+        } else if (packId.contains(":")) {
+            val reciterId = packId.substringBefore(":")
+            val batchId = batchPackId(reciterId)
+            _activeBatchReciters.update { it - reciterId }
+            cancelSingleKeyInternal(batchId)
+            if (!hadActiveJob) {
+                downloadScope.launch(NonCancellable) {
+                    val existing = downloadDao.get(DownloadKind.AUDIO.name, packId)
+                    if (existing?.status == DownloadStatus.DOWNLOADING.name) {
+                        settleCancelledAudioRow(packId, existing.title)
+                    }
+                }
+            }
+        } else if (!hadActiveJob) {
+            downloadScope.launch(NonCancellable) {
+                downloadDao.get(DownloadKind.TRANSLATION.name, packId)?.let {
+                    if (it.status == DownloadStatus.DOWNLOADING.name) {
+                        downloadDao.deleteTranslationPack(packId)
+                        downloadDao.delete(DownloadKind.TRANSLATION.name, packId)
+                    }
+                }
+                downloadDao.get(DownloadKind.TAFSIR.name, packId)?.let {
+                    if (it.status == DownloadStatus.DOWNLOADING.name) {
+                        downloadDao.deleteTranslationPack(packId)
+                        downloadDao.delete(DownloadKind.TAFSIR.name, packId)
+                    }
+                }
+                downloadDao.get(DownloadKind.HD_PAGES.name, packId)?.let {
+                    if (it.status == DownloadStatus.DOWNLOADING.name) {
+                        val count = hdPageManager.cachedCount()
+                        if (count > 0) {
+                            downloadDao.upsert(
+                                it.copy(
+                                    status = DownloadStatus.PAUSED.name,
+                                    sizeBytes = hdPageManager.cachedSizeBytes(),
+                                    progressPercent = ((count * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                                )
+                            )
+                        } else {
+                            downloadDao.delete(DownloadKind.HD_PAGES.name, packId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cancelSingleKeyInternal(key: String) {
+        cancelledIds.add(key)
+        activeCalls.remove(key)?.forEach { call ->
+            runCatching { call.cancel() }
+        }
+        activeJobs.remove(key)?.cancel()
+    }
+
+    private suspend fun settleCancelledAudioRow(packId: String, title: String) {
+        val parts = packId.split(":")
+        val reciterId = parts.getOrNull(0) ?: return
+        val surahId = parts.getOrNull(1)?.toIntOrNull() ?: return
+        val surah = quranRepo.getSurah(surahId)
+        val dir = audioSurahDir(reciterId, surahId)
+        dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" && f.length() > 0L } ?: emptyArray()
+        val partialBytes = completedFiles.sumOf { it.length() }
+        if (partialBytes > 0L && surah != null) {
+            val pct = ((completedFiles.size * 100) / surah.ayahCount).coerceIn(0, 99)
+            downloadDao.upsert(
+                DownloadEntity(
+                    kind = DownloadKind.AUDIO.name,
+                    packId = packId,
+                    title = title,
+                    path = dir.absolutePath,
+                    sizeBytes = partialBytes,
+                    sha256 = "",
+                    status = DownloadStatus.PAUSED.name,
+                    progressPercent = pct
+                )
+            )
+        } else {
+            dir.deleteRecursively()
+            downloadDao.delete(DownloadKind.AUDIO.name, packId)
+        }
+    }
+
+    private suspend fun <T> executeTrackedCall(
+        trackKeys: List<String>,
+        request: Request,
+        block: (Response) -> T
+    ): T {
+        if (trackKeys.any { it in cancelledIds } || !currentCoroutineContext().isActive) {
+            throw CancellationException("Download cancelled")
+        }
+        val call = client.newCall(request)
+        for (key in trackKeys) {
+            activeCalls.computeIfAbsent(key) { CopyOnWriteArrayList() }.add(call)
+        }
+        if (trackKeys.any { it in cancelledIds } || !currentCoroutineContext().isActive) {
+            runCatching { call.cancel() }
+            for (key in trackKeys) {
+                activeCalls[key]?.remove(call)
+            }
+            throw CancellationException("Download cancelled")
+        }
+        return try {
+            call.execute().use { resp ->
+                if (trackKeys.any { it in cancelledIds } || !currentCoroutineContext().isActive) {
+                    throw CancellationException("Download cancelled")
+                }
+                block(resp)
+            }
+        } finally {
+            for (key in trackKeys) {
+                activeCalls[key]?.remove(call)
+            }
+        }
     }
 
     suspend fun downloadSurahsBatch(reciter: Reciter, surahIds: List<Int>): Result<Int> = withContext(Dispatchers.IO) {
+        val batchKey = batchPackId(reciter.id)
         var downloadedCount = 0
-        for (surahId in surahIds) {
-            currentCoroutineContext().ensureActive()
-            if (isSurahDownloaded(reciter.id, surahId)) {
-                downloadedCount++
-                continue
-            }
-            val check = checkNetworkPermission()
-            if (check != NetworkCheckResult.OK) {
-                val msg = if (check == NetworkCheckResult.WIFI_REQUIRED) {
-                    "Connect to Wi-Fi or allow mobile data in Settings."
-                } else {
-                    "Connect to the internet to continue downloading."
+        try {
+            for (surahId in surahIds) {
+                currentCoroutineContext().ensureActive()
+                if (batchKey in cancelledIds) {
+                    throw CancellationException("Batch download cancelled")
                 }
-                return@withContext Result.failure(IllegalStateException(msg))
+                if (isSurahDownloaded(reciter.id, surahId)) {
+                    downloadedCount++
+                    continue
+                }
+                val check = checkNetworkPermission()
+                if (check != NetworkCheckResult.OK) {
+                    val msg = if (check == NetworkCheckResult.WIFI_REQUIRED) {
+                        "Connect to Wi-Fi or allow mobile data in Settings."
+                    } else {
+                        "Connect to the internet to continue downloading."
+                    }
+                    return@withContext Result.failure(IllegalStateException(msg))
+                }
+                val surahPackId = audioPackId(reciter.id, surahId)
+                cancelledIds.remove(surahPackId)
+                val res = downloadSurahAudio(reciter, surahId, batchKey = batchKey)
+                val err = res.exceptionOrNull()
+                if (err is CancellationException || batchKey in cancelledIds || surahPackId in cancelledIds) {
+                    throw (err as? CancellationException) ?: CancellationException("Batch download cancelled")
+                }
+                if (res.isFailure) {
+                    return@withContext Result.failure(
+                        err ?: IllegalStateException("Download interrupted.")
+                    )
+                }
+                downloadedCount++
             }
-            val res = downloadSurahAudio(reciter, surahId)
-            if (res.isFailure) {
-                return@withContext Result.failure(
-                    res.exceptionOrNull() ?: IllegalStateException("Download interrupted.")
-                )
-            }
-            downloadedCount++
+            Result.success(downloadedCount)
+        } catch (ce: CancellationException) {
+            _activeBatchReciters.update { it - reciter.id }
+            throw ce
         }
-        Result.success(downloadedCount)
     }
 
-    suspend fun downloadSurahAudio(reciter: Reciter, surahId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun downloadSurahAudio(
+        reciter: Reciter,
+        surahId: Int,
+        batchKey: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val packId = audioPackId(reciter.id, surahId)
+        val trackKeys = listOfNotNull(packId, batchKey)
         if (isSurahDownloaded(reciter.id, surahId)) {
             return@withContext Result.success(Unit)
         }
@@ -208,6 +666,10 @@ class DownloadRepository(
         val title = "${surah.nameTransliteration} • ${reciter.nameEnglish}"
 
         try {
+            if (trackKeys.any { it in cancelledIds } || !currentCoroutineContext().isActive) {
+                throw CancellationException("Download cancelled")
+            }
+
             downloadDao.upsert(
                 DownloadEntity(
                     kind = DownloadKind.AUDIO.name,
@@ -223,11 +685,16 @@ class DownloadRepository(
 
             val manifestBuilder = StringBuilder()
             for (ayahNum in 1..surah.ayahCount) {
+                currentCoroutineContext().ensureActive()
+                if (trackKeys.any { it in cancelledIds }) {
+                    throw CancellationException("Download cancelled")
+                }
+
                 val targetFile = audioAyahFile(reciter.id, surahId, ayahNum)
                 val partFile = File(dir, "$ayahNum.mp3.part")
                 val url = reciter.ayahAudioUrl(surahId, ayahNum)
 
-                downloadWithResume(url, partFile, targetFile)
+                downloadWithResume(url, partFile, targetFile, trackKeys)
                 val hash = Sha256Verifier.sha256(targetFile)
                 if (targetFile.length() <= 0L || hash.isEmpty()) {
                     throw IllegalStateException("The download was incomplete. Try again.")
@@ -267,64 +734,63 @@ class DownloadRepository(
                 )
             )
             Result.success(Unit)
-        } catch (ce: CancellationException) {
-            val partialBytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
-            val partialPct = ((completedFiles * 100) / surah.ayahCount).coerceIn(0, 99)
-            if (partialBytes > 0L) {
-                downloadDao.upsert(
-                    DownloadEntity(
-                        kind = DownloadKind.AUDIO.name,
-                        packId = packId,
-                        title = title,
-                        path = dir.absolutePath,
-                        sizeBytes = partialBytes,
-                        sha256 = "",
-                        status = DownloadStatus.PAUSED.name,
-                        progressPercent = partialPct
-                    )
-                )
-            } else {
-                downloadDao.delete(DownloadKind.AUDIO.name, packId)
+        } catch (t: Throwable) {
+            val isCancel = t is CancellationException ||
+                trackKeys.any { it in cancelledIds } ||
+                !currentCoroutineContext().isActive
+            withContext(NonCancellable) {
+                dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+                if (isCancel) {
+                    settleCancelledAudioRow(packId, title)
+                } else {
+                    val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" && f.length() > 0L } ?: emptyArray()
+                    val partialBytes = completedFiles.sumOf { it.length() }
+                    if (partialBytes > 0L) {
+                        val partialPct = ((completedFiles.size * 100) / surah.ayahCount).coerceIn(0, 99)
+                        downloadDao.upsert(
+                            DownloadEntity(
+                                kind = DownloadKind.AUDIO.name,
+                                packId = packId,
+                                title = title,
+                                path = dir.absolutePath,
+                                sizeBytes = partialBytes,
+                                sha256 = "",
+                                status = DownloadStatus.PAUSED.name,
+                                progressPercent = partialPct
+                            )
+                        )
+                    } else {
+                        dir.deleteRecursively()
+                        downloadDao.upsert(
+                            DownloadEntity(
+                                kind = DownloadKind.AUDIO.name,
+                                packId = packId,
+                                title = title,
+                                path = dir.absolutePath,
+                                sizeBytes = 0L,
+                                sha256 = "",
+                                status = DownloadStatus.FAILED.name,
+                                progressPercent = 0
+                            )
+                        )
+                    }
+                }
             }
-            throw ce
-        } catch (e: Exception) {
-            val partialBytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            if (partialBytes > 0L) {
-                val completedFiles = dir.listFiles { f -> f.isFile && f.extension == "mp3" }?.size ?: 0
-                val partialPct = ((completedFiles * 100) / surah.ayahCount).coerceIn(0, 99)
-                downloadDao.upsert(
-                    DownloadEntity(
-                        kind = DownloadKind.AUDIO.name,
-                        packId = packId,
-                        title = title,
-                        path = dir.absolutePath,
-                        sizeBytes = partialBytes,
-                        sha256 = "",
-                        status = DownloadStatus.PAUSED.name,
-                        progressPercent = partialPct
-                    )
-                )
-            } else {
-                dir.deleteRecursively()
-                downloadDao.upsert(
-                    DownloadEntity(
-                        kind = DownloadKind.AUDIO.name,
-                        packId = packId,
-                        title = title,
-                        path = dir.absolutePath,
-                        sizeBytes = 0L,
-                        sha256 = "",
-                        status = DownloadStatus.FAILED.name,
-                        progressPercent = 0
-                    )
-                )
+            if (isCancel) {
+                throw (t as? CancellationException) ?: CancellationException("Download cancelled", t)
             }
-            Result.failure(e)
+            Result.failure(t)
+        } finally {
+            activeCalls.remove(packId)
         }
     }
 
-    private fun downloadWithResume(url: String, partFile: File, targetFile: File) {
+    private suspend fun downloadWithResume(
+        url: String,
+        partFile: File,
+        targetFile: File,
+        trackKeys: List<String>
+    ) {
         if (targetFile.exists() && targetFile.length() > 0L) return
 
         val existingBytes = if (partFile.exists()) partFile.length() else 0L
@@ -333,7 +799,8 @@ class DownloadRepository(
             reqBuilder.header("Range", "bytes=$existingBytes-")
         }
 
-        client.newCall(reqBuilder.build()).execute().use { resp ->
+        val ctx = currentCoroutineContext()
+        executeTrackedCall(trackKeys, reqBuilder.build()) { resp ->
             if (!resp.isSuccessful && resp.code != 206) {
                 throw IllegalStateException("HTTP ${resp.code}")
             }
@@ -343,12 +810,19 @@ class DownloadRepository(
                 body.byteStream().use { input ->
                     val buf = ByteArray(8192)
                     while (true) {
+                        if (trackKeys.any { it in cancelledIds } || !ctx.isActive) {
+                            throw CancellationException("Download cancelled")
+                        }
                         val read = input.read(buf)
                         if (read <= 0) break
                         fos.write(buf, 0, read)
                     }
                 }
             }
+        }
+        if (trackKeys.any { it in cancelledIds } || !ctx.isActive) {
+            partFile.delete()
+            throw CancellationException("Download cancelled")
         }
         if (!partFile.renameTo(targetFile)) {
             partFile.copyTo(targetFile, overwrite = true)
@@ -357,6 +831,7 @@ class DownloadRepository(
     }
 
     suspend fun deleteAudioPack(packId: String) = withContext(Dispatchers.IO) {
+        cancelDownload(packId)
         val parts = packId.split(":")
         if (parts.size == 2) {
             val reciterId = parts[0]
@@ -369,6 +844,7 @@ class DownloadRepository(
     }
 
     suspend fun clearAllAudioCache() = withContext(Dispatchers.IO) {
+        activeJobs.keys.filter { it.contains(":") }.forEach { cancelDownload(it) }
         File(context.filesDir, "audio").deleteRecursively()
         downloadDao.deleteAllOfKind(DownloadKind.AUDIO.name)
     }
@@ -383,8 +859,13 @@ class DownloadRepository(
         if (existing?.status == DownloadStatus.DOWNLOADING.name && activeJobs[pack.id]?.isActive == true) {
             return@withContext Result.success(Unit)
         }
+        val trackKeys = listOf(pack.id)
 
         try {
+            if (pack.id in cancelledIds || !currentCoroutineContext().isActive) {
+                throw CancellationException("Download cancelled")
+            }
+
             downloadDao.upsert(
                 DownloadEntity(
                     kind = kind,
@@ -418,6 +899,8 @@ class DownloadRepository(
 
                     // Download in concurrent waves of 6 chapters for speed while tracking live progress
                     for (wave in (1..114).chunked(6)) {
+                        currentCoroutineContext().ensureActive()
+                        if (pack.id in cancelledIds) throw CancellationException("Download cancelled")
                         coroutineScope {
                             val waveResults = wave.map { surahId ->
                                 async {
@@ -435,6 +918,7 @@ class DownloadRepository(
                                 waveRows.addAll(rowsForSurah)
                                 totalBytesAtomic.addAndGet(bytesForSurah)
                             }
+                            if (pack.id in cancelledIds) throw CancellationException("Download cancelled")
                             if (waveRows.isNotEmpty()) {
                                 downloadDao.insertTranslationAyahs(waveRows)
                                 totalRowsAtomic.addAndGet(waveRows.size)
@@ -465,10 +949,11 @@ class DownloadRepository(
 
                 pack.url.contains("api.alquran.cloud/v1/quran/") -> {
                     val req = Request.Builder().url(pack.url).header("User-Agent", "QuranApp/1.0").build()
-                    val bodyBytes = client.newCall(req).execute().use { resp ->
+                    val bodyBytes = executeTrackedCall(trackKeys, req) { resp ->
                         if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                         resp.body?.bytes() ?: throw IllegalStateException("Empty response")
                     }
+                    currentCoroutineContext().ensureActive()
                     totalBytes = bodyBytes.size.toLong()
                     downloadDao.upsert(
                         DownloadEntity(
@@ -493,6 +978,7 @@ class DownloadRepository(
                     val surahsArr = data.getJSONArray("surahs")
                     val rows = ArrayList<DownloadedTranslationAyahEntity>(6236)
                     for (i in 0 until surahsArr.length()) {
+                        currentCoroutineContext().ensureActive()
                         val sObj = surahsArr.getJSONObject(i)
                         val sId = sObj.getInt("number")
                         val offset = surahOffsets[sId]
@@ -534,10 +1020,11 @@ class DownloadRepository(
 
                 else -> {
                     val request = Request.Builder().url(pack.url).header("User-Agent", "QuranApp/1.0").build()
-                    val bodyBytes = client.newCall(request).execute().use { resp ->
+                    val bodyBytes = executeTrackedCall(trackKeys, request) { resp ->
                         if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                         resp.body?.bytes() ?: throw IllegalStateException("Empty response")
                     }
+                    currentCoroutineContext().ensureActive()
                     totalBytes = bodyBytes.size.toLong()
                     downloadDao.upsert(
                         DownloadEntity(
@@ -586,6 +1073,10 @@ class DownloadRepository(
                 }
             }
 
+            if (pack.id in cancelledIds || !currentCoroutineContext().isActive) {
+                throw CancellationException("Download cancelled")
+            }
+
             downloadDao.upsert(
                 DownloadEntity(
                     kind = kind,
@@ -599,23 +1090,36 @@ class DownloadRepository(
                 )
             )
             Result.success(Unit)
-        } catch (ce: CancellationException) {
-            downloadDao.delete(kind, pack.id)
-            throw ce
-        } catch (e: Exception) {
-            downloadDao.upsert(
-                DownloadEntity(
-                    kind = kind,
-                    packId = pack.id,
-                    title = packTitle,
-                    path = "db:${pack.id}",
-                    sizeBytes = 0L,
-                    sha256 = "",
-                    status = DownloadStatus.FAILED.name,
-                    progressPercent = 0
-                )
-            )
-            Result.failure(e)
+        } catch (t: Throwable) {
+            val isCancel = t is CancellationException ||
+                pack.id in cancelledIds ||
+                !currentCoroutineContext().isActive
+            withContext(NonCancellable) {
+                File(context.cacheDir, "${pack.id}.pack").delete()
+                if (isCancel) {
+                    downloadDao.deleteTranslationPack(pack.id)
+                    downloadDao.delete(kind, pack.id)
+                } else {
+                    downloadDao.upsert(
+                        DownloadEntity(
+                            kind = kind,
+                            packId = pack.id,
+                            title = packTitle,
+                            path = "db:${pack.id}",
+                            sizeBytes = 0L,
+                            sha256 = "",
+                            status = DownloadStatus.FAILED.name,
+                            progressPercent = 0
+                        )
+                    )
+                }
+            }
+            if (isCancel) {
+                throw (t as? CancellationException) ?: CancellationException("Download cancelled", t)
+            }
+            Result.failure(t)
+        } finally {
+            activeCalls.remove(pack.id)
         }
     }
 
@@ -630,9 +1134,10 @@ class DownloadRepository(
         var page = 1
         while (true) {
             currentCoroutineContext().ensureActive()
+            if (packId in cancelledIds) throw CancellationException("Download cancelled")
             val pagedUrl = buildQuranComTafsirPageUrl(baseUrl, surahId, page)
             val req = Request.Builder().url(pagedUrl).header("User-Agent", "QuranApp/1.0").build()
-            val bodyStr = client.newCall(req).execute().use { resp ->
+            val bodyStr = executeTrackedCall(listOf(packId), req) { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 resp.body?.string() ?: throw IllegalStateException("Empty response")
             }
@@ -766,6 +1271,7 @@ class DownloadRepository(
     }
 
     suspend fun deleteTranslationPack(pack: TranslationPack) = withContext(Dispatchers.IO) {
+        cancelDownload(pack.id)
         val kind = if (pack.kind == "TAFSIR") DownloadKind.TAFSIR.name else DownloadKind.TRANSLATION.name
         downloadDao.deleteTranslationPack(pack.id)
         downloadDao.delete(kind, pack.id)
@@ -778,9 +1284,12 @@ class DownloadRepository(
     }
 
     suspend fun clearAllDownloadedPacks() = withContext(Dispatchers.IO) {
+        activeJobs.keys.filter { !it.contains(":") }.forEach { cancelDownload(it) }
+        hdPageManager.clearAll()
         downloadDao.clearAllDownloadedTranslationAyahs()
         downloadDao.deleteAllOfKind(DownloadKind.TRANSLATION.name)
         downloadDao.deleteAllOfKind(DownloadKind.TAFSIR.name)
+        downloadDao.deleteAllOfKind(DownloadKind.HD_PAGES.name)
     }
 
     suspend fun getBundledPagesAndDbSizeBytes(): Long = withContext(Dispatchers.IO) {

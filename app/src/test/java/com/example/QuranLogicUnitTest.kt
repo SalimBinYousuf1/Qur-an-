@@ -4,6 +4,7 @@ import android.view.Surface
 import com.example.data.download.DownloadRepository
 import com.example.data.download.Sha256Verifier
 import com.example.data.quran.CityEntity
+import com.example.data.quran.HdPageManager
 import com.example.data.quran.QuranRepository
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
@@ -14,6 +15,7 @@ import com.example.domain.usecase.PrayerName
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.feature.reader.PageDialMath
 import com.example.sensors.CompassMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -261,5 +263,53 @@ class QuranLogicUnitTest {
         assertEquals("https://api.quran.com/api/v4/tafsirs/169?chapter_number=2&per_page=50&page=3", url)
         assertFalse(url.contains("fields="))
         assertFalse(url.contains("/quran/tafsirs/"))
+    }
+
+    @Test
+    fun `surah names outside mushaf receive full canonical harakat`() {
+        val sampleBare = listOf("الفاتحة", "البقرة", "إبراهيم", "طه", "الرحمن", "الإخلاص", "الناس")
+        val harakatMarks = setOf('\u064E', '\u064F', '\u0650', '\u0651', '\u0652', '\u0670')
+        for (name in sampleBare) {
+            val formatted = ArabicDiacriticsHelper.formatSilkDisplay(name)
+            assertTrue(
+                "Expected harakat on $name, got $formatted",
+                formatted.any { it in harakatMarks }
+            )
+            assertEquals(ArabicNormalizer.normalize(name), ArabicNormalizer.normalize(formatted))
+        }
+    }
+
+    @Test
+    fun `page dial math enforces 5-number fade window and 1 to 604 bounds`() {
+        assertEquals(1f, PageDialMath.tickAlpha(0f), 0.001f)
+        assertEquals(1f, PageDialMath.tickAlpha(1.6f), 0.001f)
+        assertEquals(0.5f, PageDialMath.tickAlpha(2.1f), 0.01f)
+        assertEquals(0f, PageDialMath.tickAlpha(2.6f), 0.001f)
+        assertEquals(0f, PageDialMath.tickAlpha(-3.0f), 0.001f)
+
+        assertEquals(1, PageDialMath.stepBackward(1))
+        assertEquals(9, PageDialMath.stepBackward(10))
+        assertEquals(604, PageDialMath.stepForward(604))
+        assertEquals(11, PageDialMath.stepForward(10))
+
+        assertEquals(1, PageDialMath.snapTargetPage(-5f))
+        assertEquals(604, PageDialMath.snapTargetPage(700f))
+        assertEquals(302, PageDialMath.snapTargetPage(302.4f))
+    }
+
+    @Test
+    fun `hd page manager builds width_1920 urls and validates png headers`() {
+        assertEquals(
+            "https://files.quran.app/hafs/madani/width_1920/page001.png",
+            HdPageManager.hdPageUrl(1)
+        )
+        assertEquals(
+            "https://files.quran.app/hafs/madani/width_1920/page604.png",
+            HdPageManager.hdPageUrl(604)
+        )
+        val validPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00)
+        val invalidHtml = "<html/>".encodeToByteArray()
+        assertTrue(HdPageManager.hasPngMagicHeader(validPng))
+        assertFalse(HdPageManager.hasPngMagicHeader(invalidHtml))
     }
 }

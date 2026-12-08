@@ -1,11 +1,13 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import com.example.R
 
@@ -22,7 +24,7 @@ val InterFamily = FontFamily(
 
 val AmiriFamily = FontFamily(
     Font(R.font.amiri, FontWeight.Normal),
-    Font(R.font.amiri, FontWeight.Bold)
+    Font(R.font.amiri_bold, FontWeight.Bold)
 )
 
 val AmiriQuranFamily = FontFamily(
@@ -32,6 +34,9 @@ val AmiriQuranFamily = FontFamily(
 val CrimsonProItalicFamily = FontFamily(
     Font(R.font.crimson_pro, FontWeight.Normal, FontStyle.Italic)
 )
+
+@Suppress("DEPRECATION")
+private val ArabicPlatformStyle = PlatformTextStyle(includeFontPadding = true)
 
 object QuranTypographyTokens {
     val DisplayLatin = TextStyle(
@@ -43,8 +48,10 @@ object QuranTypographyTokens {
     val Calligraphy = TextStyle(
         fontFamily = AmiriQuranFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 44.sp,
-        lineHeight = 68.sp
+        fontSize = 42.sp,
+        lineHeight = 76.sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
     )
     val Greeting = TextStyle(
         fontFamily = InterFamily,
@@ -85,14 +92,18 @@ object QuranTypographyTokens {
     val ArabicListName = TextStyle(
         fontFamily = AmiriFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 18.sp,
-        lineHeight = 32.sp
+        fontSize = 20.sp,
+        lineHeight = 38.sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
     )
     fun quranText(sizeSp: Int) = TextStyle(
         fontFamily = AmiriQuranFamily,
         fontWeight = FontWeight.Normal,
         fontSize = sizeSp.sp,
-        lineHeight = (sizeSp * 1.98f).sp
+        lineHeight = (sizeSp * 2.12f).sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
     )
     fun translationText(sizeSp: Int = 16) = TextStyle(
         fontFamily = InterFamily,

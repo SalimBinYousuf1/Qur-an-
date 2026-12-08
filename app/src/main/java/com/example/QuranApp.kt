@@ -29,8 +29,11 @@ class AppContainer(application: Application) {
         QuranRepository(application, quranDatabase, userDatabase)
     }
     val userRepository: UserRepository by lazy { UserRepository(userDatabase) }
+    val hdPageManager: com.example.data.quran.HdPageManager by lazy {
+        com.example.data.quran.HdPageManager(application)
+    }
     val downloadRepository: DownloadRepository by lazy {
-        DownloadRepository(application, userDatabase.downloadDao(), quranRepository, catalogRepository, preferences)
+        DownloadRepository(application, userDatabase.downloadDao(), quranRepository, catalogRepository, preferences, hdPageManager)
     }
     val compassSensor: CompassSensor by lazy { CompassSensor(application) }
     val locationSource: LocationSource by lazy { LocationSource(application) }

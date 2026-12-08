@@ -12,6 +12,7 @@ import com.example.data.quran.AyahEntity
 import com.example.data.quran.AyahWithTranslation
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.TranslationPack
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -268,7 +269,7 @@ class ReaderViewModel(
             val bm = container.userRepository.isAyahBookmarked(ayah.globalIndex)
             val note = container.userRepository.getNoteForAyah(ayah.globalIndex)?.text
             val surahName = if (_uiState.value.settings.language == "ar") {
-                surah?.nameArabic ?: ""
+                surah?.nameArabic?.let { ArabicDiacriticsHelper.formatSilkDisplay(it) } ?: ""
             } else {
                 surah?.nameTransliteration ?: ""
             }
@@ -434,7 +435,7 @@ class ReaderViewModel(
         }
         val surah = _uiState.value.allSurahs.firstOrNull { it.id == ayah.surahId }
         val surahName = if (_uiState.value.settings.language == "ar") {
-            surah?.nameArabic ?: ""
+            surah?.nameArabic?.let { ArabicDiacriticsHelper.formatSilkDisplay(it) } ?: ""
         } else {
             surah?.nameTransliteration ?: ""
         }
@@ -490,56 +491,43 @@ class ReaderViewModel(
         val current = _uiState.value.tafsirSheet ?: return
         if (current.isOfflinePackInstalled || current.isDownloadingPack) return
         val pack = current.selectedPack
-        val job = viewModelScope.launch {
-            val check = container.downloadRepository.checkNetworkPermission()
-            if (check != NetworkCheckResult.OK) {
-                val msg = if (check == NetworkCheckResult.OFFLINE) {
-                    "Connect to the internet to download this tafsir."
-                } else {
-                    "Wi-Fi required by Settings. Allow mobile data in Settings to download."
-                }
-                _uiState.value = _uiState.value.copy(
-                    tafsirSheet = _uiState.value.tafsirSheet?.copy(downloadError = msg)
-                )
-                return@launch
-            }
-            _uiState.value = _uiState.value.copy(
-                tafsirSheet = _uiState.value.tafsirSheet?.copy(
-                    isDownloadingPack = true,
-                    downloadProgress = 1,
-                    downloadError = null
-                )
+        _uiState.value = _uiState.value.copy(
+            tafsirSheet = current.copy(
+                isDownloadingPack = true,
+                downloadProgress = 1,
+                downloadError = null
             )
-            val res = container.downloadRepository.downloadTranslationPack(pack)
-            val latestSheet = _uiState.value.tafsirSheet
-            if (res.isSuccess) {
+        )
+        container.downloadRepository.startTranslationPackDownload(
+            pack = pack,
+            onComplete = { res ->
+                val latestSheet = _uiState.value.tafsirSheet
                 if (latestSheet != null && latestSheet.selectedPack.id == pack.id) {
-                    _uiState.value = _uiState.value.copy(
-                        tafsirSheet = latestSheet.copy(
-                            isDownloadingPack = false,
-                            downloadProgress = 100,
-                            isOfflinePackInstalled = true,
-                            downloadError = null
+                    if (res.isSuccess) {
+                        _uiState.value = _uiState.value.copy(
+                            tafsirSheet = latestSheet.copy(
+                                isDownloadingPack = false,
+                                downloadProgress = 100,
+                                isOfflinePackInstalled = true,
+                                downloadError = null
+                            )
                         )
-                    )
-                    retryTafsirLoad()
-                }
-            } else {
-                val errMsg = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                    ?: "Download failed. Check connection and try again."
-                if (latestSheet != null && latestSheet.selectedPack.id == pack.id) {
-                    _uiState.value = _uiState.value.copy(
-                        tafsirSheet = latestSheet.copy(
-                            isDownloadingPack = false,
-                            downloadProgress = 0,
-                            isOfflinePackInstalled = false,
-                            downloadError = errMsg
+                        retryTafsirLoad()
+                    } else {
+                        val errMsg = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                            ?: "Download failed. Check connection and try again."
+                        _uiState.value = _uiState.value.copy(
+                            tafsirSheet = latestSheet.copy(
+                                isDownloadingPack = false,
+                                downloadProgress = 0,
+                                isOfflinePackInstalled = false,
+                                downloadError = errMsg
+                            )
                         )
-                    )
+                    }
                 }
             }
-        }
-        container.downloadRepository.registerJob(pack.id, job)
+        )
     }
 
     fun cancelTafsirDownload() {
@@ -548,7 +536,8 @@ class ReaderViewModel(
         _uiState.value = _uiState.value.copy(
             tafsirSheet = current.copy(
                 isDownloadingPack = false,
-                downloadProgress = 0
+                downloadProgress = 0,
+                downloadError = null
             )
         )
     }
@@ -559,7 +548,7 @@ class ReaderViewModel(
             val surah = _uiState.value.allSurahs.firstOrNull { it.id == ayah.surahId }
                 ?: container.quranRepository.getSurah(ayah.surahId)
             val surahName = if (_uiState.value.settings.language == "ar") {
-                surah?.nameArabic ?: ""
+                surah?.nameArabic?.let { ArabicDiacriticsHelper.formatSilkDisplay(it) } ?: ""
             } else {
                 surah?.nameTransliteration ?: ""
             }

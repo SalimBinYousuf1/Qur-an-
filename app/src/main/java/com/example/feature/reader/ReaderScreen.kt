@@ -9,11 +9,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.WindowManager
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,6 +86,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,13 +106,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.AppContainer
 import com.example.R
 import com.example.data.prefs.ReadingMode
 import com.example.data.quran.AyahBoxEntity
 import com.example.data.quran.AyahWithTranslation
+import com.example.data.quran.HdPageManager
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
@@ -124,7 +132,6 @@ import com.example.ui.theme.PaperLight
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.ReaderNightNeutral
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -154,6 +161,13 @@ fun ReaderScreen(
     val configuration = LocalConfiguration.current
     val isLandscapeNow = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var requestedLandscape by rememberSaveable { mutableStateOf(false) }
+    var pageDialOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.barsVisible, state.settings.readingMode) {
+        if (!state.barsVisible || state.settings.readingMode != ReadingMode.MUSHAF) {
+            pageDialOpen = false
+        }
+    }
 
     // Keep screen on while reader is open if setting is enabled (Section 6)
     DisposableEffect(state.settings.keepScreenOn, activity) {
@@ -248,7 +262,7 @@ fun ReaderScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 6.dp)
                 ) {
                     val isWideViewport = maxWidth > maxHeight
                     val isLandscapeTwoPage = state.settings.twoPageLandscape && isWideViewport
@@ -303,6 +317,7 @@ fun ReaderScreen(
                                         boxes = leftBoxes,
                                         highlightedAyahGlobal = highlightedGlobal,
                                         isNight = isNight,
+                                        hdPageManager = container.hdPageManager,
                                         onToggleBars = { viewModel.toggleBars() },
                                         onTapPageNormalized = { nx, ny ->
                                             if (!viewModel.selectAyahByTapOnPage(leftPage, nx, ny)) {
@@ -322,6 +337,7 @@ fun ReaderScreen(
                                             boxes = rightBoxes,
                                             highlightedAyahGlobal = highlightedGlobal,
                                             isNight = isNight,
+                                            hdPageManager = container.hdPageManager,
                                             onToggleBars = { viewModel.toggleBars() },
                                             onTapPageNormalized = { nx, ny ->
                                                 if (!viewModel.selectAyahByTapOnPage(rightPage, nx, ny)) {
@@ -359,7 +375,7 @@ fun ReaderScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                        .padding(horizontal = 2.dp, vertical = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val pageCardModifier = if (isWideViewport) {
@@ -372,6 +388,7 @@ fun ReaderScreen(
                                         boxes = boxes,
                                         highlightedAyahGlobal = highlighted,
                                         isNight = isNight,
+                                        hdPageManager = container.hdPageManager,
                                         onToggleBars = { viewModel.toggleBars() },
                                         onTapPageNormalized = { nx, ny ->
                                             if (!viewModel.selectAyahByTap(nx, ny)) {
@@ -410,7 +427,18 @@ fun ReaderScreen(
                 )
             }
 
-            // Bottom center page pill while bars are visible
+            // Tap anywhere outside the open mini arc dial to close it smoothly
+            if (pageDialOpen && state.barsVisible && state.settings.readingMode == ReadingMode.MUSHAF) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { pageDialOpen = false })
+                        }
+                )
+            }
+
+            // Bottom center page trigger + hold-to-open 5-number mini rotary arc dial
             AnimatedVisibility(
                 visible = state.barsVisible && state.settings.readingMode == ReadingMode.MUSHAF,
                 enter = fadeIn(),
@@ -418,30 +446,20 @@ fun ReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 96.dp)
+                    .padding(bottom = 92.dp)
             ) {
-                val pillFill = if (isNight) barBg else colors.surface
-                val pillBorder = if (isNight) barDivider else colors.divider
-                Box(
-                    modifier = Modifier.quranOuterShadow(cornerRadius = 20.dp, isDark = isNight)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = pillFill,
-                        border = BorderStroke(1.dp, pillBorder),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
-                    ) {
-                        Text(
-                            text = formatNumber(state.currentPage, isArabic),
-                            style = QuranTypographyTokens.Caption,
-                            color = if (isNight) GoldAccent else colors.primary,
-                            modifier = Modifier
-                                .background(pillFill)
-                                .padding(horizontal = 14.dp, vertical = 5.dp)
-                        )
-                    }
-                }
+                PageArcDial(
+                    currentPage = state.currentPage,
+                    arcOpen = pageDialOpen,
+                    onArcOpenChange = { pageDialOpen = it },
+                    onPageSelected = { selectedPage ->
+                        if (selectedPage in 1..604) {
+                            viewModel.onPageSelected(selectedPage)
+                        }
+                    },
+                    isNight = isNight,
+                    isArabic = isArabic
+                )
             }
 
             // Top Bar (56dp + statusBarsPadding) — Solid Opaque Bar
@@ -452,7 +470,8 @@ fun ReaderScreen(
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
                 val surahTitle = state.currentSurah?.let {
-                    if (isArabic) it.nameArabic else it.nameTransliteration
+                    if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic)
+                    else it.nameTransliteration
                 } ?: ""
                 val topBarFill = barBg
 
@@ -830,26 +849,48 @@ private fun MushafPageCard(
     boxes: List<AyahBoxEntity>,
     highlightedAyahGlobal: Int?,
     isNight: Boolean,
+    hdPageManager: HdPageManager,
     onToggleBars: () -> Unit,
     onTapPageNormalized: (Float, Float) -> Unit,
     onLongPressNormalized: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val hdVersion by hdPageManager.cachedVersion.collectAsStateWithLifecycle()
+    val hdFile = remember(page, hdVersion) { hdPageManager.cachedFileOrNull(page) }
     val assetUri = "file:///android_asset/pages/page${page.toString().padStart(3, '0')}.png"
     var scale by remember(page) { mutableFloatStateOf(1f) }
     var offset by remember(page) { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    var loadError by remember(page) { mutableStateOf(false) }
     var retryTick by remember(page) { mutableStateOf(0) }
+
+    LaunchedEffect(page) {
+        hdPageManager.ensurePageAndPrefetch(page)
+    }
+
+    // Crisp ink enhancement so calligraphic strokes and diacritics (zabar/zeer/paesh) stand out sharply
+    val crispInkColorFilter = remember {
+        val contrast = 1.10f
+        val bias = -10f
+        ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, bias,
+                    0f, contrast, 0f, 0f, bias,
+                    0f, 0f, contrast, 0f, bias,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+    }
 
     Box(
         modifier = modifier
             .aspectRatio(1024f / 1656f)
             .background(PaperLight)
-            .border(1.5.dp, GoldAccent.copy(alpha = 0.65f))
-            .padding(4.dp)
-            .border(0.8.dp, GoldAccent.copy(alpha = 0.45f))
+            .border(1.2.dp, GoldAccent.copy(alpha = 0.65f))
+            .padding(2.dp)
+            .border(0.7.dp, GoldAccent.copy(alpha = 0.42f))
             .onSizeChanged { boxSize = it }
             .pointerInput(page) {
                 detectTapGestures(
@@ -867,7 +908,7 @@ private fun MushafPageCard(
                             scale = 1f
                             offset = Offset.Zero
                         } else {
-                            scale = 2f
+                            scale = 2.2f
                         }
                     },
                     onLongPress = { tapOffset ->
@@ -888,7 +929,7 @@ private fun MushafPageCard(
                         if (pointerCount >= 2 || scale > 1.02f) {
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
-                            val newScale = (scale * zoomChange).coerceIn(1f, 3f)
+                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
                             scale = newScale
                             if (newScale > 1.02f) {
                                 val maxOffsetX = (boxSize.width * (newScale - 1f)) / 2f
@@ -917,7 +958,45 @@ private fun MushafPageCard(
                     translationY = offset.y
                 }
         ) {
-            if (loadError) {
+            val assetRequest = remember(page, retryTick) {
+                ImageRequest.Builder(context)
+                    .data(assetUri)
+                    .size(coil.size.Size.ORIGINAL)
+                    .precision(Precision.EXACT)
+                    .allowHardware(false)
+                    .bitmapConfig(Bitmap.Config.ARGB_8888)
+                    .crossfade(false)
+                    .build()
+            }
+            val hdRequest = remember(hdFile?.absolutePath) {
+                hdFile?.let { file ->
+                    ImageRequest.Builder(context)
+                        .data(file)
+                        .size(coil.size.Size.ORIGINAL)
+                        .precision(Precision.EXACT)
+                        .allowHardware(false)
+                        .bitmapConfig(Bitmap.Config.ARGB_8888)
+                        .crossfade(false)
+                        .build()
+                }
+            }
+            val assetPainter = rememberAsyncImagePainter(
+                model = assetRequest,
+                filterQuality = FilterQuality.High
+            )
+            val hdPainter = hdRequest?.let { req ->
+                rememberAsyncImagePainter(
+                    model = req,
+                    filterQuality = FilterQuality.High
+                )
+            }
+            val activePainter = if (hdPainter != null && hdPainter.state is AsyncImagePainter.State.Success) {
+                hdPainter
+            } else {
+                assetPainter
+            }
+
+            if (activePainter.state is AsyncImagePainter.State.Error) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -934,27 +1013,20 @@ private fun MushafPageCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     QuranPrimaryButton(
                         text = stringResource(R.string.action_retry),
-                        onClick = {
-                            loadError = false
-                            retryTick++
-                        }
+                        onClick = { retryTick++ }
                     )
                 }
             } else {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data("$assetUri?retry=$retryTick")
-                        .build(),
+                if (activePainter.state is AsyncImagePainter.State.Loading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(strokeWidth = 2.dp)
+                    }
+                }
+                Image(
+                    painter = activePainter,
                     contentDescription = "Quran page $page",
                     contentScale = ContentScale.Fit,
-                    loading = {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(strokeWidth = 2.dp)
-                        }
-                    },
-                    error = {
-                        loadError = true
-                    },
+                    colorFilter = crispInkColorFilter,
                     modifier = Modifier.fillMaxSize()
                 )
             }

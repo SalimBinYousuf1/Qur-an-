@@ -129,7 +129,7 @@ fun ReaderMoreBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val assetName = "file:///android_asset/pages/page${state.currentPage.toString().padStart(3, '0')}.png"
     val surahName = state.currentSurah?.let {
-        if (isArabic) it.nameArabic else it.nameTransliteration
+        if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic) else it.nameTransliteration
     } ?: ""
 
     QuranOpaqueBottomSheet(

@@ -52,7 +52,7 @@ data class ProgressEntity(
 )
 
 enum class DownloadKind {
-    AUDIO, TRANSLATION, TAFSIR
+    AUDIO, TRANSLATION, TAFSIR, HD_PAGES
 }
 
 enum class DownloadStatus {
