@@ -101,6 +101,7 @@ import com.example.data.prefs.QuranFontSize
 import com.example.data.prefs.ReadingMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.TimeFormatSetting
+import com.example.data.prefs.UiStyle
 import com.example.data.prefs.UserSettings
 import com.example.data.user.DownloadKind
 import com.example.data.user.DownloadStatus
@@ -119,8 +120,10 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -283,14 +286,19 @@ fun SettingsScreen(
                             .align(Alignment.CenterHorizontally)
                             .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                            .background(
+                                when {
+                                    colors.isRainGlass || colors.isClassic -> colors.chip
+                                    else -> neumorphicRecessedColor(colors)
+                                }
+                            )
                             .then(
-                                if (!colors.isRainGlass) {
+                                if (!colors.isRainGlass && !colors.isClassic) {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 18.dp,
                                         isDark = colors.isDark,
                                         offset = 3.5.dp,
-                                        blurRadius = 7.dp
+                                        blurRadius = 6.dp
                                     )
                                 } else {
                                     Modifier
@@ -353,12 +361,12 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .then(
-                                    if (!colors.isRainGlass) {
+                                    if (!colors.isRainGlass && !colors.isClassic) {
                                         Modifier.neumorphicExtruded(
                                             cornerRadius = 28.dp,
                                             isDark = colors.isDark,
-                                            offset = 4.dp,
-                                            blurRadius = 8.dp
+                                            offset = 3.5.dp,
+                                            blurRadius = 6.5.dp
                                         )
                                     } else {
                                         Modifier
@@ -368,14 +376,11 @@ fun SettingsScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = colors.surface,
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    when {
-                                        colors.isRainGlass -> Color(0x528BB8F0)
-                                        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-                                        else -> Color.White.copy(alpha = 0.6f)
-                                    }
-                                ),
+                                border = when {
+                                    colors.isRainGlass -> BorderStroke(0.75.dp, Color(0x528BB8F0))
+                                    colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
+                                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                                },
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 Image(
@@ -426,6 +431,21 @@ fun SettingsScreen(
                         value = themeValue,
                         onClick = { pickerDialog = "theme" },
                         modifier = Modifier.testTag("setting_theme")
+                    )
+                    SettingsDivider()
+                }
+                val uiStyleTitle = stringResource(R.string.setting_ui_style)
+                val uiStyleValue = when (settings.uiStyle) {
+                    UiStyle.CLASSIC -> stringResource(R.string.ui_style_classic)
+                    UiStyle.SOFT_NEUMORPHIC -> stringResource(R.string.ui_style_soft_neumorphic)
+                }
+                if (matchesFilter("UI Style Classic Soft Neumorphic", uiStyleTitle)) {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Palette,
+                        label = uiStyleTitle,
+                        value = uiStyleValue,
+                        onClick = { pickerDialog = "ui_style" },
+                        modifier = Modifier.testTag("setting_ui_style")
                     )
                     SettingsDivider()
                 }
@@ -746,6 +766,16 @@ fun SettingsScreen(
             ),
             selected = settings.themeMode,
             onSelect = { m -> scope.launch { container.preferences.setThemeMode(m) }; pickerDialog = null },
+            onDismiss = { pickerDialog = null }
+        )
+        "ui_style" -> OptionPickerDialog(
+            title = stringResource(R.string.setting_ui_style),
+            options = listOf(
+                UiStyle.CLASSIC to stringResource(R.string.ui_style_classic),
+                UiStyle.SOFT_NEUMORPHIC to stringResource(R.string.ui_style_soft_neumorphic)
+            ),
+            selected = settings.uiStyle,
+            onSelect = { s -> scope.launch { container.preferences.setUiStyle(s) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "font_size" -> OptionPickerDialog(

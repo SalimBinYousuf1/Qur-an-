@@ -5,6 +5,7 @@ import com.example.data.prefs.QuranFontSize
 import com.example.data.prefs.ReadingMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.TimeFormatSetting
+import com.example.data.prefs.UiStyle
 import com.example.data.prefs.UserSettings
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -189,6 +190,7 @@ class UserRepository(private val db: UserDatabase) {
             val restored = parseSettingsFromJson(settingsObj)
             preferences.setLanguage(restored.language)
             preferences.setThemeMode(restored.themeMode)
+            preferences.setUiStyle(restored.uiStyle)
             preferences.setFontSize(restored.fontSize)
             preferences.setReadingMode(restored.readingMode)
             preferences.setTwoPageLandscape(restored.twoPageLandscape)
@@ -270,6 +272,7 @@ class UserRepository(private val db: UserDatabase) {
                 root.put("settings", JSONObject().apply {
                     put("language", settings.language)
                     put("themeMode", settings.themeMode.name)
+                    put("uiStyle", settings.uiStyle.name)
                     put("fontSize", settings.fontSize.name)
                     put("readingMode", settings.readingMode.name)
                     put("twoPageLandscape", settings.twoPageLandscape)
@@ -315,6 +318,7 @@ class UserRepository(private val db: UserDatabase) {
             return defaults.copy(
                 language = obj.optString("language", defaults.language),
                 themeMode = runCatching { ThemeMode.valueOf(obj.optString("themeMode", defaults.themeMode.name)) }.getOrDefault(defaults.themeMode),
+                uiStyle = runCatching { UiStyle.valueOf(obj.optString("uiStyle", defaults.uiStyle.name)) }.getOrDefault(defaults.uiStyle),
                 fontSize = runCatching { QuranFontSize.valueOf(obj.optString("fontSize", defaults.fontSize.name)) }.getOrDefault(defaults.fontSize),
                 readingMode = runCatching { ReadingMode.valueOf(obj.optString("readingMode", defaults.readingMode.name)) }.getOrDefault(defaults.readingMode),
                 twoPageLandscape = obj.optBoolean("twoPageLandscape", defaults.twoPageLandscape),

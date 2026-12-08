@@ -96,6 +96,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.AppContainer
 import com.example.R
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.UiStyle
 import com.example.data.prefs.UserSettings
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
@@ -105,13 +106,17 @@ import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
+import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.nextThemeOnSwipeLeft
+import com.example.ui.theme.toggleUiStyleOnSwipeRight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -171,6 +176,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun toggleUiStyleOnSwipeRight(onApplied: (UiStyle) -> Unit) {
+        val current = uiState.value.settings.uiStyle
+        val next = toggleUiStyleOnSwipeRight(current)
+        viewModelScope.launch {
+            container.preferences.setUiStyle(next)
+            onApplied(next)
+        }
+    }
+
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = HomeViewModel(container) as T
@@ -202,12 +216,14 @@ fun HomeScreen(
 
     var showOpenTooltip by remember { mutableStateOf(false) }
     var bannerThemeMode by remember { mutableStateOf<ThemeMode?>(null) }
+    var bannerUiStyle by remember { mutableStateOf<UiStyle?>(null) }
     var bannerTriggerCount by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(bannerTriggerCount) {
         if (bannerTriggerCount > 0) {
             delay(1700L)
             bannerThemeMode = null
+            bannerUiStyle = null
         }
     }
 
@@ -243,7 +259,16 @@ fun HomeScreen(
                                 triggeredForGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.cycleThemeOnSwipeLeft(systemDark) { nextMode ->
+                                    bannerUiStyle = null
                                     bannerThemeMode = nextMode
+                                    bannerTriggerCount += 1
+                                }
+                            } else if (cumulativeDragX >= swipeThresholdPx) {
+                                triggeredForGesture = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleUiStyleOnSwipeRight { nextStyle ->
+                                    bannerThemeMode = null
+                                    bannerUiStyle = nextStyle
                                     bannerTriggerCount += 1
                                 }
                             }
@@ -312,21 +337,22 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val rimColor = when {
-                                    colors.isRainGlass -> Color(0x528BB8F0)
-                                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-                                    else -> Color.White.copy(alpha = 0.55f)
+                                val isNeu = !colors.isRainGlass && !colors.isClassic
+                                val rimBorder = when {
+                                    colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+                                    colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
+                                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                                 }
                                 Box(
                                     modifier = Modifier
                                         .size(QuranDimens.IconCircleSize)
                                         .then(
-                                            if (!colors.isRainGlass) {
+                                            if (isNeu) {
                                                 Modifier.neumorphicExtruded(
                                                     cornerRadius = 22.dp,
                                                     isDark = colors.isDark,
-                                                    offset = 4.dp,
-                                                    blurRadius = 8.dp
+                                                    offset = 3.dp,
+                                                    blurRadius = 5.5.dp
                                                 )
                                             } else {
                                                 Modifier
@@ -336,8 +362,8 @@ fun HomeScreen(
                                     Surface(
                                         shape = CircleShape,
                                         color = colors.surface,
-                                        border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
-                                        shadowElevation = 0.dp,
+                                        border = rimBorder,
+                                        shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                                         tonalElevation = 0.dp,
                                         modifier = Modifier.fillMaxSize()
                                     ) {
@@ -397,10 +423,11 @@ fun HomeScreen(
                     "Al-Fatiha"
                 }
 
-                val cardRim = when {
-                    colors.isRainGlass -> Color(0x528BB8F0)
-                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-                    else -> Color.White.copy(alpha = 0.55f)
+                val isNeu = !colors.isRainGlass && !colors.isClassic
+                val cardBorder = when {
+                    colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+                    colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
+                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                 }
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -413,8 +440,13 @@ fun HomeScreen(
                             .padding(horizontal = horizontalPad)
                             .padding(top = 12.dp)
                             .then(
-                                if (!colors.isRainGlass) {
-                                    Modifier.neumorphicExtruded(cornerRadius = 24.dp, isDark = colors.isDark)
+                                if (isNeu) {
+                                    Modifier.neumorphicExtruded(
+                                        cornerRadius = 24.dp,
+                                        isDark = colors.isDark,
+                                        offset = 5.dp,
+                                        blurRadius = 9.dp
+                                    )
                                 } else {
                                     Modifier
                                 }
@@ -432,14 +464,20 @@ fun HomeScreen(
                             shape = RoundedCornerShape(24.dp),
                             color = colors.surface,
                             contentColor = colors.textPrimary,
-                            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, cardRim),
-                            shadowElevation = 0.dp,
+                            border = cardBorder,
+                            shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                             tonalElevation = 0.dp
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
+                                    .then(
+                                        when {
+                                            isNeu -> Modifier.background(neumorphicFaceBrush(colors))
+                                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                                            else -> Modifier
+                                        }
+                                    )
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -496,8 +534,8 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(QuranDimens.PlayButtonSize)
                                         .then(
-                                            if (playEnabled && !colors.isRainGlass) {
-                                                Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.16f)
+                                            if (playEnabled && !colors.isRainGlass && !colors.isClassic) {
+                                                Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.12f)
                                             } else {
                                                 Modifier
                                             }
@@ -714,9 +752,9 @@ fun HomeScreen(
             }
         }
 
-        // Non-overlapping auto-dismissing theme toast indicator near top below app bar
+        // Non-overlapping auto-dismissing theme/style toast indicator near top below app bar
         AnimatedVisibility(
-            visible = bannerThemeMode != null,
+            visible = bannerThemeMode != null || bannerUiStyle != null,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
             modifier = Modifier
@@ -724,12 +762,23 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .padding(top = QuranDimens.TopBarHeight + 8.dp, start = 20.dp, end = 20.dp)
         ) {
-            val mode = bannerThemeMode
-            val themeLabel = when (mode) {
-                ThemeMode.LIGHT -> stringResource(R.string.theme_light)
-                ThemeMode.DARK -> stringResource(R.string.theme_dark)
-                ThemeMode.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
-                ThemeMode.SYSTEM, null -> stringResource(R.string.theme_system)
+            val bannerText = when {
+                bannerUiStyle != null -> {
+                    val styleLabel = when (bannerUiStyle) {
+                        UiStyle.CLASSIC -> stringResource(R.string.ui_style_classic)
+                        UiStyle.SOFT_NEUMORPHIC, null -> stringResource(R.string.ui_style_soft_neumorphic)
+                    }
+                    stringResource(R.string.ui_style_switched_format, styleLabel)
+                }
+                else -> {
+                    val themeLabel = when (bannerThemeMode) {
+                        ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                        ThemeMode.DARK -> stringResource(R.string.theme_dark)
+                        ThemeMode.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
+                        ThemeMode.SYSTEM, null -> stringResource(R.string.theme_system)
+                    }
+                    stringResource(R.string.theme_switched_format, themeLabel)
+                }
             }
             val bannerBg = if (colors.isRainGlass) colors.sheetSurface else colors.surface
             val bannerBorder = if (colors.isRainGlass) colors.primary.copy(alpha = 0.72f) else colors.primary.copy(alpha = 0.45f)
@@ -737,7 +786,7 @@ fun HomeScreen(
                 shape = RoundedCornerShape(50),
                 color = bannerBg.copy(alpha = 1f),
                 border = BorderStroke(1.dp, bannerBorder),
-                shadowElevation = 10.dp,
+                shadowElevation = 8.dp,
                 tonalElevation = 0.dp,
                 modifier = Modifier.testTag("home_theme_swipe_banner")
             ) {
@@ -755,7 +804,7 @@ fun HomeScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = stringResource(R.string.theme_switched_format, themeLabel),
+                        text = bannerText,
                         style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -775,22 +824,23 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .padding(end = horizontalPad, bottom = bottomChromePad + 14.dp)
         ) {
+            val isNeu = !colors.isRainGlass && !colors.isClassic
             val fabBg = if (colors.isRainGlass) colors.sheetSurface.copy(alpha = 1f) else colors.surface
             val fabBorder = when {
-                colors.isRainGlass -> colors.primary.copy(alpha = 0.65f)
-                colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.75f)
-                else -> Color.White.copy(alpha = 0.75f)
+                colors.isRainGlass -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
+                colors.isClassic -> BorderStroke(1.dp, colors.divider)
+                else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
             }
             Box(
                 modifier = Modifier
                     .size(50.dp)
                     .then(
-                        if (!colors.isRainGlass) {
+                        if (isNeu) {
                             Modifier.neumorphicExtruded(
                                 cornerRadius = 25.dp,
                                 isDark = colors.isDark,
-                                offset = 4.dp,
-                                blurRadius = 9.dp
+                                offset = 3.5.dp,
+                                blurRadius = 6.5.dp
                             )
                         } else {
                             Modifier
@@ -802,8 +852,8 @@ fun HomeScreen(
                     shape = CircleShape,
                     color = fabBg,
                     contentColor = colors.primary,
-                    border = BorderStroke(1.dp, fabBorder),
-                    shadowElevation = if (colors.isRainGlass) 10.dp else 0.dp,
+                    border = fabBorder,
+                    shadowElevation = if (colors.isRainGlass || colors.isClassic) 6.dp else 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxSize()
@@ -812,7 +862,13 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (!colors.isRainGlass) Modifier.background(fabBg) else Modifier),
+                            .then(
+                                when {
+                                    isNeu -> Modifier.background(neumorphicFaceBrush(colors, fabBg))
+                                    !colors.isRainGlass -> Modifier.background(fabBg)
+                                    else -> Modifier
+                                }
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -836,17 +892,18 @@ private fun QuickAccessTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isRainGlass && !colors.isClassic
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed) 0.965f else 1f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "quick_tile_scale"
     )
-    val rimColor = when {
-        colors.isRainGlass -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val tileBorder = when {
+        colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+        colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     BoxWithConstraints(
         modifier = modifier
@@ -856,12 +913,12 @@ private fun QuickAccessTile(
                 scaleY = scale
             }
             .then(
-                if (!colors.isRainGlass) {
+                if (isNeu) {
                     Modifier.neumorphicExtruded(
                         cornerRadius = 22.dp,
                         isDark = colors.isDark,
-                        offset = 4.5.dp,
-                        blurRadius = 9.5.dp,
+                        offset = 4.dp,
+                        blurRadius = 7.dp,
                         strength = if (pressed) 0f else 1f
                     )
                 } else {
@@ -883,21 +940,28 @@ private fun QuickAccessTile(
             shape = RoundedCornerShape(22.dp),
             color = colors.surface,
             contentColor = colors.textPrimary,
-            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
-            shadowElevation = 0.dp,
+            border = tileBorder,
+            shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
                     .then(
-                        if (pressed && !colors.isRainGlass) {
+                        when {
+                            isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
+                            isNeu -> Modifier.background(neumorphicFaceBrush(colors))
+                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                            else -> Modifier
+                        }
+                    )
+                    .then(
+                        if (pressed && isNeu) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 22.dp,
                                 isDark = colors.isDark,
-                                offset = 4.dp,
-                                blurRadius = 8.dp
+                                offset = 3.dp,
+                                blurRadius = 5.5.dp
                             )
                         } else {
                             Modifier
@@ -911,14 +975,19 @@ private fun QuickAccessTile(
                     modifier = Modifier
                         .size(circleSize)
                         .clip(CircleShape)
-                        .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                        .background(
+                            when {
+                                colors.isRainGlass || colors.isClassic -> colors.primarySoft
+                                else -> neumorphicRecessedColor(colors)
+                            }
+                        )
                         .then(
-                            if (!colors.isRainGlass) {
+                            if (isNeu) {
                                 Modifier.neumorphicInset(
                                     cornerRadius = circleSize / 2,
                                     isDark = colors.isDark,
                                     offset = 3.dp,
-                                    blurRadius = 6.dp
+                                    blurRadius = 5.dp
                                 )
                             } else {
                                 Modifier

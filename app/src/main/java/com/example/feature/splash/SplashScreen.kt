@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.AppContainer
 import com.example.R
+import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -167,22 +168,19 @@ fun SplashScreen(
                     .fillMaxWidth(0.84f)
                     .height(216.dp)
                     .then(
-                        if (colors.isRainGlass) Modifier
+                        if (colors.isRainGlass || colors.isClassic) Modifier
                         else Modifier.neumorphicExtruded(cornerRadius = 26.dp, isDark = colors.isDark)
                     )
             ) {
                 Surface(
                     shape = RoundedCornerShape(26.dp),
                     color = colors.surface,
-                    border = BorderStroke(
-                        0.75.dp,
-                        when {
-                            colors.isRainGlass -> androidx.compose.ui.graphics.Color(0x528BB8F0)
-                            colors.isDark -> androidx.compose.ui.graphics.Color(0xFF333A4A).copy(alpha = 0.55f)
-                            else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.60f)
-                        }
-                    ),
-                    shadowElevation = 0.dp,
+                    border = when {
+                        colors.isRainGlass -> BorderStroke(0.9.dp, androidx.compose.ui.graphics.Color(0x528BB8F0))
+                        colors.isClassic -> BorderStroke(0.9.dp, colors.divider)
+                        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    },
+                    shadowElevation = if (colors.isClassic) 2.dp else 0.dp,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Image(

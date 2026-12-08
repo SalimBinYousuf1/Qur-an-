@@ -57,6 +57,7 @@ import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -179,16 +180,16 @@ fun NotesScreen(
                             .fillMaxWidth()
                             .weight(1f)
                             .clip(RoundedCornerShape(22.dp))
-                            .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                            .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                             .then(
-                                if (colors.isRainGlass) {
+                                if (colors.isRainGlass || colors.isClassic) {
                                     Modifier
                                 } else {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 22.dp,
                                         isDark = colors.isDark,
-                                        offset = 4.dp,
-                                        blurRadius = 8.dp
+                                        offset = 3.5.dp,
+                                        blurRadius = 6.dp
                                     )
                                 }
                             )

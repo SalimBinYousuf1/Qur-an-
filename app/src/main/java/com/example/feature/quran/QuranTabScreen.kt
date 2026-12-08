@@ -64,6 +64,7 @@ import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -198,14 +199,14 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                                        .background(if (colors.isRainGlass || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
                                         .then(
-                                            if (!colors.isRainGlass) {
+                                            if (!colors.isRainGlass && !colors.isClassic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 20.dp,
                                                     isDark = colors.isDark,
                                                     offset = 3.dp,
-                                                    blurRadius = 6.dp
+                                                    blurRadius = 5.dp
                                                 )
                                             } else {
                                                 Modifier
@@ -250,14 +251,14 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(30.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                                        .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                                         .then(
-                                            if (!colors.isRainGlass) {
+                                            if (!colors.isRainGlass && !colors.isClassic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 15.dp,
                                                     isDark = colors.isDark,
                                                     offset = 2.5.dp,
-                                                    blurRadius = 5.dp
+                                                    blurRadius = 4.dp
                                                 )
                                             } else {
                                                 Modifier
@@ -309,14 +310,14 @@ fun QuranTabScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                                    .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                                     .then(
-                                        if (!colors.isRainGlass) {
+                                        if (!colors.isRainGlass && !colors.isClassic) {
                                             Modifier.neumorphicInset(
                                                 cornerRadius = 16.dp,
                                                 isDark = colors.isDark,
                                                 offset = 3.5.dp,
-                                                blurRadius = 7.dp
+                                                blurRadius = 6.dp
                                             )
                                         } else {
                                             Modifier

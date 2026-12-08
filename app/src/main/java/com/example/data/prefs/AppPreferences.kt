@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "quran_prefs")
 
 enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, SYSTEM }
+enum class UiStyle { CLASSIC, SOFT_NEUMORPHIC }
 enum class QuranFontSize(val arabicSp: Int, val translationSp: Int) {
     SMALL(26, 14),
     MEDIUM(30, 16),
@@ -30,6 +31,7 @@ data class UserSettings(
     val onboardingCompleted: Boolean = false,
     val language: String = "en",
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val uiStyle: UiStyle = UiStyle.SOFT_NEUMORPHIC,
     val fontSize: QuranFontSize = QuranFontSize.MEDIUM,
     val readingMode: ReadingMode = ReadingMode.MUSHAF,
     val twoPageLandscape: Boolean = false,
@@ -62,6 +64,7 @@ class AppPreferences(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val UI_STYLE = stringPreferencesKey("ui_style")
         val FONT_SIZE = stringPreferencesKey("font_size")
         val READING_MODE = stringPreferencesKey("reading_mode")
         val TWO_PAGE_LANDSCAPE = booleanPreferencesKey("two_page_landscape")
@@ -90,10 +93,21 @@ class AppPreferences(private val context: Context) {
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        val rawTheme = prefs[Keys.THEME_MODE] ?: "LIGHT"
+        val resolvedTheme = if (rawTheme == "ELAICHI") {
+            ThemeMode.LIGHT
+        } else {
+            runCatching { ThemeMode.valueOf(rawTheme) }.getOrDefault(ThemeMode.LIGHT)
+        }
+        val defaultStyle = if (rawTheme == "ELAICHI") UiStyle.CLASSIC else UiStyle.SOFT_NEUMORPHIC
+        val resolvedStyle = runCatching {
+            UiStyle.valueOf(prefs[Keys.UI_STYLE] ?: defaultStyle.name)
+        }.getOrDefault(defaultStyle)
         UserSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             language = prefs[Keys.LANGUAGE] ?: "en",
-            themeMode = runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: "LIGHT") }.getOrDefault(ThemeMode.LIGHT),
+            themeMode = resolvedTheme,
+            uiStyle = resolvedStyle,
             fontSize = runCatching { QuranFontSize.valueOf(prefs[Keys.FONT_SIZE] ?: "MEDIUM") }.getOrDefault(QuranFontSize.MEDIUM),
             readingMode = runCatching { ReadingMode.valueOf(prefs[Keys.READING_MODE] ?: "MUSHAF") }.getOrDefault(ReadingMode.MUSHAF),
             twoPageLandscape = prefs[Keys.TWO_PAGE_LANDSCAPE] ?: false,
@@ -132,6 +146,10 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setUiStyle(style: UiStyle) {
+        context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
     }
 
     suspend fun setFontSize(size: QuranFontSize) {

@@ -68,6 +68,7 @@ import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -241,16 +242,16 @@ fun SearchScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                    .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                     .then(
-                        if (colors.isRainGlass) {
+                        if (colors.isRainGlass || colors.isClassic) {
                             Modifier
                         } else {
                             Modifier.neumorphicInset(
                                 cornerRadius = 28.dp,
                                 isDark = colors.isDark,
-                                offset = 4.dp,
-                                blurRadius = 8.dp
+                                offset = 3.5.dp,
+                                blurRadius = 6.dp
                             )
                         }
                     )

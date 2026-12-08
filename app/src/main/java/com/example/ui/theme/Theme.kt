@@ -13,6 +13,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.UiStyle
 
 @Immutable
 data class QuranExtendedColors(
@@ -32,6 +33,7 @@ data class QuranExtendedColors(
     val chip: Color,
     val isDark: Boolean,
     val isRainGlass: Boolean = false,
+    val isClassic: Boolean = false,
     val isPopup: Boolean = false
 ) {
     /**
@@ -51,6 +53,35 @@ data class QuranExtendedColors(
             chip = PopupChipRainGlass,
             isDark = true,
             isRainGlass = true,
+            isClassic = false,
+            isPopup = true
+        )
+        isClassic && isDark -> copy(
+            background = BackgroundClassicDark,
+            surface = PopupSurfaceClassicDark,
+            sheetSurface = SheetSurfaceClassicDark,
+            sheetBorder = SheetBorderClassicDark,
+            paper = PopupPaperClassicDark,
+            primarySoft = PopupPrimarySoftClassicDark,
+            divider = SheetBorderClassicDark,
+            chip = PopupChipClassicDark,
+            isDark = true,
+            isRainGlass = false,
+            isClassic = true,
+            isPopup = true
+        )
+        isClassic -> copy(
+            background = BackgroundClassicLight,
+            surface = PopupSurfaceClassicLight,
+            sheetSurface = SheetSurfaceClassicLight,
+            sheetBorder = SheetBorderClassicLight,
+            paper = PopupPaperClassicLight,
+            primarySoft = PopupPrimarySoftClassicLight,
+            divider = SheetBorderClassicLight,
+            chip = PopupChipClassicLight,
+            isDark = false,
+            isRainGlass = false,
+            isClassic = true,
             isPopup = true
         )
         isDark -> copy(
@@ -96,6 +127,7 @@ val LocalQuranColors = staticCompositionLocalOf {
         chip = ChipLight,
         isDark = false,
         isRainGlass = false,
+        isClassic = false,
         isPopup = false
     )
 }
@@ -117,6 +149,7 @@ internal val LightExtendedColors = QuranExtendedColors(
     chip = ChipLight,
     isDark = false,
     isRainGlass = false,
+    isClassic = false,
     isPopup = false
 )
 
@@ -137,6 +170,7 @@ internal val DarkExtendedColors = QuranExtendedColors(
     chip = ChipDark,
     isDark = true,
     isRainGlass = false,
+    isClassic = false,
     isPopup = false
 )
 
@@ -157,12 +191,57 @@ internal val RainGlassExtendedColors = QuranExtendedColors(
     chip = ChipRainGlass,
     isDark = true,
     isRainGlass = true,
+    isClassic = false,
+    isPopup = false
+)
+
+internal val ClassicLightExtendedColors = QuranExtendedColors(
+    background = BackgroundClassicLight,
+    surface = SurfaceClassicLight,
+    sheetSurface = SheetSurfaceClassicLight,
+    sheetBorder = SheetBorderClassicLight,
+    paper = PaperClassicLight,
+    primary = PrimaryClassicLight,
+    primaryDark = PrimaryDarkClassicLight,
+    primarySoft = PrimarySoftClassicLight,
+    gold = GoldClassicLight,
+    textPrimary = TextPrimaryClassicLight,
+    textSecondary = TextSecondaryClassicLight,
+    textTertiary = TextTertiaryClassicLight,
+    divider = DividerClassicLight,
+    chip = ChipClassicLight,
+    isDark = false,
+    isRainGlass = false,
+    isClassic = true,
+    isPopup = false
+)
+
+internal val ClassicDarkExtendedColors = QuranExtendedColors(
+    background = BackgroundClassicDark,
+    surface = SurfaceClassicDark,
+    sheetSurface = SheetSurfaceClassicDark,
+    sheetBorder = SheetBorderClassicDark,
+    paper = PaperClassicDark,
+    primary = PrimaryClassicDark,
+    primaryDark = PrimaryDarkClassicDark,
+    primarySoft = PrimarySoftClassicDark,
+    gold = GoldClassicDark,
+    textPrimary = TextPrimaryClassicDark,
+    textSecondary = TextSecondaryClassicDark,
+    textTertiary = TextTertiaryClassicDark,
+    divider = DividerClassicDark,
+    chip = ChipClassicDark,
+    isDark = true,
+    isRainGlass = false,
+    isClassic = true,
     isPopup = false
 )
 
 internal val PopupLightExtendedColors = LightExtendedColors.asPopup()
 internal val PopupDarkExtendedColors = DarkExtendedColors.asPopup()
 internal val PopupRainGlassExtendedColors = RainGlassExtendedColors.asPopup()
+internal val PopupClassicLightExtendedColors = ClassicLightExtendedColors.asPopup()
+internal val PopupClassicDarkExtendedColors = ClassicDarkExtendedColors.asPopup()
 
 internal val AppLightColorScheme = lightColorScheme(
     primary = PrimaryGreen,
@@ -245,7 +324,65 @@ internal val AppRainGlassColorScheme = darkColorScheme(
     error = ErrorRed
 )
 
-internal fun popupColorScheme(isDark: Boolean, isRainGlass: Boolean = false) = when {
+internal val AppClassicLightColorScheme = lightColorScheme(
+    primary = PrimaryClassicLight,
+    onPrimary = Color.White,
+    primaryContainer = PrimarySoftClassicLight,
+    onPrimaryContainer = PrimaryDarkClassicLight,
+    secondary = GoldClassicLight,
+    onSecondary = Color.White,
+    background = BackgroundClassicLight,
+    onBackground = TextPrimaryClassicLight,
+    surface = SurfaceClassicLight,
+    onSurface = TextPrimaryClassicLight,
+    surfaceBright = SurfaceClassicLight,
+    surfaceDim = BackgroundClassicLight,
+    surfaceContainerLowest = SurfaceClassicLight,
+    surfaceContainerLow = SheetSurfaceClassicLight,
+    surfaceContainer = PaperClassicLight,
+    surfaceContainerHigh = SheetSurfaceClassicLight,
+    surfaceContainerHighest = ChipClassicLight,
+    surfaceVariant = ChipClassicLight,
+    onSurfaceVariant = TextSecondaryClassicLight,
+    surfaceTint = Color.Transparent,
+    outline = DividerClassicLight,
+    outlineVariant = DividerClassicLight,
+    scrim = ScrimColor,
+    error = ErrorRed
+)
+
+internal val AppClassicDarkColorScheme = darkColorScheme(
+    primary = PrimaryClassicDark,
+    onPrimary = Color.White,
+    primaryContainer = PrimarySoftClassicDark,
+    onPrimaryContainer = TextPrimaryClassicDark,
+    secondary = GoldClassicDark,
+    onSecondary = Color.Black,
+    background = BackgroundClassicDark,
+    onBackground = TextPrimaryClassicDark,
+    surface = SurfaceClassicDark,
+    onSurface = TextPrimaryClassicDark,
+    surfaceBright = ChipClassicDark,
+    surfaceDim = BackgroundClassicDark,
+    surfaceContainerLowest = BackgroundClassicDark,
+    surfaceContainerLow = SheetSurfaceClassicDark,
+    surfaceContainer = PaperClassicDark,
+    surfaceContainerHigh = SheetSurfaceClassicDark,
+    surfaceContainerHighest = ChipClassicDark,
+    surfaceVariant = ChipClassicDark,
+    onSurfaceVariant = TextSecondaryClassicDark,
+    surfaceTint = Color.Transparent,
+    outline = DividerClassicDark,
+    outlineVariant = DividerClassicDark,
+    scrim = ScrimColor,
+    error = ErrorRed
+)
+
+internal fun popupColorScheme(
+    isDark: Boolean,
+    isRainGlass: Boolean = false,
+    isClassic: Boolean = false
+) = when {
     isRainGlass -> AppRainGlassColorScheme.copy(
         background = SheetSurfaceRainGlass,
         surface = SheetSurfaceRainGlass,
@@ -257,6 +394,30 @@ internal fun popupColorScheme(isDark: Boolean, isRainGlass: Boolean = false) = w
         surfaceVariant = PopupChipRainGlass,
         outline = SheetBorderRainGlass,
         outlineVariant = SheetBorderRainGlass
+    )
+    isClassic && isDark -> AppClassicDarkColorScheme.copy(
+        background = SheetSurfaceClassicDark,
+        surface = SheetSurfaceClassicDark,
+        surfaceContainerLowest = SheetSurfaceClassicDark,
+        surfaceContainerLow = SheetSurfaceClassicDark,
+        surfaceContainer = PopupSurfaceClassicDark,
+        surfaceContainerHigh = PopupSurfaceClassicDark,
+        surfaceContainerHighest = PopupChipClassicDark,
+        surfaceVariant = PopupChipClassicDark,
+        outline = SheetBorderClassicDark,
+        outlineVariant = SheetBorderClassicDark
+    )
+    isClassic -> AppClassicLightColorScheme.copy(
+        background = SheetSurfaceClassicLight,
+        surface = SheetSurfaceClassicLight,
+        surfaceContainerLowest = SheetSurfaceClassicLight,
+        surfaceContainerLow = SheetSurfaceClassicLight,
+        surfaceContainer = PopupSurfaceClassicLight,
+        surfaceContainerHigh = PopupSurfaceClassicLight,
+        surfaceContainerHighest = PopupChipClassicLight,
+        surfaceVariant = PopupChipClassicLight,
+        outline = SheetBorderClassicLight,
+        outlineVariant = SheetBorderClassicLight
     )
     isDark -> AppDarkColorScheme.copy(
         background = SheetSurfaceDark,
@@ -305,9 +466,8 @@ object QuranDimens {
 }
 
 /**
- * Cycles across the 3 explicit themes when swiping left on HomeScreen:
- * Light -> Dark -> Rain Glass -> Light.
- * If currently on System, moves cleanly to the next distinct explicit theme.
+ * Cycles ONLY through color/lighting modes when swiping left on HomeScreen:
+ * Light -> Dark -> Rain Glass -> Light. Never alters UiStyle (Classic vs Soft Neumorphic).
  */
 fun nextThemeOnSwipeLeft(current: ThemeMode, isSystemDark: Boolean = false): ThemeMode = when (current) {
     ThemeMode.LIGHT -> ThemeMode.DARK
@@ -316,13 +476,24 @@ fun nextThemeOnSwipeLeft(current: ThemeMode, isSystemDark: Boolean = false): The
     ThemeMode.SYSTEM -> if (isSystemDark) ThemeMode.RAIN_GLASS else ThemeMode.DARK
 }
 
+/**
+ * Toggles ONLY between Classic UI (previous UI) and Soft Neumorphic when swiping right on HomeScreen.
+ * Never alters ThemeMode (Light / Dark / Rain Glass).
+ */
+fun toggleUiStyleOnSwipeRight(current: UiStyle): UiStyle = when (current) {
+    UiStyle.CLASSIC -> UiStyle.SOFT_NEUMORPHIC
+    UiStyle.SOFT_NEUMORPHIC -> UiStyle.CLASSIC
+}
+
 @Composable
 fun QuranAppTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    uiStyle: UiStyle = UiStyle.SOFT_NEUMORPHIC,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val isRainGlass = themeMode == ThemeMode.RAIN_GLASS
+    val isClassic = !isRainGlass && uiStyle == UiStyle.CLASSIC
     val useDark = when (themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.RAIN_GLASS -> true
@@ -330,11 +501,15 @@ fun QuranAppTheme(
     }
     val extended = when {
         isRainGlass -> RainGlassExtendedColors
+        isClassic && useDark -> ClassicDarkExtendedColors
+        isClassic -> ClassicLightExtendedColors
         useDark -> DarkExtendedColors
         else -> LightExtendedColors
     }
     val m3Scheme = when {
         isRainGlass -> AppRainGlassColorScheme
+        isClassic && useDark -> AppClassicDarkColorScheme
+        isClassic -> AppClassicLightColorScheme
         useDark -> AppDarkColorScheme
         else -> AppLightColorScheme
     }

@@ -16,10 +16,14 @@ import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
 import com.example.data.prefs.ThemeMode
+import com.example.data.prefs.UiStyle
 import com.example.feature.reader.PageDialMath
 import com.example.sensors.CompassMath
+import com.example.ui.theme.ClassicDarkExtendedColors
+import com.example.ui.theme.ClassicLightExtendedColors
 import com.example.ui.theme.RainGlassExtendedColors
 import com.example.ui.theme.nextThemeOnSwipeLeft
+import com.example.ui.theme.toggleUiStyleOnSwipeRight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -198,34 +202,51 @@ class QuranLogicUnitTest {
 
     @Test
     fun `compass 3d azimuth stays accurate across flat tilted upright rotations and declination`() {
-        fun buildRotationMatrix(azimuthDeg: Float, pitchDeg: Float): FloatArray {
+        fun buildRotationMatrix(azimuthDeg: Float, pitchDeg: Float, rollDeg: Float = 0f): FloatArray {
             val az = Math.toRadians(azimuthDeg.toDouble())
             val p = Math.toRadians(pitchDeg.toDouble())
+            val r = Math.toRadians(rollDeg.toDouble())
             val cz = cos(-az); val sz = sin(-az)
             val cx = cos(p); val sx = sin(p)
-            // Rz(-az) * Rx(pitch)
+            val cy = cos(r); val sy = sin(r)
+            // Compute R = Rz(-az) * Rx(pitch) * Ry(roll)
+            val r00 = cz * cy - sz * sx * sy
+            val r01 = -sz * cx
+            val r02 = cz * sy + sz * sx * cy
+            val r10 = sz * cy + cz * sx * sy
+            val r11 = cz * cx
+            val r12 = sz * sy - cz * sx * cy
+            val r20 = -cx * sy
+            val r21 = sx
+            val r22 = cx * cy
             return floatArrayOf(
-                cz.toFloat(), (-sz * cx).toFloat(), (sz * sx).toFloat(),
-                sz.toFloat(), (cz * cx).toFloat(), (-cz * sx).toFloat(),
-                0f, sx.toFloat(), cx.toFloat()
+                r00.toFloat(), r01.toFloat(), r02.toFloat(),
+                r10.toFloat(), r11.toFloat(), r12.toFloat(),
+                r20.toFloat(), r21.toFloat(), r22.toFloat()
             )
         }
 
         val testAzimuths = listOf(0f, 45f, 90f, 137f, 180f, 256f, 315f)
-        val testPitches = listOf(0f, 35f, 60f, 89f)
+        val testPitches = listOf(0f, 35f, 45f, 60f, 89f)
         for (az in testAzimuths) {
             for (pitch in testPitches) {
-                val res = CompassMath.computeAzimuthDegrees(
-                    rotationMatrix = buildRotationMatrix(az, pitch),
-                    displayRotation = Surface.ROTATION_0,
-                    declinationDeg = 0f
-                )
-                assertNotNull(res)
-                val diff = abs(CompassMath.shortestAngleDiff(res!!.first, az))
-                assertTrue("Azimuth $az at pitch $pitch gave ${res.first} (diff $diff)", diff < 0.5f)
-                assertEquals(cos(Math.toRadians(pitch.toDouble())).toFloat() < 0.45f, res.second)
+                val rolls = if (pitch >= 80f) listOf(0f) else listOf(-40f, 0f, 35f, 50f)
+                for (roll in rolls) {
+                    val res = CompassMath.computeAzimuthDegrees(
+                        rotationMatrix = buildRotationMatrix(az, pitch, roll),
+                        displayRotation = Surface.ROTATION_0,
+                        declinationDeg = 0f
+                    )
+                    assertNotNull(res)
+                    val diff = abs(CompassMath.shortestAngleDiff(res!!.first, az))
+                    assertTrue("Azimuth $az at pitch $pitch roll $roll gave ${res.first} (diff $diff)", diff < 0.5f)
+                }
             }
         }
+
+        // Upright detection respects screenUpZ < 0.35 threshold
+        assertFalse(CompassMath.computeAzimuthDegrees(buildRotationMatrix(90f, 35f), Surface.ROTATION_0, 0f)!!.second)
+        assertTrue(CompassMath.computeAzimuthDegrees(buildRotationMatrix(90f, 85f), Surface.ROTATION_0, 0f)!!.second)
 
         // Landscape rotation 90 shifts top of screen clockwise by 90 deg relative to natural Y axis
         val flat215 = buildRotationMatrix(215f, 20f)
@@ -317,22 +338,27 @@ class QuranLogicUnitTest {
     }
 
     @Test
-    fun `rain glass is exact 3rd theme option and swipe left cycles cleanly`() {
+    fun `rain glass is exact 3rd theme option and swipe left and right are strictly separated`() {
         val entries = ThemeMode.entries
         assertEquals(ThemeMode.LIGHT, entries[0])
         assertEquals(ThemeMode.DARK, entries[1])
         assertEquals(ThemeMode.RAIN_GLASS, entries[2])
         assertEquals(ThemeMode.SYSTEM, entries[3])
 
+        // Swipe left cycles ONLY ThemeMode: LIGHT -> DARK -> RAIN_GLASS -> LIGHT
         assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.LIGHT, isSystemDark = false))
         assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.DARK, isSystemDark = false))
         assertEquals(ThemeMode.LIGHT, nextThemeOnSwipeLeft(ThemeMode.RAIN_GLASS, isSystemDark = false))
         assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = false))
         assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = true))
+
+        // Swipe right toggles ONLY UiStyle: CLASSIC <-> SOFT_NEUMORPHIC
+        assertEquals(UiStyle.CLASSIC, toggleUiStyleOnSwipeRight(UiStyle.SOFT_NEUMORPHIC))
+        assertEquals(UiStyle.SOFT_NEUMORPHIC, toggleUiStyleOnSwipeRight(UiStyle.CLASSIC))
     }
 
     @Test
-    fun `rain glass popup palette forces 100 percent solid opaque surfaces`() {
+    fun `rain glass and classic popup palettes force 100 percent solid opaque surfaces`() {
         val popup = RainGlassExtendedColors.asPopup()
         assertTrue(popup.isPopup)
         assertTrue(popup.isRainGlass)
@@ -342,5 +368,25 @@ class QuranLogicUnitTest {
         assertEquals(1f, popup.paper.alpha, 0.001f)
         assertEquals(1f, popup.primarySoft.alpha, 0.001f)
         assertEquals(1f, popup.chip.alpha, 0.001f)
+
+        val classicLightPopup = ClassicLightExtendedColors.asPopup()
+        assertTrue(classicLightPopup.isPopup)
+        assertTrue(classicLightPopup.isClassic)
+        assertFalse(classicLightPopup.isDark)
+        assertEquals(1f, classicLightPopup.sheetSurface.alpha, 0.001f)
+        assertEquals(1f, classicLightPopup.surface.alpha, 0.001f)
+        assertEquals(1f, classicLightPopup.paper.alpha, 0.001f)
+        assertEquals(1f, classicLightPopup.primarySoft.alpha, 0.001f)
+        assertEquals(1f, classicLightPopup.chip.alpha, 0.001f)
+
+        val classicDarkPopup = ClassicDarkExtendedColors.asPopup()
+        assertTrue(classicDarkPopup.isPopup)
+        assertTrue(classicDarkPopup.isClassic)
+        assertTrue(classicDarkPopup.isDark)
+        assertEquals(1f, classicDarkPopup.sheetSurface.alpha, 0.001f)
+        assertEquals(1f, classicDarkPopup.surface.alpha, 0.001f)
+        assertEquals(1f, classicDarkPopup.paper.alpha, 0.001f)
+        assertEquals(1f, classicDarkPopup.primarySoft.alpha, 0.001f)
+        assertEquals(1f, classicDarkPopup.chip.alpha, 0.001f)
     }
 }

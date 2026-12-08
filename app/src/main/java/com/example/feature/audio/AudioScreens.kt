@@ -97,6 +97,8 @@ import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicBevelBorder
+import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -679,29 +681,42 @@ fun AudioPlayerScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Current Ayah Soft Neumorphic card
-            val cardRim = if (colors.isDark) {
-                Color(0xFF333A4A).copy(alpha = 0.55f)
-            } else {
-                Color.White.copy(alpha = 0.55f)
+            val isNeuCard = !colors.isRainGlass && !colors.isClassic
+            val cardBorder = when {
+                colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+                colors.isClassic -> BorderStroke(0.9.dp, colors.divider)
+                else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .quranOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark)
+                    .then(
+                        if (isNeuCard) {
+                            Modifier.quranOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = colors.surface,
-                    border = BorderStroke(0.75.dp, cardRim),
-                    shadowElevation = 0.dp,
+                    border = cardBorder,
+                    shadowElevation = if (colors.isClassic) 2.dp else 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(colors.surface)
+                            .then(
+                                when {
+                                    isNeuCard -> Modifier.background(neumorphicFaceBrush(colors))
+                                    !colors.isRainGlass -> Modifier.background(colors.surface)
+                                    else -> Modifier
+                                }
+                            )
                             .padding(20.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally

@@ -124,7 +124,9 @@ import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
+import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
@@ -573,29 +575,35 @@ fun ReaderScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 val dockFill = barBg
-                val dockBorder = when {
-                    isNight -> barDivider
-                    colors.isRainGlass -> Color(0x528BB8F0)
-                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-                    else -> Color.White.copy(alpha = 0.55f)
+                val isNeuDock = !colors.isRainGlass && !colors.isClassic && !isNight
+                val dockBorderStroke = when {
+                    isNight -> BorderStroke(0.85.dp, barDivider)
+                    colors.isRainGlass -> BorderStroke(0.85.dp, Color(0x528BB8F0))
+                    colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
+                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                 }
                 Box(
                     modifier = Modifier
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .then(
-                            if (colors.isRainGlass && !isNight) {
+                            if ((colors.isRainGlass || colors.isClassic) && !isNight) {
                                 Modifier
                             } else {
-                                Modifier.neumorphicExtruded(cornerRadius = 28.dp, isDark = isNight || colors.isDark)
+                                Modifier.neumorphicExtruded(
+                                    cornerRadius = 28.dp,
+                                    isDark = isNight || colors.isDark,
+                                    offset = 4.5.dp,
+                                    blurRadius = 8.5.dp
+                                )
                             }
                         )
                 ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = dockFill,
-                        border = BorderStroke(0.75.dp, dockBorder),
-                        shadowElevation = 0.dp,
+                        border = dockBorderStroke,
+                        shadowElevation = if (colors.isClassic && !isNight) 4.dp else 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -604,7 +612,13 @@ fun ReaderScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (colors.isRainGlass && !isNight) Modifier else Modifier.background(dockFill))
+                                .then(
+                                    when {
+                                        isNeuDock -> Modifier.background(neumorphicFaceBrush(colors, dockFill))
+                                        colors.isRainGlass && !isNight -> Modifier
+                                        else -> Modifier.background(dockFill)
+                                    }
+                                )
                                 .height(70.dp)
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,

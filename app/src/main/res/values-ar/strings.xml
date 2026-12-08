@@ -188,8 +188,12 @@
     <string name="theme_dark">داكن</string>
     <string name="theme_rain_glass">زجاج المطر</string>
     <string name="theme_system">النظام</string>
+    <string name="setting_ui_style">نمط الواجهة</string>
+    <string name="ui_style_classic">كلاسيكي</string>
+    <string name="ui_style_soft_neumorphic">نيومورفيك ناعم</string>
     <string name="scroll_to_top">العودة للأعلى</string>
     <string name="theme_switched_format">المظهر: %1$s</string>
+    <string name="ui_style_switched_format">النمط: %1$s</string>
     <string name="setting_font_size">حجم الخط</string>
     <string name="setting_reading_mode">وضع القراءة</string>
     <string name="reading_mode_mushaf">المصحف</string>

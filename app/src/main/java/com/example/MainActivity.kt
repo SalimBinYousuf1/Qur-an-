@@ -164,7 +164,10 @@ fun QuranRootApp(container: AppContainer) {
     }
 
     CompositionLocalProvider(*providedValues) {
-        QuranAppTheme(themeMode = settings.themeMode) {
+        QuranAppTheme(
+            themeMode = settings.themeMode,
+            uiStyle = settings.uiStyle
+        ) {
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route
@@ -433,22 +436,10 @@ fun QuranRootApp(container: AppContainer) {
                     }
                 }
                 if (showBottomChrome) {
-                    val dockBrush = when {
-                        rootColors.isRainGlass -> Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0x8A05080F), Color(0xBD05080F))
-                        )
-                        rootColors.isDark -> Brush.verticalGradient(
-                            colors = listOf(Color(0xFF21252E), Color(0xFF21252E))
-                        )
-                        else -> Brush.verticalGradient(
-                            colors = listOf(Color(0xFFE0E5EC), Color(0xFFE0E5EC))
-                        )
-                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(dockBrush),
+                            .fillMaxWidth(),
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         Column(
@@ -456,10 +447,6 @@ fun QuranRootApp(container: AppContainer) {
                                 .fillMaxWidth()
                                 .widthIn(max = 580.dp)
                         ) {
-                            if (!rootColors.isRainGlass) {
-                                HorizontalDivider(color = rootColors.divider.copy(alpha = 0.45f))
-                            }
-                            Spacer(modifier = Modifier.padding(top = 6.dp))
                             MiniPlayerBar(
                                 state = audioState,
                                 isArabicUi = isArabic,

@@ -61,6 +61,7 @@ import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -259,16 +260,16 @@ private fun BookmarkRowCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                    .background(if (colors.isRainGlass || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
                     .then(
-                        if (colors.isRainGlass) {
+                        if (colors.isRainGlass || colors.isClassic) {
                             Modifier
                         } else {
                             Modifier.neumorphicInset(
                                 cornerRadius = 20.dp,
                                 isDark = colors.isDark,
                                 offset = 3.dp,
-                                blurRadius = 6.dp
+                                blurRadius = 5.dp
                             )
                         }
                     ),

@@ -120,8 +120,11 @@ import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
+import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.neumorphicInset
+import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
@@ -366,9 +369,11 @@ fun QiblaScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 val targetDialTarget = CompassMath.normalizeDegrees(-compassReading.azimuthDegrees)
-                var unwrappedDialDeg by remember { mutableFloatStateOf(targetDialTarget) }
-                LaunchedEffect(targetDialTarget) {
-                    unwrappedDialDeg = CompassMath.unwrapRotation(unwrappedDialDeg, targetDialTarget)
+                val unwrappedHolder = remember { FloatArray(1) { targetDialTarget } }
+                val unwrappedDialDeg = remember(targetDialTarget) {
+                    val next = CompassMath.unwrapRotation(unwrappedHolder[0], targetDialTarget)
+                    unwrappedHolder[0] = next
+                    next
                 }
                 val animatedDialRotation by animateFloatAsState(
                     targetValue = unwrappedDialDeg,
@@ -386,6 +391,7 @@ fun QiblaScreen(
                         isAligned = isAligned,
                         isDark = colors.isDark,
                         isRainGlass = colors.isRainGlass,
+                        isClassic = colors.isClassic,
                         primaryColor = colors.primary,
                         surfaceColor = colors.surface,
                         ringNeutral = colors.divider,
@@ -441,7 +447,7 @@ fun QiblaScreen(
                 )
                 Box(
                     modifier = Modifier.then(
-                        if (!colors.isRainGlass) Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                        if (!colors.isRainGlass && !colors.isClassic) Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
                         else Modifier
                     )
                 ) {
@@ -518,10 +524,11 @@ fun QiblaScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                val chipRim = when {
-                    colors.isRainGlass -> Color(0x528BB8F0)
-                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-                    else -> Color.White.copy(alpha = 0.55f)
+                val isNeu = !colors.isRainGlass && !colors.isClassic
+                val pillBorder = when {
+                    colors.isRainGlass -> BorderStroke(1.dp, Color(0x528BB8F0))
+                    colors.isClassic -> BorderStroke(1.dp, colors.divider)
+                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -529,12 +536,12 @@ fun QiblaScreen(
                 ) {
                     Box(
                         modifier = Modifier.then(
-                            if (!colors.isRainGlass) {
+                            if (isNeu && !settings.usingDeviceLocation) {
                                 Modifier.neumorphicExtruded(
                                     cornerRadius = 18.dp,
                                     isDark = colors.isDark,
-                                    offset = 3.5.dp,
-                                    blurRadius = 7.dp
+                                    offset = 3.dp,
+                                    blurRadius = 5.5.dp
                                 )
                             } else {
                                 Modifier
@@ -549,22 +556,30 @@ fun QiblaScreen(
                             },
                             shape = RoundedCornerShape(50),
                             color = colors.surface,
-                            border = BorderStroke(
-                                width = if (settings.usingDeviceLocation || colors.isRainGlass) 1.dp else 0.75.dp,
-                                color = if (settings.usingDeviceLocation) colors.primary else chipRim
-                            ),
-                            shadowElevation = 0.dp,
+                            border = if (settings.usingDeviceLocation) {
+                                BorderStroke(1.dp, colors.primary)
+                            } else {
+                                pillBorder
+                            },
+                            shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                             tonalElevation = 0.dp
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
                                     .then(
-                                        if (settings.usingDeviceLocation && !colors.isRainGlass) {
+                                        when {
+                                            isNeu && settings.usingDeviceLocation -> Modifier.background(neumorphicRecessedColor(colors))
+                                            isNeu -> Modifier.background(neumorphicFaceBrush(colors))
+                                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                                            else -> Modifier
+                                        }
+                                    )
+                                    .then(
+                                        if (settings.usingDeviceLocation && isNeu) {
                                             Modifier.neumorphicInset(
                                                 cornerRadius = 18.dp,
                                                 isDark = colors.isDark,
-                                                offset = 2.5.dp,
+                                                offset = 3.dp,
                                                 blurRadius = 5.dp
                                             )
                                         } else {
@@ -597,12 +612,12 @@ fun QiblaScreen(
                     }
                     Box(
                         modifier = Modifier.then(
-                            if (!colors.isRainGlass) {
+                            if (isNeu) {
                                 Modifier.neumorphicExtruded(
                                     cornerRadius = 18.dp,
                                     isDark = colors.isDark,
-                                    offset = 3.5.dp,
-                                    blurRadius = 7.dp
+                                    offset = 3.dp,
+                                    blurRadius = 5.5.dp
                                 )
                             } else {
                                 Modifier
@@ -613,13 +628,19 @@ fun QiblaScreen(
                             onClick = { showCityPicker = true },
                             shape = RoundedCornerShape(50),
                             color = colors.surface,
-                            border = BorderStroke(if (colors.isRainGlass) 1.dp else 0.75.dp, chipRim),
-                            shadowElevation = 0.dp,
+                            border = pillBorder,
+                            shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                             tonalElevation = 0.dp
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
+                                    .then(
+                                        when {
+                                            isNeu -> Modifier.background(neumorphicFaceBrush(colors))
+                                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                                            else -> Modifier
+                                        }
+                                    )
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -699,24 +720,44 @@ fun QiblaScreen(
                             )
                         }
 
+                        val isNeu = !colors.isRainGlass && !colors.isClassic
+                        val pillBorder = when {
+                            colors.isRainGlass -> BorderStroke(1.dp, Color(0x528BB8F0))
+                            colors.isClassic -> BorderStroke(1.dp, colors.divider)
+                            else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                        }
                         Box(
                             modifier = Modifier.then(
-                                if (!colors.isRainGlass) Modifier.quranOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
-                                else Modifier
+                                if (isNeu) {
+                                    Modifier.neumorphicExtruded(
+                                        cornerRadius = 18.dp,
+                                        isDark = colors.isDark,
+                                        offset = 3.dp,
+                                        blurRadius = 5.5.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
                         ) {
                             Surface(
                                 onClick = { showCityPicker = true },
                                 shape = RoundedCornerShape(50),
                                 color = colors.surface,
-                                border = BorderStroke(1.dp, colors.divider),
-                                shadowElevation = 0.dp,
+                                border = pillBorder,
+                                shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                                 tonalElevation = 0.dp,
                                 modifier = Modifier.testTag("qibla_city_button")
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
+                                        .then(
+                                            when {
+                                                isNeu -> Modifier.background(neumorphicFaceBrush(colors))
+                                                !colors.isRainGlass -> Modifier.background(colors.surface)
+                                                else -> Modifier
+                                            }
+                                        )
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -904,6 +945,7 @@ private fun QiblaCompassDial(
     isAligned: Boolean,
     isDark: Boolean,
     isRainGlass: Boolean = false,
+    isClassic: Boolean = false,
     primaryColor: Color,
     surfaceColor: Color,
     ringNeutral: Color,
@@ -987,16 +1029,16 @@ private fun QiblaCompassDial(
                 )
             }
 
-            // Dual-directional Soft Neumorphic exterior dial housing shadow (disabled on Rain Glass)
-            if (!isRainGlass) {
+            // 3D extruded dial housing shadow (disabled on Rain Glass & Classic)
+            if (!isRainGlass && !isClassic) {
                 drawIntoCanvas { canvas ->
                     val nativeCanvas = canvas.nativeCanvas
-                    val neuOffset = 7.dp.toPx()
-                    val neuBlur = 14.dp.toPx()
+                    val neuOffset = 5.dp.toPx()
+                    val neuBlur = 10.dp.toPx()
                     val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight)
-                        .copy(alpha = if (isDark) 0.85f else 0.65f)
+                        .copy(alpha = if (isDark) 0.72f else 0.56f)
                     val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight)
-                        .copy(alpha = if (isDark) 0.58f else 0.85f)
+                        .copy(alpha = if (isDark) 0.44f else 0.64f)
 
                     val darkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         color = darkColor.toArgb()
@@ -1019,6 +1061,14 @@ private fun QiblaCompassDial(
                         isRainGlass -> listOf(
                             Color(0xD4121C2C),
                             Color(0xD40A101A)
+                        )
+                        isClassic && isDark -> listOf(
+                            Color(0xFF1F2723),
+                            Color(0xFF18201C)
+                        )
+                        isClassic -> listOf(
+                            Color(0xFFFFFFFF),
+                            Color(0xFFFAF7F0)
                         )
                         isDark -> listOf(
                             Color(0xFF252A35),
@@ -1219,7 +1269,7 @@ private fun QiblaCompassDial(
             modifier = Modifier
                 .size(medallionSize)
                 .then(
-                    if (!isRainGlass) Modifier.quranOuterShadow(cornerRadius = medallionSize / 2, isDark = isDark)
+                    if (!isRainGlass && !isClassic) Modifier.quranOuterShadow(cornerRadius = medallionSize / 2, isDark = isDark)
                     else Modifier
                 )
         ) {
@@ -1230,7 +1280,7 @@ private fun QiblaCompassDial(
                     width = if (isAligned) 2.2.dp else 1.2.dp,
                     color = if (isAligned) GoldAccent else ringNeutral
                 ),
-                shadowElevation = 0.dp,
+                shadowElevation = if (isClassic) 2.dp else 0.dp,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Image(
@@ -1266,14 +1316,19 @@ private fun PrayerColumn(
                 if (isActive) {
                     Modifier
                         .border(1.dp, colors.primary.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                        .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                        .background(
+                            when {
+                                colors.isRainGlass || colors.isClassic -> colors.primarySoft
+                                else -> neumorphicRecessedColor(colors)
+                            }
+                        )
                         .then(
-                            if (!colors.isRainGlass) {
+                            if (!colors.isRainGlass && !colors.isClassic) {
                                 Modifier.neumorphicInset(
                                     cornerRadius = 16.dp,
                                     isDark = colors.isDark,
                                     offset = 3.dp,
-                                    blurRadius = 6.dp
+                                    blurRadius = 5.dp
                                 )
                             } else {
                                 Modifier

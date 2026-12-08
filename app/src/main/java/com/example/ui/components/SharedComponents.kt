@@ -120,6 +120,20 @@ fun appBackdropBrush(): Brush {
                 Color(0x42060A10)
             )
         )
+        colors.isClassic && colors.isDark -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF141A17),
+                Color(0xFF121715),
+                Color(0xFF101412)
+            )
+        )
+        colors.isClassic -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFF6F2EA),
+                Color(0xFFF3EFE6),
+                Color(0xFFEEE9DE)
+            )
+        )
         colors.isDark -> Brush.verticalGradient(
             colors = listOf(
                 Color(0xFF222630),
@@ -138,23 +152,69 @@ fun appBackdropBrush(): Brush {
 }
 
 /**
+ * 3D directional bevel rim for Soft Neumorphic raised surfaces (lit top-left, shaded bottom-right).
+ */
+fun neumorphicBevelBorder(
+    isDark: Boolean,
+    width: Dp = 1.dp
+): BorderStroke {
+    val lightRim = if (isDark) Color(0xFF3F485E).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.62f)
+    val darkRim = if (isDark) Color(0xFF0C0F14).copy(alpha = 0.42f) else NeuShadowDarkLight.copy(alpha = 0.28f)
+    return BorderStroke(
+        width = width,
+        brush = Brush.linearGradient(
+            colors = listOf(lightRim, Color.Transparent, darkRim)
+        )
+    )
+}
+
+/**
+ * Subtle directional surface sheen so raised Soft Neumorphic elements feel tangibly sculpted.
+ */
+fun neumorphicFaceBrush(
+    colors: QuranExtendedColors,
+    customSurface: Color = colors.surface
+): Brush {
+    if (colors.isRainGlass || colors.isClassic || colors.isPopup) {
+        return Brush.verticalGradient(listOf(customSurface, customSurface))
+    }
+    return if (customSurface != colors.surface) {
+        Brush.verticalGradient(listOf(customSurface, customSurface))
+    } else if (colors.isDark) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF252A35), Color(0xFF21252E), Color(0xFF1C2028))
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFFE6EBF2), Color(0xFFE0E5EC), Color(0xFFDADFE8))
+        )
+    }
+}
+
+/**
+ * Slightly darker recessed clay fill for depressed/inset Soft Neumorphic wells.
+ */
+fun neumorphicRecessedColor(colors: QuranExtendedColors): Color =
+    if (colors.isDark) Color(0xFF1B1F27) else Color(0xFFD9DFE7)
+
+/**
  * Dual-directional Soft Neumorphic extruded outer shadow:
- * top-left white highlight + bottom-right cool slate shadow, matching CSS:
+ * top-left light highlight + bottom-right cool slate shadow, matching CSS:
  * 9px 9px 16px rgb(163, 177, 198, 0.6), -9px -9px 16px rgba(255, 255, 255, 0.8)
  */
 fun Modifier.neumorphicExtruded(
     cornerRadius: Dp,
     isDark: Boolean = false,
-    offset: Dp = 5.5.dp,
-    blurRadius: Dp = 11.dp,
+    offset: Dp = 5.dp,
+    blurRadius: Dp = 9.dp,
     strength: Float = 1f
 ): Modifier = this.drawBehind {
     if (strength <= 0.01f || size.width <= 0f || size.height <= 0f) return@drawBehind
     val r = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-    val offsetPx = offset.toPx()
+    val offsetPx = offset.toPx().coerceAtLeast(1f)
     val blurPx = blurRadius.toPx().coerceAtLeast(1f)
-    val darkAlpha = ((if (isDark) 0.80f else 0.60f) * strength).coerceIn(0f, 1f)
-    val lightAlpha = ((if (isDark) 0.58f else 0.82f) * strength).coerceIn(0f, 1f)
+    val darkAlpha = ((if (isDark) 0.72f else 0.56f) * strength).coerceIn(0f, 1f)
+    val lightAlpha = ((if (isDark) 0.44f else 0.64f) * strength).coerceIn(0f, 1f)
     val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight).copy(alpha = darkAlpha)
     val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight).copy(alpha = lightAlpha)
 
@@ -191,27 +251,25 @@ fun Modifier.neumorphicExtruded(
 }
 
 /**
- * Dual-directional Soft Neumorphic depressed/inset shadow clipped inside rounded bounds, matching CSS:
- * inset 6px 6px 12px rgb(163, 177, 198, 0.6), inset -6px -6px 12px rgba(255, 255, 255, 0.8)
- * Place AFTER `.background(surfaceColor, shape)` in Modifier chain so the inset shadow renders
- * above the fill and beneath child text/icons.
+ * Dual-directional Soft Neumorphic depressed/inset shadow clipped inside rounded bounds,
+ * matching CSS: inset 6px 6px 12px dark, inset -6px -6px 12px light.
  */
 fun Modifier.neumorphicInset(
     cornerRadius: Dp,
     isDark: Boolean = false,
-    offset: Dp = 4.dp,
-    blurRadius: Dp = 8.dp,
+    offset: Dp = 3.5.dp,
+    blurRadius: Dp = 6.dp,
     strength: Float = 1f
 ): Modifier = this.drawBehind {
     if (strength <= 0.01f || size.width <= 0f || size.height <= 0f) return@drawBehind
     val r = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-    val offsetPx = offset.toPx()
+    val offsetPx = offset.toPx().coerceAtLeast(1f)
     val blurPx = blurRadius.toPx().coerceAtLeast(1f)
-    val strokeW = (blurPx * 2.2f + offsetPx * 2f).coerceAtLeast(8f)
+    val strokeW = (blurPx * 1.9f + offsetPx * 1.7f).coerceAtLeast(5f)
     val halfStroke = strokeW / 2f
 
-    val darkAlpha = ((if (isDark) 0.82f else 0.60f) * strength).coerceIn(0f, 1f)
-    val lightAlpha = ((if (isDark) 0.56f else 0.82f) * strength).coerceIn(0f, 1f)
+    val darkAlpha = ((if (isDark) 0.70f else 0.54f) * strength).coerceIn(0f, 1f)
+    val lightAlpha = ((if (isDark) 0.40f else 0.74f) * strength).coerceIn(0f, 1f)
     val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight).copy(alpha = darkAlpha)
     val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight).copy(alpha = lightAlpha)
 
@@ -269,30 +327,27 @@ fun Modifier.neumorphicInset(
 }
 
 /**
- * Delegates to Soft Neumorphic dual-directional extrusion outside the element bounds.
+ * Soft 3D exterior depth shadow outside element bounds.
  */
 fun Modifier.quranOuterShadow(
     cornerRadius: Dp,
     isDark: Boolean = false,
-    alpha: Float = if (isDark) 0.28f else 0.07f,
-    layers: Int = 3,
-    spreadStep: Dp = 1.6.dp,
-    offsetY: Dp = 2.dp
-): Modifier {
-    val strength = (spreadStep.value / 1.6f).coerceIn(0.65f, 1.15f)
-    return this.neumorphicExtruded(
-        cornerRadius = cornerRadius,
-        isDark = isDark,
-        offset = (4.5f * strength).dp,
-        blurRadius = (9.5f * strength).dp,
-        strength = 1f
-    )
-}
+    alpha: Float = if (isDark) 0.65f else 0.52f,
+    layers: Int = 2,
+    spreadStep: Dp = 1.dp,
+    offsetY: Dp = 4.dp
+): Modifier = this.neumorphicExtruded(
+    cornerRadius = cornerRadius,
+    isDark = isDark,
+    offset = 4.dp,
+    blurRadius = 8.dp,
+    strength = 0.92f
+)
 
 @Composable
 fun QuranCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 24.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     shadowElevation: Dp = 4.dp,
     containerColor: Color = LocalQuranColors.current.surface,
@@ -301,6 +356,7 @@ fun QuranCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isPopup && !colors.isRainGlass && !colors.isClassic
     val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
         containerColor.copy(alpha = 1f)
     } else {
@@ -313,23 +369,29 @@ fun QuranCard(
             color = if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
         )
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
-        colors.isDark -> BorderStroke(0.75.dp, Color(0xFF333A4A).copy(alpha = 0.55f))
-        else -> BorderStroke(0.75.dp, Color.White.copy(alpha = 0.55f))
+        colors.isClassic -> BorderStroke(1.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     val outerMod = modifier
         .fillMaxWidth()
         .then(
-            if (shadowElevation > 0.dp && !colors.isPopup && !colors.isRainGlass) {
-                Modifier.neumorphicExtruded(cornerRadius = cornerRadius, isDark = colors.isDark)
+            if (shadowElevation > 0.dp && isNeu) {
+                Modifier.neumorphicExtruded(
+                    cornerRadius = cornerRadius,
+                    isDark = colors.isDark,
+                    offset = 5.dp,
+                    blurRadius = 9.dp
+                )
             } else {
                 Modifier
             }
         )
-    val columnBgMod = if (colors.isPopup || !colors.isRainGlass) {
-        Modifier.background(resolvedContainer)
-    } else {
-        Modifier
+    val columnBgMod = when {
+        isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedContainer))
+        colors.isPopup || !colors.isRainGlass -> Modifier.background(resolvedContainer)
+        else -> Modifier
     }
+    val surfaceElev = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp
     Box(modifier = outerMod) {
         if (onClick != null) {
             Surface(
@@ -339,7 +401,7 @@ fun QuranCard(
                 color = resolvedContainer,
                 contentColor = colors.textPrimary,
                 border = resolvedBorder,
-                shadowElevation = 0.dp,
+                shadowElevation = surfaceElev,
                 tonalElevation = 0.dp
             ) {
                 Column(
@@ -356,7 +418,7 @@ fun QuranCard(
                 color = resolvedContainer,
                 contentColor = colors.textPrimary,
                 border = resolvedBorder,
-                shadowElevation = 0.dp,
+                shadowElevation = surfaceElev,
                 tonalElevation = 0.dp
             ) {
                 Column(
@@ -385,7 +447,7 @@ fun QuranOpaqueBottomSheet(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass)
+    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass, popupColors.isClassic)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -438,7 +500,7 @@ fun QuranOpaqueDialog(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass)
+    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass, popupColors.isClassic)
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -535,27 +597,21 @@ fun QuranSnackbarHost(
         val popupColors = remember(colors) { colors.asPopup() }
         val opaqueBg = when {
             popupColors.isRainGlass -> popupColors.sheetSurface.copy(alpha = 1f)
+            popupColors.isClassic && popupColors.isDark -> Color(0xFF1F2924)
+            popupColors.isClassic -> Color(0xFF1A2922)
             popupColors.isDark -> Color(0xFF1A1F29)
             else -> Color(0xFF282F3E)
         }
         val borderColor = if (popupColors.isDark) popupColors.primary else GoldAccent
         CompositionLocalProvider(LocalQuranColors provides popupColors) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (!popupColors.isRainGlass) {
-                            Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = popupColors.isDark, alpha = 0.14f)
-                        } else {
-                            Modifier
-                        }
-                    )
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = opaqueBg,
                     border = BorderStroke(1.dp, borderColor),
-                    shadowElevation = if (popupColors.isRainGlass) 10.dp else 0.dp,
+                    shadowElevation = 8.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -624,20 +680,25 @@ fun NeumorphicBadge(
     textColor: Color = LocalQuranColors.current.primary
 ) {
     val colors = LocalQuranColors.current
-    val bg = if (colors.isRainGlass && !colors.isPopup) colors.primarySoft else colors.surface.copy(alpha = 1f)
+    val bg = when {
+        colors.isRainGlass && !colors.isPopup -> colors.primarySoft
+        colors.isClassic && !colors.isPopup -> colors.primarySoft
+        !colors.isPopup -> neumorphicRecessedColor(colors)
+        else -> colors.surface.copy(alpha = 1f)
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
             .then(
-                if (colors.isRainGlass || colors.isPopup) {
+                if (colors.isRainGlass || colors.isClassic || colors.isPopup) {
                     Modifier
                 } else {
                     Modifier.neumorphicInset(
                         cornerRadius = 20.dp,
                         isDark = colors.isDark,
                         offset = 3.dp,
-                        blurRadius = 6.dp
+                        blurRadius = 5.dp
                     )
                 }
             )
@@ -669,7 +730,7 @@ fun ActiveDownloadsCard(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (!colors.isRainGlass) {
+                if (!colors.isRainGlass && !colors.isClassic) {
                     Modifier.neumorphicExtruded(cornerRadius = 22.dp, isDark = colors.isDark)
                 } else {
                     Modifier
@@ -779,16 +840,20 @@ fun CircleIconButton(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "circle_btn_scale"
     )
+    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
     val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
         containerColor.copy(alpha = 1f)
     } else {
         containerColor
     }
-    val rimColor = when {
-        borderColor != colors.divider -> if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
-        colors.isRainGlass -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val rimBorder = when {
+        borderColor != colors.divider -> BorderStroke(
+            width = 1.dp,
+            color = if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
+        )
+        colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
 
     Box(
@@ -799,12 +864,12 @@ fun CircleIconButton(
                 scaleY = pressScale
             }
             .then(
-                if (!colors.isRainGlass && !colors.isPopup) {
+                if (isNeu) {
                     Modifier.neumorphicExtruded(
                         cornerRadius = 22.dp,
                         isDark = colors.isDark,
-                        offset = 4.dp,
-                        blurRadius = 9.dp,
+                        offset = 3.dp,
+                        blurRadius = 5.5.dp,
                         strength = if (pressed) 0f else 1f
                     )
                 } else {
@@ -819,23 +884,28 @@ fun CircleIconButton(
             shape = CircleShape,
             color = resolvedContainer,
             contentColor = iconTint,
-            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
-            shadowElevation = 0.dp,
+            border = rimBorder,
+            shadowElevation = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (!colors.isRainGlass) Modifier.background(resolvedContainer) else Modifier
+                        when {
+                            colors.isRainGlass -> Modifier
+                            isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
+                            isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedContainer))
+                            else -> Modifier.background(resolvedContainer)
+                        }
                     )
                     .then(
-                        if (pressed && !colors.isRainGlass) {
+                        if (pressed && isNeu) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 22.dp,
                                 isDark = colors.isDark,
                                 offset = 3.dp,
-                                blurRadius = 6.dp
+                                blurRadius = 5.dp
                             )
                         } else {
                             Modifier
@@ -930,8 +1000,8 @@ fun QuranPrimaryButton(
                 scaleY = scale
             }
             .then(
-                if (enabled && !pressed && !colors.isRainGlass && !colors.isPopup) {
-                    Modifier.neumorphicExtruded(cornerRadius = 18.dp, isDark = colors.isDark, offset = 5.dp, blurRadius = 10.dp)
+            if (enabled && !pressed && !colors.isRainGlass && !colors.isClassic && !colors.isPopup) {
+                    Modifier.neumorphicExtruded(cornerRadius = 18.dp, isDark = colors.isDark, offset = 4.dp, blurRadius = 7.dp)
                 } else {
                     Modifier
                 }
@@ -945,7 +1015,7 @@ fun QuranPrimaryButton(
             color = if (enabled) colors.primaryDark else colors.chip,
             border = BorderStroke(
                 width = 0.8.dp,
-                color = if (enabled) Color.White.copy(alpha = 0.25f) else colors.divider
+                color = if (enabled) Color.White.copy(alpha = 0.18f) else colors.divider
             ),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
@@ -977,18 +1047,19 @@ fun QuranOutlinedButton(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
+        targetValue = if (pressed) 0.975f else 1f,
         animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "outlined_btn_scale"
     )
     val opaqueBg = if (colors.isRainGlass && !colors.isPopup) colors.surface else colors.surface.copy(alpha = 1f)
-    val rimColor = when {
-        colors.isRainGlass && !colors.isPopup -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val rimBorder = when {
+        colors.isRainGlass && !colors.isPopup -> BorderStroke(0.85.dp, Color(0x528BB8F0))
+        colors.isClassic || colors.isPopup -> BorderStroke(0.85.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     Box(
         modifier = modifier
@@ -998,14 +1069,14 @@ fun QuranOutlinedButton(
                 scaleY = scale
             }
             .then(
-                if (colors.isRainGlass || colors.isPopup) {
+                if (!isNeu) {
                     Modifier
                 } else {
                     Modifier.neumorphicExtruded(
                         cornerRadius = 18.dp,
                         isDark = colors.isDark,
-                        offset = 5.dp,
-                        blurRadius = 10.dp,
+                        offset = 4.dp,
+                        blurRadius = 7.dp,
                         strength = if (pressed) 0f else 1f
                     )
                 }
@@ -1017,8 +1088,8 @@ fun QuranOutlinedButton(
             shape = RoundedCornerShape(18.dp),
             color = opaqueBg,
             contentColor = colors.primary,
-            border = BorderStroke(0.75.dp, rimColor),
-            shadowElevation = 0.dp,
+            border = rimBorder,
+            shadowElevation = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxSize()
         ) {
@@ -1026,19 +1097,20 @@ fun QuranOutlinedButton(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (colors.isRainGlass && !colors.isPopup) {
-                            Modifier
-                        } else {
-                            Modifier.background(opaqueBg)
+                        when {
+                            colors.isRainGlass && !colors.isPopup -> Modifier
+                            isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
+                            isNeu -> Modifier.background(neumorphicFaceBrush(colors, opaqueBg))
+                            else -> Modifier.background(opaqueBg)
                         }
                     )
                     .then(
-                        if (pressed && !colors.isRainGlass && !colors.isPopup) {
+                        if (pressed && isNeu) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 18.dp,
                                 isDark = colors.isDark,
-                                offset = 4.dp,
-                                blurRadius = 8.dp
+                                offset = 3.5.dp,
+                                blurRadius = 6.dp
                             )
                         } else {
                             Modifier
@@ -1066,23 +1138,29 @@ fun CardSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isPopup && !colors.isRainGlass && !colors.isClassic
     val resolvedBg = if (colors.isPopup || !colors.isRainGlass) {
         backgroundColor.copy(alpha = 1f)
     } else {
         backgroundColor
     }
-    val rimColor = when {
-        colors.isPopup -> colors.sheetBorder
-        colors.isRainGlass -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val rimBorder = when {
+        colors.isPopup -> BorderStroke(0.95.dp, colors.sheetBorder)
+        colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+        colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (!colors.isPopup && !colors.isRainGlass) {
-                    Modifier.neumorphicExtruded(cornerRadius = 24.dp, isDark = colors.isDark)
+                if (isNeu) {
+                    Modifier.neumorphicExtruded(
+                        cornerRadius = 24.dp,
+                        isDark = colors.isDark,
+                        offset = 5.dp,
+                        blurRadius = 9.dp
+                    )
                 } else {
                     Modifier
                 }
@@ -1093,12 +1171,16 @@ fun CardSection(
             shape = RoundedCornerShape(24.dp),
             color = resolvedBg,
             contentColor = colors.textPrimary,
-            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.8.dp, rimColor),
-            shadowElevation = 0.dp,
+            border = rimBorder,
+            shadowElevation = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
             Column(
-                modifier = if (colors.isPopup || !colors.isRainGlass) Modifier.background(resolvedBg) else Modifier,
+                modifier = when {
+                    isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBg))
+                    colors.isPopup || !colors.isRainGlass -> Modifier.background(resolvedBg)
+                    else -> Modifier
+                },
                 content = content
             )
         }
@@ -1113,11 +1195,17 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val trackFill = if (colors.isPopup || !colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
+    val trackFill = when {
+        isNeu -> neumorphicRecessedColor(colors)
+        colors.isPopup || !colors.isRainGlass -> colors.surface.copy(alpha = 1f)
+        else -> colors.surface
+    }
     val thumbFill = when {
         colors.isPopup -> colors.primarySoft
         colors.isRainGlass -> Color(0x4070B5FF)
-        colors.isDark -> Color(0xFF2B313E)
+        colors.isClassic -> colors.primarySoft
+        colors.isDark -> Color(0xFF282E3A)
         else -> colors.surface
     }
 
@@ -1126,14 +1214,14 @@ fun SegmentedControl(
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(50))
-            .background(trackFill)
+            .background(if (colors.isClassic && !colors.isPopup) colors.chip else trackFill)
             .then(
-                if (!colors.isRainGlass) {
+                if (isNeu) {
                     Modifier.neumorphicInset(
                         cornerRadius = 24.dp,
                         isDark = colors.isDark,
-                        offset = 4.dp,
-                        blurRadius = 8.dp
+                        offset = 3.5.dp,
+                        blurRadius = 6.dp
                     )
                 } else {
                     Modifier
@@ -1159,12 +1247,12 @@ fun SegmentedControl(
                     .width(segmentWidth)
                     .fillMaxHeight()
                     .then(
-                        if (!colors.isRainGlass) {
+                        if (isNeu) {
                             Modifier.neumorphicExtruded(
                                 cornerRadius = 20.dp,
                                 isDark = colors.isDark,
-                                offset = 3.dp,
-                                blurRadius = 6.dp
+                                offset = 2.5.dp,
+                                blurRadius = 4.5.dp
                             )
                         } else {
                             Modifier
@@ -1175,21 +1263,24 @@ fun SegmentedControl(
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(50),
                     color = thumbFill,
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        color = when {
-                            colors.isRainGlass -> colors.primary.copy(alpha = 0.65f)
-                            colors.isDark -> Color(0xFF394256)
-                            else -> Color.White.copy(alpha = 0.65f)
-                        }
-                    ),
-                    shadowElevation = 0.dp,
+                    border = when {
+                        colors.isRainGlass -> BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.65f))
+                        colors.isClassic || colors.isPopup -> BorderStroke(0.8.dp, colors.divider)
+                        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 0.9.dp)
+                    },
+                    shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
                     tonalElevation = 0.dp
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (!colors.isRainGlass) Modifier.background(thumbFill) else Modifier)
+                            .then(
+                                when {
+                                    isNeu -> Modifier.background(neumorphicFaceBrush(colors, thumbFill))
+                                    !colors.isRainGlass -> Modifier.background(thumbFill)
+                                    else -> Modifier
+                                }
+                            )
                     )
                 }
             }
@@ -1252,19 +1343,24 @@ fun SurahRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Depressed badge (or smoked frost badge in Rain Glass)
+        // Badge (frosted in Rain Glass, primarySoft pill in Classic, carved inset in Soft Neumorphic)
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                .background(
+                    when {
+                        colors.isRainGlass || colors.isClassic -> colors.primarySoft
+                        else -> neumorphicRecessedColor(colors)
+                    }
+                )
                 .then(
-                    if (!colors.isRainGlass) {
+                    if (!colors.isRainGlass && !colors.isClassic) {
                         Modifier.neumorphicInset(
                             cornerRadius = 20.dp,
                             isDark = colors.isDark,
                             offset = 3.dp,
-                            blurRadius = 6.dp
+                            blurRadius = 5.dp
                         )
                     } else {
                         Modifier
@@ -1315,14 +1411,19 @@ fun SurahRow(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                    .background(
+                        when {
+                            colors.isRainGlass || colors.isClassic -> colors.chip
+                            else -> neumorphicRecessedColor(colors)
+                        }
+                    )
                     .then(
-                        if (!colors.isRainGlass) {
+                        if (!colors.isRainGlass && !colors.isClassic) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 15.dp,
                                 isDark = colors.isDark,
                                 offset = 2.5.dp,
-                                blurRadius = 5.dp
+                                blurRadius = 4.dp
                             )
                         } else {
                             Modifier
@@ -1352,111 +1453,133 @@ fun MiniPlayerBar(
 ) {
     if (!state.isActive) return
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isRainGlass && !colors.isClassic
     val resolvedBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
-    val rimColor = when {
-        colors.isRainGlass -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val rimBorder = when {
+        colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp)
-            .then(
-                if (!colors.isRainGlass) {
-                    Modifier.neumorphicExtruded(cornerRadius = 24.dp, isDark = colors.isDark)
-                } else {
-                    Modifier
-                }
-            )
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("mini_player"),
-            shape = RoundedCornerShape(24.dp),
-            color = resolvedBg,
-            contentColor = colors.textPrimary,
-            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp
+                .then(
+                    if (isNeu) {
+                        Modifier.neumorphicExtruded(
+                            cornerRadius = 24.dp,
+                            isDark = colors.isDark,
+                            offset = 4.5.dp,
+                            blurRadius = 8.dp
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(62.dp)
-                    .then(if (!colors.isRainGlass) Modifier.background(resolvedBg) else Modifier)
-                    .clickable(onClick = onOpenPlayer)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .testTag("mini_player"),
+                shape = RoundedCornerShape(24.dp),
+                color = resolvedBg,
+                contentColor = colors.textPrimary,
+                border = rimBorder,
+                shadowElevation = if (isNeu) 0.dp else if (colors.isRainGlass) 10.dp else 6.dp,
+                tonalElevation = 0.dp
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.surahName,
-                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${state.reciterName} • ${formatNumber(state.currentAyahNumber, isArabicUi)}/${formatNumber(state.totalAyahsInSurah, isArabicUi)}",
-                        style = QuranTypographyTokens.Caption,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(40.dp)
+                        .fillMaxWidth()
+                        .height(62.dp)
                         .then(
-                            if (!colors.isRainGlass) {
-                                Modifier.neumorphicExtruded(
-                                    cornerRadius = 20.dp,
-                                    isDark = colors.isDark,
-                                    offset = 3.dp,
-                                    blurRadius = 6.dp
-                                )
-                            } else {
-                                Modifier
+                            when {
+                                isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBg))
+                                !colors.isRainGlass -> Modifier.background(resolvedBg)
+                                else -> Modifier
                             }
                         )
+                        .clickable(onClick = onOpenPlayer)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        onClick = onTogglePlay,
-                        shape = CircleShape,
-                        color = resolvedBg,
-                        border = BorderStroke(0.75.dp, rimColor),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp,
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.surahName,
+                            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${state.reciterName} • ${formatNumber(state.currentAyahNumber, isArabicUi)}/${formatNumber(state.totalAyahsInSurah, isArabicUi)}",
+                            style = QuranTypographyTokens.Caption,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("mini_player_play_pause")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(R.string.reader_play),
-                                tint = colors.primary,
-                                modifier = Modifier.size(20.dp)
+                            .size(40.dp)
+                            .then(
+                                if (isNeu) {
+                                    Modifier.neumorphicExtruded(
+                                        cornerRadius = 20.dp,
+                                        isDark = colors.isDark,
+                                        offset = 2.5.dp,
+                                        blurRadius = 4.5.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
+                    ) {
+                        Surface(
+                            onClick = onTogglePlay,
+                            shape = CircleShape,
+                            color = if (colors.isClassic) colors.primarySoft else resolvedBg,
+                            border = rimBorder,
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("mini_player_play_pause")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (isNeu) Modifier.background(neumorphicFaceBrush(colors, resolvedBg)) else Modifier),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.reader_play),
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = onStop,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("mini_player_stop")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.action_close),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onStop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("mini_player_stop")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1478,12 +1601,13 @@ fun BottomTabBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
+    val isNeu = !colors.isRainGlass && !colors.isClassic
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     val resolvedBarBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
-    val rimColor = when {
-        colors.isRainGlass -> Color(0x528BB8F0)
-        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
-        else -> Color.White.copy(alpha = 0.55f)
+    val rimBorder = when {
+        colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
+        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
 
     Box(
@@ -1497,8 +1621,13 @@ fun BottomTabBar(
                 .fillMaxWidth()
                 .height(QuranDimens.BottomTabBarHeight)
                 .then(
-                    if (!colors.isRainGlass) {
-                        Modifier.neumorphicExtruded(cornerRadius = 32.dp, isDark = colors.isDark)
+                    if (isNeu) {
+                        Modifier.neumorphicExtruded(
+                            cornerRadius = 32.dp,
+                            isDark = colors.isDark,
+                            offset = 4.5.dp,
+                            blurRadius = 8.dp
+                        )
                     } else {
                         Modifier
                     }
@@ -1509,14 +1638,20 @@ fun BottomTabBar(
                 shape = RoundedCornerShape(32.dp),
                 color = resolvedBarBg,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
-                shadowElevation = 0.dp,
+                border = rimBorder,
+                shadowElevation = if (isNeu) 0.dp else if (colors.isRainGlass) 10.dp else 6.dp,
                 tonalElevation = 0.dp
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (!colors.isRainGlass) Modifier.background(resolvedBarBg) else Modifier)
+                        .then(
+                            when {
+                                isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBarBg))
+                                !colors.isRainGlass -> Modifier.background(resolvedBarBg)
+                                else -> Modifier
+                            }
+                        )
                         .padding(5.dp)
                 ) {
                     val count = tabs.size.coerceAtLeast(1)
@@ -1527,21 +1662,26 @@ fun BottomTabBar(
                         label = "floating_tab_pill_offset"
                     )
 
-                    // Sliding active capsule (inset Soft Neumorphic or frosted highlight pill in Rain Glass)
+                    // Sliding active capsule (depressed inset slot in Soft Neumorphic)
+                    val pillBg = when {
+                        colors.isRainGlass -> Color(0x3670B5FF)
+                        colors.isClassic -> colors.primarySoft
+                        else -> neumorphicRecessedColor(colors)
+                    }
                     Box(
                         modifier = Modifier
                             .offset(x = activeOffset)
                             .width(tabWidth)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(27.dp))
-                            .background(if (colors.isRainGlass) Color(0x3670B5FF) else resolvedBarBg)
+                            .background(pillBg)
                             .then(
-                                if (!colors.isRainGlass) {
+                                if (isNeu) {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 27.dp,
                                         isDark = colors.isDark,
-                                        offset = 3.5.dp,
-                                        blurRadius = 7.dp
+                                        offset = 3.dp,
+                                        blurRadius = 5.dp
                                     )
                                 } else {
                                     Modifier

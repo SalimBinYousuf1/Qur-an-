@@ -188,8 +188,12 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_rain_glass">Rain Glass</string>
     <string name="theme_system">System</string>
+    <string name="setting_ui_style">UI Style</string>
+    <string name="ui_style_classic">Classic</string>
+    <string name="ui_style_soft_neumorphic">Soft Neumorphic</string>
     <string name="scroll_to_top">Scroll to top</string>
     <string name="theme_switched_format">Theme: %1$s</string>
+    <string name="ui_style_switched_format">Style: %1$s</string>
     <string name="setting_font_size">Font Size</string>
     <string name="setting_reading_mode">Reading Mode</string>
     <string name="reading_mode_mushaf">Mushaf</string>
