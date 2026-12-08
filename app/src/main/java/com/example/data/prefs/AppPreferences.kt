@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "quran_prefs")
 
-enum class ThemeMode { LIGHT, DARK, SYSTEM }
+enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, SYSTEM }
 enum class QuranFontSize(val arabicSp: Int, val translationSp: Int) {
     SMALL(26, 14),
     MEDIUM(30, 16),

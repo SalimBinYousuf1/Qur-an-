@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real Optical Rain Glass — WebGL Refraction</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #05070a;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <script>
+    const canvas = document.getElementById("gl");
+    const gl = canvas.getContext("webgl2", { antialias: false });
+
+    const vs = `#version 300 es
+    in vec2 a_pos;
+    out vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0.0, 1.0);
+    }`;
+
+    const fs = `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    out vec4 fragColor;
+
+    uniform sampler2D u_tex;
+    uniform vec2 u_res;
+    uniform float u_time;
+    uniform float u_flash;
+
+    vec3 N13(float p) {
+      vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.11369, 0.13787));
+      p3 += dot(p3, p3.yzx + 19.19);
+      return fract(vec3((p3.x + p3.y) * p3.z, (p3.x + p3.z) * p3.y, (p3.y + p3.z) * p3.x));
+    }
+
+    float N(float t) {
+      return fract(sin(t * 12345.564) * 7658.76);
+    }
+
+    float Saw(float b, float t) {
+      return smoothstep(0.0, b, t) * smoothstep(1.0, b, t);
+    }
+
+    vec2 DropLayer2(vec2 uv, float t) {
+      vec2 UV = uv;
+      uv.y += t * 0.75;
+      vec2 a = vec2(6.0, 1.0);
+      vec2 grid = a * 2.0;
+      vec2 id = floor(uv * grid);
+
+      float colShift = N(id.x);
+      uv.y += colShift;
+
+      id = floor(uv * grid);
+      vec3 n = N13(id.x * 35.2 + id.y * 2376.1);
+      vec2 st = fract(uv * grid) - vec2(0.5, 0.0);
+
+      float x = n.x - 0.5;
+      float y = UV.y * 20.0;
+      float wiggle = sin(y + sin(y));
+      x += wiggle * (0.5 - abs(x)) * (n.z - 0.5);
+      x *= 0.7;
+      float ti = fract(t + n.z);
+      y = (Saw(0.85, ti) - 0.5) * 0.9 + 0.5;
+      vec2 p = vec2(x, y);
+
+      float d = length((st - p) * a.yx);
+      float mainDrop = smoothstep(0.4, 0.0, d);
+
+      float r = sqrt(smoothstep(1.0, y, st.y));
+      float cd = abs(st.x - x);
+      float trail = smoothstep(0.23 * r, 0.15 * r * r, cd);
+      float trailFront = smoothstep(-0.02, 0.02, st.y - y);
+      trail *= trailFront * r * r;
+
+      y = UV.y;
+      float trail2 = smoothstep(0.2 * r, 0.0, cd);
+      float droplets = max(0.0, (sin(y * (1.0 - y) * 120.0) - st.y)) * trail2 * trailFront * n.z;
+      y = fract(y * 10.0) + (st.y - 0.5);
+      float dd = length(st - vec2(x, y));
+      droplets = smoothstep(0.3, 0.0, dd);
+      float m = mainDrop + droplets * r * trailFront;
+
+      return vec2(m, trail);
+    }
+
+    float StaticDrops(vec2 uv, float t) {
+      uv *= 40.0;
+      vec2 id = floor(uv);
+      uv = fract(uv) - 0.5;
+      vec3 n = N13(id.x * 107.45 + id.y * 3543.654);
+      vec2 p = (n.xy - 0.5) * 0.7;
+      float d = length(uv - p);
+      float fade = Saw(0.025, fract(t + n.z));
+      float c = smoothstep(0.3, 0.0, d) * fract(n.z * 10.0) * fade;
+      return c;
+    }
+
+    vec2 Drops(vec2 uv, float t, float l0, float l1, float l2) {
+      float s = StaticDrops(uv, t) * l0;
+      vec2 m1 = DropLayer2(uv, t) * l1;
+      vec2 m2 = DropLayer2(uv * 1.85, t) * l2;
+      float c = s + m1.x + m2.x;
+      c = smoothstep(0.3, 1.0, c);
+      return vec2(c, max(m1.y * l0, m2.y * l1));
+    }
+
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+      vec2 UV = gl_FragCoord.xy / u_res;
+      float t = u_time * 0.22;
+
+      float staticDrops = 0.85;
+      float layer1 = 0.9;
+      float layer2 = 0.75;
+
+      vec2 c = Drops(uv, t, staticDrops, layer1, layer2);
+      vec2 e = vec2(0.001, 0.0);
+      float cx = Drops(uv + e, t, staticDrops, layer1, layer2).x;
+      float cy = Drops(uv + e.yx, t, staticDrops, layer1, layer2).x;
+      vec2 n = vec2(cx - c.x, cy - c.x);
+
+      float maxBlur = 4.5;
+      float minBlur = 0.6;
+      float focus = mix(maxBlur - c.y * maxBlur, minBlur, smoothstep(0.1, 0.2, c.x));
+
+      vec2 refractUv = UV + n * 1.35;
+      vec3 col = vec3(0.0);
+      float total = 0.0;
+      for (float x = -2.0; x <= 2.0; x += 1.0) {
+        for (float y = -2.0; y <= 2.0; y += 1.0) {
+          vec2 offs = vec2(x, y) * focus * 0.0018;
+          col += texture(u_tex, clamp(refractUv + offs, 0.002, 0.998)).rgb;
+          total += 1.0;
+        }
+      }
+      col /= total;
+
+      float flashBoost = 1.0 + u_flash * 2.8;
+      col *= flashBoost;
+      col += vec3(0.16, 0.22, 0.32) * u_flash * (0.4 + c.x * 1.4);
+
+      fragColor = vec4(col, 1.0);
+    }`;
+
+    function compile(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(s));
+      }
+      return s;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "a_pos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    function createBackdropTexture() {
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 1024;
+      const ctx = c.getContext("2d");
+
+      const sky = ctx.createLinearGradient(0, 0, 0, 1024);
+      sky.addColorStop(0.0, "#0b1018");
+      sky.addColorStop(0.45, "#182230");
+      sky.addColorStop(0.68, "#25303d");
+      sky.addColorStop(0.72, "#0c0f14");
+      sky.addColorStop(1.0, "#07090c");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      ctx.fillStyle = "#080b10";
+      for (let x = 0; x < 1024; x += 28) {
+        const h = 120 + Math.sin(x * 0.015) * 65 + ((x * 37) % 90);
+        ctx.fillRect(x, 730 - h, 30, h + 300);
+      }
+
+      const lights = [
+        { color: "rgba(255, 185, 95, 0.9)", count: 55, yMin: 660, yMax: 860, rMax: 16 },
+        { color: "rgba(255, 65, 45, 0.85)", count: 24, yMin: 720, yMax: 840, rMax: 12 },
+        { color: "rgba(210, 230, 255, 0.85)", count: 35, yMin: 620, yMax: 820, rMax: 14 }
+      ];
+      lights.forEach(group => {
+        for (let i = 0; i < group.count; i++) {
+          const lx = Math.random() * 1024;
+          const ly = group.yMin + Math.random() * (group.yMax - group.yMin);
+          const lr = 4 + Math.random() * group.rMax;
+          const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+          grad.addColorStop(0, group.color);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return tex;
+    }
+
+    createBackdropTexture();
+
+    const uRes = gl.getUniformLocation(prog, "u_res");
+    const uTime = gl.getUniformLocation(prog, "u_time");
+    const uFlash = gl.getUniformLocation(prog, "u_flash");
+
+    let flash = 0;
+    let nextLightning = 3.0;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function loop(now) {
+      const t = now * 0.001;
+      if (t >= nextLightning) {
+        flash = 0.95;
+        nextLightning = t + (Math.random() < 0.3 ? 0.16 : 3.5 + Math.random() * 5.5);
+      }
+      flash *= 0.88;
+
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uTime, t);
+      gl.uniform1f(uFlash, flash);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

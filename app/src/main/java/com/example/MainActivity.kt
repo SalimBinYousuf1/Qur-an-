@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -70,6 +72,7 @@ import androidx.compose.material3.HorizontalDivider
 import com.example.ui.components.BottomTabBar
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.RainGlassBackdrop
 import com.example.ui.components.TabItem
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
@@ -189,8 +192,13 @@ fun QuranRootApp(container: AppContainer) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(appBackdropBrush())
+                    .then(
+                        if (rootColors.isRainGlass) Modifier else Modifier.background(appBackdropBrush())
+                    )
             ) {
+                if (rootColors.isRainGlass) {
+                    RainGlassBackdrop(modifier = Modifier.fillMaxSize())
+                }
                 CompositionLocalProvider(LocalBottomChromePadding provides bottomChromePadding) {
                     NavHost(
                         navController = navController,
@@ -425,34 +433,54 @@ fun QuranRootApp(container: AppContainer) {
                     }
                 }
                 if (showBottomChrome) {
-                    val dockScrimColor = if (rootColors.isDark) Color(0xFF0D1510) else Color(0xFFE7EFE9)
-                    Column(
+                    val dockBrush = when {
+                        rootColors.isRainGlass -> Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0x8A05080F), Color(0xBD05080F))
+                        )
+                        rootColors.isDark -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF21252E), Color(0xFF21252E))
+                        )
+                        else -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFFE0E5EC), Color(0xFFE0E5EC))
+                        )
+                    }
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .background(dockScrimColor)
+                            .fillMaxWidth()
+                            .background(dockBrush),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        HorizontalDivider(color = rootColors.divider)
-                        Spacer(modifier = Modifier.padding(top = 6.dp))
-                        MiniPlayerBar(
-                            state = audioState,
-                            isArabicUi = isArabic,
-                            onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
-                            onTogglePlay = { container.audioController.togglePlayPause() },
-                            onStop = { container.audioController.stop() }
-                        )
-                        BottomTabBar(
-                            tabs = tabs,
-                            selectedRoute = currentRoute ?: Routes.HOME,
-                            onSelect = { tab ->
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 580.dp)
+                        ) {
+                            if (!rootColors.isRainGlass) {
+                                HorizontalDivider(color = rootColors.divider.copy(alpha = 0.45f))
                             }
-                        )
+                            Spacer(modifier = Modifier.padding(top = 6.dp))
+                            MiniPlayerBar(
+                                state = audioState,
+                                isArabicUi = isArabic,
+                                onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
+                                onTogglePlay = { container.audioController.togglePlayPause() },
+                                onStop = { container.audioController.stop() }
+                            )
+                            BottomTabBar(
+                                tabs = tabs,
+                                selectedRoute = currentRoute ?: Routes.HOME,
+                                onSelect = { tab ->
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

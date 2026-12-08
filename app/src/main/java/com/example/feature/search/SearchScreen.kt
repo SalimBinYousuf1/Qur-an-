@@ -67,6 +67,7 @@ import com.example.domain.usecase.ArabicNormalizer
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicInset
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -239,54 +240,58 @@ fun SearchScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.divider),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    TextField(
-                        value = state.query,
-                        onValueChange = viewModel::onQueryChange,
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.search_hint),
-                                style = QuranTypographyTokens.Body,
-                                color = colors.textTertiary
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                    .then(
+                        if (colors.isRainGlass) {
+                            Modifier
+                        } else {
+                            Modifier.neumorphicInset(
+                                cornerRadius = 28.dp,
+                                isDark = colors.isDark,
+                                offset = 4.dp,
+                                blurRadius = 8.dp
                             )
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textSecondary)
-                        },
-                        trailingIcon = {
-                            if (state.query.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.onQueryChange("") }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitNow() }),
-                        shape = RoundedCornerShape(28.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = colors.surface,
-                            unfocusedContainerColor = colors.surface,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("search_input")
+                        }
                     )
-                }
+            ) {
+                TextField(
+                    value = state.query,
+                    onValueChange = viewModel::onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.search_hint),
+                            style = QuranTypographyTokens.Body,
+                            color = colors.textTertiary
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.primary)
+                    },
+                    trailingIcon = {
+                        if (state.query.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_close))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { viewModel.submitNow() }),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("search_input")
+                )
             }
         }
 

@@ -17,9 +17,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,14 +112,23 @@ import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
 import com.example.sensors.CompassMath
 import com.example.sensors.CompassReading
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicExtruded
+import com.example.ui.components.neumorphicInset
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.NeuShadowDarkDark
+import com.example.ui.theme.NeuShadowDarkLight
+import com.example.ui.theme.NeuShadowLightDark
+import com.example.ui.theme.NeuShadowLightLight
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import kotlinx.coroutines.launch
@@ -125,6 +139,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QiblaScreen(
     container: AppContainer,
@@ -279,34 +294,41 @@ fun QiblaScreen(
             .fillMaxSize()
             .background(appBackdropBrush())
             .verticalScroll(rememberScrollState())
-            .testTag("qibla_screen")
+            .testTag("qibla_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header + Compass area with sunlit mosque sky backdrop fading seamlessly
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(R.drawable.img_mosque_sky_header),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = if (colors.isDark) 0.22f else 0.55f,
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Black,
-                                0.65f to Color.Black.copy(alpha = 0.65f),
-                                1.0f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-            )
+        // Header + Compass area with sunlit mosque sky backdrop fading seamlessly (skipped in Rain Glass)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            if (!colors.isRainGlass) {
+                Image(
+                    painter = painterResource(R.drawable.img_mosque_sky_header),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (colors.isDark) 0.14f else 0.24f,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Black,
+                                    0.65f to Color.Black.copy(alpha = 0.65f),
+                                    1.0f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                )
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 760.dp)
                     .statusBarsPadding()
                     .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -363,12 +385,15 @@ fun QiblaScreen(
                         qiblaBearingDeg = qibla.exactBearing.toFloat(),
                         isAligned = isAligned,
                         isDark = colors.isDark,
+                        isRainGlass = colors.isRainGlass,
                         primaryColor = colors.primary,
                         surfaceColor = colors.surface,
                         ringNeutral = colors.divider,
                         textColor = colors.textPrimary,
                         modifier = Modifier
-                            .size(304.dp)
+                            .fillMaxWidth(0.84f)
+                            .widthIn(min = 210.dp, max = 304.dp)
+                            .aspectRatio(1f)
                             .testTag("qibla_compass")
                     )
                 } else {
@@ -415,7 +440,10 @@ fun QiblaScreen(
                     label = "qibla_pill_fg"
                 )
                 Box(
-                    modifier = Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                    modifier = Modifier.then(
+                        if (!colors.isRainGlass) Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                        else Modifier
+                    )
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -446,7 +474,7 @@ fun QiblaScreen(
                             ),
                             color = pillFg,
                             modifier = Modifier
-                                .background(pillBg)
+                                .then(if (!colors.isRainGlass) Modifier.background(pillBg) else Modifier)
                                 .padding(horizontal = 18.dp, vertical = 8.dp)
                         )
                     }
@@ -490,74 +518,126 @@ fun QiblaScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                val chipRim = when {
+                    colors.isRainGlass -> Color(0x528BB8F0)
+                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+                    else -> Color.White.copy(alpha = 0.55f)
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Surface(
-                        onClick = {
-                            runCatching {
-                                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    Box(
+                        modifier = Modifier.then(
+                            if (!colors.isRainGlass) {
+                                Modifier.neumorphicExtruded(
+                                    cornerRadius = 18.dp,
+                                    isDark = colors.isDark,
+                                    offset = 3.5.dp,
+                                    blurRadius = 7.dp
+                                )
+                            } else {
+                                Modifier
                             }
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = if (settings.usingDeviceLocation) colors.primarySoft else colors.surface,
-                        border = BorderStroke(1.dp, if (settings.usingDeviceLocation) colors.primary else colors.divider),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
+                        )
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .background(if (settings.usingDeviceLocation) colors.primarySoft else colors.surface)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Surface(
+                            onClick = {
+                                runCatching {
+                                    locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = colors.surface,
+                            border = BorderStroke(
+                                width = if (settings.usingDeviceLocation || colors.isRainGlass) 1.dp else 0.75.dp,
+                                color = if (settings.usingDeviceLocation) colors.primary else chipRim
+                            ),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MyLocation,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (settings.usingDeviceLocation) {
-                                    stringResource(R.string.qibla_live_gps)
-                                } else {
-                                    stringResource(R.string.qibla_use_gps)
-                                },
-                                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
-                                color = if (settings.usingDeviceLocation) colors.primary else colors.textPrimary
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
+                                    .then(
+                                        if (settings.usingDeviceLocation && !colors.isRainGlass) {
+                                            Modifier.neumorphicInset(
+                                                cornerRadius = 18.dp,
+                                                isDark = colors.isDark,
+                                                offset = 2.5.dp,
+                                                blurRadius = 5.dp
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MyLocation,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (settings.usingDeviceLocation) {
+                                        stringResource(R.string.qibla_live_gps)
+                                    } else {
+                                        stringResource(R.string.qibla_use_gps)
+                                    },
+                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                                    color = if (settings.usingDeviceLocation) colors.primary else colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    Surface(
-                        onClick = { showCityPicker = true },
-                        shape = RoundedCornerShape(50),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.divider),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
+                    Box(
+                        modifier = Modifier.then(
+                            if (!colors.isRainGlass) {
+                                Modifier.neumorphicExtruded(
+                                    cornerRadius = 18.dp,
+                                    isDark = colors.isDark,
+                                    offset = 3.5.dp,
+                                    blurRadius = 7.dp
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .background(colors.surface)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            onClick = { showCityPicker = true },
+                            shape = RoundedCornerShape(50),
+                            color = colors.surface,
+                            border = BorderStroke(if (colors.isRainGlass) 1.dp else 0.75.dp, chipRim),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = settings.selectedCityName,
-                                style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationOn,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = settings.selectedCityName,
+                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -569,6 +649,7 @@ fun QiblaScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 760.dp)
                 .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -619,7 +700,10 @@ fun QiblaScreen(
                         }
 
                         Box(
-                            modifier = Modifier.quranOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
+                            modifier = Modifier.then(
+                                if (!colors.isRainGlass) Modifier.quranOuterShadow(cornerRadius = 18.dp, isDark = colors.isDark)
+                                else Modifier
+                            )
                         ) {
                             Surface(
                                 onClick = { showCityPicker = true },
@@ -632,7 +716,7 @@ fun QiblaScreen(
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .background(colors.surface)
+                                        .then(if (!colors.isRainGlass) Modifier.background(colors.surface) else Modifier)
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -819,6 +903,7 @@ private fun QiblaCompassDial(
     qiblaBearingDeg: Float,
     isAligned: Boolean,
     isDark: Boolean,
+    isRainGlass: Boolean = false,
     primaryColor: Color,
     surfaceColor: Color,
     ringNeutral: Color,
@@ -875,7 +960,8 @@ private fun QiblaCompassDial(
         }
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val medallionSize = (maxWidth * 0.46f).coerceIn(96.dp, 144.dp)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
@@ -901,31 +987,45 @@ private fun QiblaCompassDial(
                 )
             }
 
-            // Soft exterior shadow glow around bezel
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = if (isDark) 0.34f else 0.08f),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy + 3.dp.toPx()),
-                    radius = radius + 12.dp.toPx()
-                ),
-                radius = radius + 12.dp.toPx(),
-                center = Offset(cx, cy + 3.dp.toPx())
-            )
+            // Dual-directional Soft Neumorphic exterior dial housing shadow (disabled on Rain Glass)
+            if (!isRainGlass) {
+                drawIntoCanvas { canvas ->
+                    val nativeCanvas = canvas.nativeCanvas
+                    val neuOffset = 7.dp.toPx()
+                    val neuBlur = 14.dp.toPx()
+                    val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight)
+                        .copy(alpha = if (isDark) 0.85f else 0.65f)
+                    val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight)
+                        .copy(alpha = if (isDark) 0.58f else 0.85f)
 
-            // Precision matte dial plate
+                    val darkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = darkColor.toArgb()
+                        maskFilter = android.graphics.BlurMaskFilter(neuBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    nativeCanvas.drawCircle(cx + neuOffset, cy + neuOffset, radius, darkPaint)
+
+                    val lightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = lightColor.toArgb()
+                        maskFilter = android.graphics.BlurMaskFilter(neuBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    nativeCanvas.drawCircle(cx - neuOffset, cy - neuOffset, radius, lightPaint)
+                }
+            }
+
+            // Dial plate
             drawCircle(
                 brush = Brush.linearGradient(
-                    colors = if (isDark) {
-                        listOf(
-                            Color(0xFF232C26),
-                            Color(0xFF151C18)
+                    colors = when {
+                        isRainGlass -> listOf(
+                            Color(0xD4121C2C),
+                            Color(0xD40A101A)
                         )
-                    } else {
-                        listOf(
-                            Color.White,
+                        isDark -> listOf(
+                            Color(0xFF252A35),
+                            Color(0xFF1E222B)
+                        )
+                        else -> listOf(
+                            Color(0xFFE5EAF0),
                             surfaceColor
                         )
                     },
@@ -1088,16 +1188,17 @@ private fun QiblaCompassDial(
                 }
 
                 // Precision Qibla pointer needle & Kaaba beacon
+                val needleInnerY = cy - medallionSize.toPx() * 0.50f
                 rotate(degrees = qiblaBearingDeg, pivot = center) {
                     val pointerColor = if (isAligned) GoldAccent else primaryColor
                     drawLine(
                         brush = Brush.verticalGradient(
                             colors = listOf(pointerColor, pointerColor.copy(alpha = 0.16f)),
                             startY = cy - radius + 16.dp.toPx(),
-                            endY = cy - 72.dp.toPx()
+                            endY = needleInnerY
                         ),
                         start = Offset(cx, cy - radius + 18.dp.toPx()),
-                        end = Offset(cx, cy - 72.dp.toPx()),
+                        end = Offset(cx, needleInnerY),
                         strokeWidth = 3.dp.toPx(),
                         cap = StrokeCap.Round
                     )
@@ -1113,11 +1214,14 @@ private fun QiblaCompassDial(
             }
         }
 
-        // Center Holy Kaaba medallion
+        // Center Holy Kaaba medallion scaled proportionally to dial size
         Box(
             modifier = Modifier
-                .size(142.dp)
-                .quranOuterShadow(cornerRadius = 71.dp, isDark = isDark)
+                .size(medallionSize)
+                .then(
+                    if (!isRainGlass) Modifier.quranOuterShadow(cornerRadius = medallionSize / 2, isDark = isDark)
+                    else Modifier
+                )
         ) {
             Surface(
                 shape = CircleShape,
@@ -1161,8 +1265,20 @@ private fun PrayerColumn(
             .then(
                 if (isActive) {
                     Modifier
-                        .border(1.dp, colors.primary, RoundedCornerShape(16.dp))
-                        .background(colors.primarySoft)
+                        .border(1.dp, colors.primary.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                        .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                        .then(
+                            if (!colors.isRainGlass) {
+                                Modifier.neumorphicInset(
+                                    cornerRadius = 16.dp,
+                                    isDark = colors.isDark,
+                                    offset = 3.dp,
+                                    blurRadius = 6.dp
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                 } else {
                     Modifier
                 }
@@ -1175,20 +1291,21 @@ private fun PrayerColumn(
             imageVector = icon,
             contentDescription = name,
             tint = iconTint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
         Text(
             text = name,
-            style = QuranTypographyTokens.Caption,
+            style = QuranTypographyTokens.Caption.copy(fontSize = 11.sp),
             color = colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = clock,
-            style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+            style = QuranTypographyTokens.Label.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (amPm.isNotEmpty()) {
             Text(

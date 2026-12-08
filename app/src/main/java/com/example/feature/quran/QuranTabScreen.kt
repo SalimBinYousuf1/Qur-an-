@@ -63,6 +63,7 @@ import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicInset
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -91,11 +92,13 @@ fun QuranTabScreen(
             .fillMaxSize()
             .background(appBackdropBrush())
             .statusBarsPadding()
-            .testTag("quran_tab_screen")
+            .testTag("quran_tab_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 840.dp)
                 .height(QuranDimens.TopBarHeight)
                 .padding(horizontal = QuranDimens.ScreenHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -122,7 +125,9 @@ fun QuranTabScreen(
             ),
             selectedIndex = selectedSegment,
             onSelect = { selectedSegment = it },
-            modifier = Modifier.padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 8.dp)
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 8.dp)
         )
 
         when (selectedSegment) {
@@ -130,6 +135,7 @@ fun QuranTabScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
+                        .widthIn(max = 840.dp)
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(
                         start = QuranDimens.ScreenHorizontalPadding,
@@ -159,6 +165,7 @@ fun QuranTabScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
+                        .widthIn(max = 840.dp)
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(
                         start = QuranDimens.ScreenHorizontalPadding,
@@ -187,28 +194,39 @@ fun QuranTabScreen(
                                     .testTag("juz_row_${juz.id}"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    modifier = Modifier.size(38.dp),
-                                    shape = CircleShape,
-                                    color = colors.primarySoft,
-                                    border = BorderStroke(1.dp, colors.divider),
-                                    shadowElevation = 0.dp,
-                                    tonalElevation = 0.dp
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                                        .then(
+                                            if (!colors.isRainGlass) {
+                                                Modifier.neumorphicInset(
+                                                    cornerRadius = 20.dp,
+                                                    isDark = colors.isDark,
+                                                    offset = 3.dp,
+                                                    blurRadius = 6.dp
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = formatNumber(juz.id, isArabic),
-                                            style = QuranTypographyTokens.Label,
-                                            color = colors.primary
-                                        )
-                                    }
+                                    Text(
+                                        text = formatNumber(juz.id, isArabic),
+                                        style = QuranTypographyTokens.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                        color = colors.primary
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${stringResource(R.string.seg_juz)} ${formatNumber(juz.id, isArabic)}",
                                         style = QuranTypographyTokens.Body,
-                                        color = colors.textPrimary
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(juz.startPage, isArabic)}",
@@ -225,24 +243,34 @@ fun QuranTabScreen(
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 140.dp)
+                                    modifier = Modifier.widthIn(max = 120.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.chip,
-                                    border = BorderStroke(0.75.dp, colors.divider),
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier.size(28.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                                        .then(
+                                            if (!colors.isRainGlass) {
+                                                Modifier.neumorphicInset(
+                                                    cornerRadius = 15.dp,
+                                                    isDark = colors.isDark,
+                                                    offset = 2.5.dp,
+                                                    blurRadius = 5.dp
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                            contentDescription = null,
-                                            tint = colors.textSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -277,33 +305,52 @@ fun QuranTabScreen(
                                 style = QuranTypographyTokens.SectionTitle,
                                 color = colors.textPrimary
                             )
-                            OutlinedTextField(
-                                value = pageInput,
-                                onValueChange = {
-                                    pageInput = it.filter { ch -> ch.isDigit() }
-                                    pageError = false
-                                },
-                                placeholder = { Text("1 - 604", color = colors.textTertiary) },
-                                singleLine = true,
-                                isError = pageError,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Number,
-                                    imeAction = ImeAction.Go
-                                ),
-                                keyboardActions = KeyboardActions(onGo = { submitPage() }),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.primary,
-                                    unfocusedBorderColor = colors.divider,
-                                    focusedContainerColor = colors.paper,
-                                    unfocusedContainerColor = colors.paper,
-                                    focusedTextColor = colors.textPrimary,
-                                    unfocusedTextColor = colors.textPrimary
-                                ),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("go_to_page_input")
-                            )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                                    .then(
+                                        if (!colors.isRainGlass) {
+                                            Modifier.neumorphicInset(
+                                                cornerRadius = 16.dp,
+                                                isDark = colors.isDark,
+                                                offset = 3.5.dp,
+                                                blurRadius = 7.dp
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                OutlinedTextField(
+                                    value = pageInput,
+                                    onValueChange = {
+                                        pageInput = it.filter { ch -> ch.isDigit() }
+                                        pageError = false
+                                    },
+                                    placeholder = { Text("1 - 604", color = colors.textTertiary) },
+                                    singleLine = true,
+                                    isError = pageError,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Go
+                                    ),
+                                    keyboardActions = KeyboardActions(onGo = { submitPage() }),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = colors.primary,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedTextColor = colors.textPrimary,
+                                        unfocusedTextColor = colors.textPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("go_to_page_input")
+                                )
+                            }
                             if (pageError) {
                                 Text(
                                     text = stringResource(R.string.go_to_page_invalid),

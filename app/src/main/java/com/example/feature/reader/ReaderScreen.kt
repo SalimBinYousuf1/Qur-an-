@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -123,6 +124,7 @@ import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicExtruded
 import com.example.ui.components.quranOuterShadow
 import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
@@ -222,8 +224,8 @@ fun ReaderScreen(
     val readerBg = if (isNight) ReaderNightNeutral else colors.background
     val barBg = if (isNight) ReaderNightNeutral else colors.surface
     val barText = if (isNight) Color.White else colors.textPrimary
-    val barSubText = if (isNight) Color(0xFFB4BBB6) else colors.textSecondary
-    val barDivider = if (isNight) Color(0xFF2D332F) else colors.divider
+    val barSubText = if (isNight) Color(0xFF9EA6B8) else colors.textSecondary
+    val barDivider = if (isNight) Color(0xFF2E3543) else colors.divider
     val isArabic = state.settings.language == "ar"
 
     val pagerState = rememberPagerState(
@@ -571,16 +573,28 @@ fun ReaderScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 val dockFill = barBg
-                val dockBorder = barDivider
+                val dockBorder = when {
+                    isNight -> barDivider
+                    colors.isRainGlass -> Color(0x528BB8F0)
+                    colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+                    else -> Color.White.copy(alpha = 0.55f)
+                }
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 680.dp)
                         .fillMaxWidth()
-                        .quranOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = if (isNight) 0.40f else 0.12f)
+                        .then(
+                            if (colors.isRainGlass && !isNight) {
+                                Modifier
+                            } else {
+                                Modifier.neumorphicExtruded(cornerRadius = 28.dp, isDark = isNight || colors.isDark)
+                            }
+                        )
                 ) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = dockFill,
-                        border = BorderStroke(1.dp, dockBorder),
+                        border = BorderStroke(0.75.dp, dockBorder),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
@@ -590,7 +604,7 @@ fun ReaderScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(dockFill)
+                                .then(if (colors.isRainGlass && !isNight) Modifier else Modifier.background(dockFill))
                                 .height(70.dp)
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1070,18 +1084,32 @@ private fun TextModeReaderContent(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val paperBg = if (isNight) Color(0xFF202421) else colors.paper
-    val inkColor = if (isNight) Color(0xFFE7EAE6) else colors.textPrimary
-    val secondaryInk = if (isNight) Color(0xFFA7B0AA) else colors.textSecondary
+    val paperBg = if (isNight) Color(0xFF21252E) else colors.paper
+    val inkColor = if (isNight) Color(0xFFEAEDF5) else colors.textPrimary
+    val secondaryInk = if (isNight) Color(0xFF949DB2) else colors.textSecondary
     val surah = state.currentSurah
     val showBismillah = surah != null && surah.id != 1 && surah.id != 9
 
-    LazyColumn(
+    val rainTextBackdrop = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xC2070B12), Color(0xCC070B12))
+        )
+    }
+    Box(
         modifier = modifier
             .then(
-                if (isNight) Modifier.background(paperBg)
-                else Modifier.background(appBackdropBrush())
-            )
+                when {
+                    isNight -> Modifier.background(paperBg)
+                    colors.isRainGlass -> Modifier.background(rainTextBackdrop)
+                    else -> Modifier.background(appBackdropBrush())
+                }
+            ),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 780.dp)
             .clickable(onClick = onTapBackground)
             .testTag("text_reader_list"),
         contentPadding = PaddingValues(
@@ -1095,8 +1123,8 @@ private fun TextModeReaderContent(
         if (surah != null) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isNight) Color(0xFF1F2B24) else colors.primarySoft,
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isNight) Color(0xFF282E3A) else colors.primarySoft,
                     border = BorderStroke(1.dp, GoldAccent),
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -1184,9 +1212,9 @@ private fun TextModeReaderContent(
                         val prevSurah = state.allSurahs.firstOrNull { it.id == surah.id - 1 }
                         Surface(
                             onClick = { onSelectSurah(surah.id - 1) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isNight) Color(0xFF1F2B24) else colors.surface,
-                            border = BorderStroke(1.dp, if (isNight) Color(0xFF2D332F) else colors.divider),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isNight) Color(0xFF282E3A) else colors.surface,
+                            border = BorderStroke(1.dp, if (isNight) Color(0xFF343C4D) else colors.divider),
                             tonalElevation = 0.dp,
                             modifier = Modifier
                                 .weight(1f)
@@ -1214,9 +1242,9 @@ private fun TextModeReaderContent(
                         val nextSurah = state.allSurahs.firstOrNull { it.id == surah.id + 1 }
                         Surface(
                             onClick = { onSelectSurah(surah.id + 1) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isNight) Color(0xFF1F2B24) else colors.surface,
-                            border = BorderStroke(1.dp, if (isNight) Color(0xFF2D332F) else colors.divider),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isNight) Color(0xFF282E3A) else colors.surface,
+                            border = BorderStroke(1.dp, if (isNight) Color(0xFF343C4D) else colors.divider),
                             tonalElevation = 0.dp,
                             modifier = Modifier
                                 .weight(1f)
@@ -1246,6 +1274,7 @@ private fun TextModeReaderContent(
                 }
             }
         }
+    }
     }
 }
 

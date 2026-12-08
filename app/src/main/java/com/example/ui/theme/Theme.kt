@@ -31,6 +31,7 @@ data class QuranExtendedColors(
     val divider: Color,
     val chip: Color,
     val isDark: Boolean,
+    val isRainGlass: Boolean = false,
     val isPopup: Boolean = false
 ) {
     /**
@@ -38,8 +39,21 @@ data class QuranExtendedColors(
      * and sets [isPopup] = true to disable any translucent/glass fills inside
      * bottom sheets, dialogs, and snackbars.
      */
-    fun asPopup(): QuranExtendedColors = if (isDark) {
-        copy(
+    fun asPopup(): QuranExtendedColors = when {
+        isRainGlass -> copy(
+            background = BackgroundRainGlass,
+            surface = PopupSurfaceRainGlass,
+            sheetSurface = SheetSurfaceRainGlass,
+            sheetBorder = SheetBorderRainGlass,
+            paper = PopupPaperRainGlass,
+            primarySoft = PopupPrimarySoftRainGlass,
+            divider = SheetBorderRainGlass,
+            chip = PopupChipRainGlass,
+            isDark = true,
+            isRainGlass = true,
+            isPopup = true
+        )
+        isDark -> copy(
             background = BackgroundDark,
             surface = PopupSurfaceDark,
             sheetSurface = SheetSurfaceDark,
@@ -50,8 +64,7 @@ data class QuranExtendedColors(
             chip = PopupChipDark,
             isPopup = true
         )
-    } else {
-        copy(
+        else -> copy(
             background = BackgroundLight,
             surface = PopupSurfaceLight,
             sheetSurface = SheetSurfaceLight,
@@ -82,6 +95,7 @@ val LocalQuranColors = staticCompositionLocalOf {
         divider = DividerLight,
         chip = ChipLight,
         isDark = false,
+        isRainGlass = false,
         isPopup = false
     )
 }
@@ -102,6 +116,7 @@ internal val LightExtendedColors = QuranExtendedColors(
     divider = DividerLight,
     chip = ChipLight,
     isDark = false,
+    isRainGlass = false,
     isPopup = false
 )
 
@@ -121,11 +136,33 @@ internal val DarkExtendedColors = QuranExtendedColors(
     divider = DividerDark,
     chip = ChipDark,
     isDark = true,
+    isRainGlass = false,
+    isPopup = false
+)
+
+internal val RainGlassExtendedColors = QuranExtendedColors(
+    background = BackgroundRainGlass,
+    surface = SurfaceRainGlass,
+    sheetSurface = SheetSurfaceRainGlass,
+    sheetBorder = SheetBorderRainGlass,
+    paper = PaperRainGlass,
+    primary = PrimaryRainGlass,
+    primaryDark = PrimaryDarkRainGlass,
+    primarySoft = PrimarySoftRainGlass,
+    gold = GoldRainGlass,
+    textPrimary = TextPrimaryRainGlass,
+    textSecondary = TextSecondaryRainGlass,
+    textTertiary = TextTertiaryRainGlass,
+    divider = DividerRainGlass,
+    chip = ChipRainGlass,
+    isDark = true,
+    isRainGlass = true,
     isPopup = false
 )
 
 internal val PopupLightExtendedColors = LightExtendedColors.asPopup()
 internal val PopupDarkExtendedColors = DarkExtendedColors.asPopup()
+internal val PopupRainGlassExtendedColors = RainGlassExtendedColors.asPopup()
 
 internal val AppLightColorScheme = lightColorScheme(
     primary = PrimaryGreen,
@@ -181,8 +218,47 @@ internal val AppDarkColorScheme = darkColorScheme(
     error = ErrorRed
 )
 
-internal fun popupColorScheme(isDark: Boolean) = if (isDark) {
-    AppDarkColorScheme.copy(
+internal val AppRainGlassColorScheme = darkColorScheme(
+    primary = PrimaryRainGlass,
+    onPrimary = Color.White,
+    primaryContainer = PopupPrimarySoftRainGlass,
+    onPrimaryContainer = TextPrimaryRainGlass,
+    secondary = GoldRainGlass,
+    onSecondary = Color.Black,
+    background = BackgroundRainGlass,
+    onBackground = TextPrimaryRainGlass,
+    surface = SheetSurfaceRainGlass,
+    onSurface = TextPrimaryRainGlass,
+    surfaceBright = PopupChipRainGlass,
+    surfaceDim = BackgroundRainGlass,
+    surfaceContainerLowest = BackgroundRainGlass,
+    surfaceContainerLow = SheetSurfaceRainGlass,
+    surfaceContainer = PopupSurfaceRainGlass,
+    surfaceContainerHigh = PopupSurfaceRainGlass,
+    surfaceContainerHighest = PopupChipRainGlass,
+    surfaceVariant = PopupChipRainGlass,
+    onSurfaceVariant = TextSecondaryRainGlass,
+    surfaceTint = Color.Transparent,
+    outline = SheetBorderRainGlass,
+    outlineVariant = SheetBorderRainGlass,
+    scrim = ScrimColor,
+    error = ErrorRed
+)
+
+internal fun popupColorScheme(isDark: Boolean, isRainGlass: Boolean = false) = when {
+    isRainGlass -> AppRainGlassColorScheme.copy(
+        background = SheetSurfaceRainGlass,
+        surface = SheetSurfaceRainGlass,
+        surfaceContainerLowest = SheetSurfaceRainGlass,
+        surfaceContainerLow = SheetSurfaceRainGlass,
+        surfaceContainer = PopupSurfaceRainGlass,
+        surfaceContainerHigh = PopupSurfaceRainGlass,
+        surfaceContainerHighest = PopupChipRainGlass,
+        surfaceVariant = PopupChipRainGlass,
+        outline = SheetBorderRainGlass,
+        outlineVariant = SheetBorderRainGlass
+    )
+    isDark -> AppDarkColorScheme.copy(
         background = SheetSurfaceDark,
         surface = SheetSurfaceDark,
         surfaceContainerLowest = SheetSurfaceDark,
@@ -194,8 +270,7 @@ internal fun popupColorScheme(isDark: Boolean) = if (isDark) {
         outline = SheetBorderDark,
         outlineVariant = SheetBorderDark
     )
-} else {
-    AppLightColorScheme.copy(
+    else -> AppLightColorScheme.copy(
         background = SheetSurfaceLight,
         surface = SheetSurfaceLight,
         surfaceContainerLowest = SheetSurfaceLight,
@@ -229,18 +304,40 @@ object QuranDimens {
     val SettingsRowHeight = 52.dp
 }
 
+/**
+ * Cycles across the 3 explicit themes when swiping left on HomeScreen:
+ * Light -> Dark -> Rain Glass -> Light.
+ * If currently on System, moves cleanly to the next distinct explicit theme.
+ */
+fun nextThemeOnSwipeLeft(current: ThemeMode, isSystemDark: Boolean = false): ThemeMode = when (current) {
+    ThemeMode.LIGHT -> ThemeMode.DARK
+    ThemeMode.DARK -> ThemeMode.RAIN_GLASS
+    ThemeMode.RAIN_GLASS -> ThemeMode.LIGHT
+    ThemeMode.SYSTEM -> if (isSystemDark) ThemeMode.RAIN_GLASS else ThemeMode.DARK
+}
+
 @Composable
 fun QuranAppTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val isRainGlass = themeMode == ThemeMode.RAIN_GLASS
     val useDark = when (themeMode) {
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.DARK, ThemeMode.RAIN_GLASS -> true
+        ThemeMode.SYSTEM -> systemDark
     }
-    val extended = if (useDark) DarkExtendedColors else LightExtendedColors
-    val m3Scheme = if (useDark) AppDarkColorScheme else AppLightColorScheme
+    val extended = when {
+        isRainGlass -> RainGlassExtendedColors
+        useDark -> DarkExtendedColors
+        else -> LightExtendedColors
+    }
+    val m3Scheme = when {
+        isRainGlass -> AppRainGlassColorScheme
+        useDark -> AppDarkColorScheme
+        else -> AppLightColorScheme
+    }
 
     CompositionLocalProvider(LocalQuranColors provides extended) {
         MaterialTheme(

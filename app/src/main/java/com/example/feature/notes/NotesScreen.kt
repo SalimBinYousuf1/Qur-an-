@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -55,6 +56,7 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicInset
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -172,23 +174,41 @@ fun NotesScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        placeholder = { Text(stringResource(R.string.note_hint), color = colors.textTertiary) },
-                        shape = RoundedCornerShape(20.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.primary,
-                            unfocusedBorderColor = colors.divider,
-                            focusedContainerColor = colors.surface,
-                            unfocusedContainerColor = colors.surface,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        ),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                    )
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                            .then(
+                                if (colors.isRainGlass) {
+                                    Modifier
+                                } else {
+                                    Modifier.neumorphicInset(
+                                        cornerRadius = 22.dp,
+                                        isDark = colors.isDark,
+                                        offset = 4.dp,
+                                        blurRadius = 8.dp
+                                    )
+                                }
+                            )
+                    ) {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            placeholder = { Text(stringResource(R.string.note_hint), color = colors.textTertiary) },
+                            shape = RoundedCornerShape(22.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.primary,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary
+                            ),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

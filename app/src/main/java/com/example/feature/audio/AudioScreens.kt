@@ -678,7 +678,12 @@ fun AudioPlayerScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Current Ayah frosted glass card
+            // Current Ayah Soft Neumorphic card
+            val cardRim = if (colors.isDark) {
+                Color(0xFF333A4A).copy(alpha = 0.55f)
+            } else {
+                Color.White.copy(alpha = 0.55f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -688,7 +693,7 @@ fun AudioPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.divider),
+                    border = BorderStroke(0.75.dp, cardRim),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxSize()

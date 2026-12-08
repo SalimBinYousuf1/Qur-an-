@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -89,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
@@ -117,6 +119,8 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.neumorphicExtruded
+import com.example.ui.components.neumorphicInset
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -272,24 +276,44 @@ fun SettingsScreen(
                     }
                 )
                 if (searchActive) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search settings…", color = colors.textTertiary) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surface,
-                            unfocusedContainerColor = colors.surface,
-                            focusedBorderColor = colors.primary,
-                            unfocusedBorderColor = colors.divider,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary
-                        ),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .widthIn(max = 760.dp)
+                            .align(Alignment.CenterHorizontally)
                             .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp)
-                    )
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                            .then(
+                                if (!colors.isRainGlass) {
+                                    Modifier.neumorphicInset(
+                                        cornerRadius = 18.dp,
+                                        isDark = colors.isDark,
+                                        offset = 3.5.dp,
+                                        blurRadius = 7.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search settings…", color = colors.textTertiary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedBorderColor = colors.primary,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         },
@@ -298,10 +322,16 @@ fun SettingsScreen(
             .navigationBarsPadding()
             .testTag("settings_screen")
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -319,20 +349,44 @@ fun SettingsScreen(
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.primarySoft,
-                            border = BorderStroke(1.dp, colors.divider),
-                            modifier = Modifier.size(56.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .then(
+                                    if (!colors.isRainGlass) {
+                                        Modifier.neumorphicExtruded(
+                                            cornerRadius = 28.dp,
+                                            isDark = colors.isDark,
+                                            offset = 4.dp,
+                                            blurRadius = 8.dp
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.img_mosque_emblem),
-                                contentDescription = stringResource(R.string.app_name),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.surface,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    when {
+                                        colors.isRainGlass -> Color(0x528BB8F0)
+                                        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+                                        else -> Color.White.copy(alpha = 0.6f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.img_mosque_emblem),
+                                    contentDescription = stringResource(R.string.app_name),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -362,6 +416,7 @@ fun SettingsScreen(
                 val themeValue = when (settings.themeMode) {
                     ThemeMode.LIGHT -> stringResource(R.string.theme_light)
                     ThemeMode.DARK -> stringResource(R.string.theme_dark)
+                    ThemeMode.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
                     ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
                 }
                 if (matchesFilter("Theme", themeTitle)) {
@@ -676,6 +731,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
         }
+        }
     }
 
     // Pickers
@@ -685,6 +741,7 @@ fun SettingsScreen(
             options = listOf(
                 ThemeMode.LIGHT to stringResource(R.string.theme_light),
                 ThemeMode.DARK to stringResource(R.string.theme_dark),
+                ThemeMode.RAIN_GLASS to stringResource(R.string.theme_rain_glass),
                 ThemeMode.SYSTEM to stringResource(R.string.theme_system)
             ),
             selected = settings.themeMode,
@@ -951,10 +1008,16 @@ fun TranslationScreen(
                 .navigationBarsPadding()
                 .testTag("translation_screen")
         ) { padding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
             contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1082,6 +1145,7 @@ fun TranslationScreen(
                     }
                 )
             }
+        }
         }
         }
     }
@@ -1231,10 +1295,16 @@ fun CalculationMethodScreen(
                 .navigationBarsPadding()
                 .testTag("calculation_method_screen")
         ) { padding ->
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
+                contentAlignment = Alignment.TopCenter
+            ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp),
                 contentPadding = PaddingValues(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1272,6 +1342,7 @@ fun CalculationMethodScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1327,13 +1398,19 @@ private fun SettingsNavRow(
             text = label,
             style = QuranTypographyTokens.Body,
             color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (!value.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = value,
                 style = QuranTypographyTokens.Label,
-                color = colors.textSecondary
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 156.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
         }

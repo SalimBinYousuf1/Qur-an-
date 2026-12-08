@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mosque
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.AppContainer
 import com.example.R
+import com.example.ui.components.neumorphicExtruded
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranTypographyTokens
@@ -106,7 +108,7 @@ fun SplashScreen(
                 painter = painterResource(R.drawable.img_mosque_sky_header),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = if (colors.isDark) 0.16f else 0.42f,
+                alpha = if (colors.isDark) 0.14f else 0.24f,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -159,21 +161,37 @@ fun SplashScreen(
             }
 
             // Realistic Qur'an on carved wooden rehal hero image
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = colors.paper,
-                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.35f)),
-                shadowElevation = 2.dp,
+            Box(
                 modifier = Modifier
-                    .width(296.dp)
+                    .widthIn(max = 296.dp)
+                    .fillMaxWidth(0.84f)
                     .height(216.dp)
+                    .then(
+                        if (colors.isRainGlass) Modifier
+                        else Modifier.neumorphicExtruded(cornerRadius = 26.dp, isDark = colors.isDark)
+                    )
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_quran_rehal_hero),
-                    contentDescription = stringResource(R.string.splash_title),
-                    contentScale = ContentScale.Crop,
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = colors.surface,
+                    border = BorderStroke(
+                        0.75.dp,
+                        when {
+                            colors.isRainGlass -> androidx.compose.ui.graphics.Color(0x528BB8F0)
+                            colors.isDark -> androidx.compose.ui.graphics.Color(0xFF333A4A).copy(alpha = 0.55f)
+                            else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.60f)
+                        }
+                    ),
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxSize()
-                )
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.img_quran_rehal_hero),
+                        contentDescription = stringResource(R.string.splash_title),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Column(

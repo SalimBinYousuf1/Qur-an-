@@ -15,8 +15,11 @@ import com.example.domain.usecase.PrayerName
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.data.prefs.ThemeMode
 import com.example.feature.reader.PageDialMath
 import com.example.sensors.CompassMath
+import com.example.ui.theme.RainGlassExtendedColors
+import com.example.ui.theme.nextThemeOnSwipeLeft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -311,5 +314,33 @@ class QuranLogicUnitTest {
         val invalidHtml = "<html/>".encodeToByteArray()
         assertTrue(HdPageManager.hasPngMagicHeader(validPng))
         assertFalse(HdPageManager.hasPngMagicHeader(invalidHtml))
+    }
+
+    @Test
+    fun `rain glass is exact 3rd theme option and swipe left cycles cleanly`() {
+        val entries = ThemeMode.entries
+        assertEquals(ThemeMode.LIGHT, entries[0])
+        assertEquals(ThemeMode.DARK, entries[1])
+        assertEquals(ThemeMode.RAIN_GLASS, entries[2])
+        assertEquals(ThemeMode.SYSTEM, entries[3])
+
+        assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.LIGHT, isSystemDark = false))
+        assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.DARK, isSystemDark = false))
+        assertEquals(ThemeMode.LIGHT, nextThemeOnSwipeLeft(ThemeMode.RAIN_GLASS, isSystemDark = false))
+        assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = false))
+        assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = true))
+    }
+
+    @Test
+    fun `rain glass popup palette forces 100 percent solid opaque surfaces`() {
+        val popup = RainGlassExtendedColors.asPopup()
+        assertTrue(popup.isPopup)
+        assertTrue(popup.isRainGlass)
+        assertTrue(popup.isDark)
+        assertEquals(1f, popup.sheetSurface.alpha, 0.001f)
+        assertEquals(1f, popup.surface.alpha, 0.001f)
+        assertEquals(1f, popup.paper.alpha, 0.001f)
+        assertEquals(1f, popup.primarySoft.alpha, 0.001f)
+        assertEquals(1f, popup.chip.alpha, 0.001f)
     }
 }

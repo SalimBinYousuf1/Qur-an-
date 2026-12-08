@@ -186,7 +186,10 @@
     <string name="setting_theme">Theme</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="theme_rain_glass">Rain Glass</string>
     <string name="theme_system">System</string>
+    <string name="scroll_to_top">Scroll to top</string>
+    <string name="theme_switched_format">Theme: %1$s</string>
     <string name="setting_font_size">Font Size</string>
     <string name="setting_reading_mode">Reading Mode</string>
     <string name="reading_mode_mushaf">Mushaf</string>

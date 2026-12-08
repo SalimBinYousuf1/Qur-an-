@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,8 +63,14 @@ fun MoreScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = QuranDimens.ScreenHorizontalPadding)
             .padding(bottom = 24.dp + bottomChromePad)
-            .testTag("more_screen")
+            .testTag("more_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 720.dp)
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,6 +132,7 @@ fun MoreScreen(
                 onClick = onOpenAbout,
                 modifier = Modifier.testTag("more_about")
             )
+        }
         }
     }
 }

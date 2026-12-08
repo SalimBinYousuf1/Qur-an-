@@ -70,8 +70,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -94,6 +98,10 @@ import com.example.ui.theme.AppShapes
 import com.example.ui.theme.AppTypography
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalQuranColors
+import com.example.ui.theme.NeuShadowDarkDark
+import com.example.ui.theme.NeuShadowDarkLight
+import com.example.ui.theme.NeuShadowLightDark
+import com.example.ui.theme.NeuShadowLightLight
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranExtendedColors
 import com.example.ui.theme.QuranTypographyTokens
@@ -105,27 +113,163 @@ val LocalBottomChromePadding = compositionLocalOf<Dp> { 0.dp }
 @Composable
 fun appBackdropBrush(): Brush {
     val colors = LocalQuranColors.current
-    return if (colors.isDark) {
-        Brush.verticalGradient(
+    return when {
+        colors.isRainGlass -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF0C140F),
-                Color(0xFF121914),
-                Color(0xFF0D1510)
+                Color(0x28060A10),
+                Color(0x42060A10)
             )
         )
-    } else {
-        Brush.verticalGradient(
+        colors.isDark -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFE9F1EB),
-                Color(0xFFF2F6F2),
-                Color(0xFFE5EEE7)
+                Color(0xFF222630),
+                Color(0xFF21252E),
+                Color(0xFF1F232C)
+            )
+        )
+        else -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFE3E8EF),
+                Color(0xFFE0E5EC),
+                Color(0xFFDDE3EB)
             )
         )
     }
 }
 
 /**
- * Draws a soft elevation shadow strictly OUTSIDE the rounded bounds using ClipOp.Difference.
+ * Dual-directional Soft Neumorphic extruded outer shadow:
+ * top-left white highlight + bottom-right cool slate shadow, matching CSS:
+ * 9px 9px 16px rgb(163, 177, 198, 0.6), -9px -9px 16px rgba(255, 255, 255, 0.8)
+ */
+fun Modifier.neumorphicExtruded(
+    cornerRadius: Dp,
+    isDark: Boolean = false,
+    offset: Dp = 5.5.dp,
+    blurRadius: Dp = 11.dp,
+    strength: Float = 1f
+): Modifier = this.drawBehind {
+    if (strength <= 0.01f || size.width <= 0f || size.height <= 0f) return@drawBehind
+    val r = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
+    val offsetPx = offset.toPx()
+    val blurPx = blurRadius.toPx().coerceAtLeast(1f)
+    val darkAlpha = ((if (isDark) 0.80f else 0.60f) * strength).coerceIn(0f, 1f)
+    val lightAlpha = ((if (isDark) 0.58f else 0.82f) * strength).coerceIn(0f, 1f)
+    val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight).copy(alpha = darkAlpha)
+    val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight).copy(alpha = lightAlpha)
+
+    drawIntoCanvas { canvas ->
+        val nativeCanvas = canvas.nativeCanvas
+        val darkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = darkColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        nativeCanvas.drawRoundRect(
+            offsetPx,
+            offsetPx,
+            size.width + offsetPx,
+            size.height + offsetPx,
+            r,
+            r,
+            darkPaint
+        )
+
+        val lightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = lightColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        nativeCanvas.drawRoundRect(
+            -offsetPx,
+            -offsetPx,
+            size.width - offsetPx,
+            size.height - offsetPx,
+            r,
+            r,
+            lightPaint
+        )
+    }
+}
+
+/**
+ * Dual-directional Soft Neumorphic depressed/inset shadow clipped inside rounded bounds, matching CSS:
+ * inset 6px 6px 12px rgb(163, 177, 198, 0.6), inset -6px -6px 12px rgba(255, 255, 255, 0.8)
+ * Place AFTER `.background(surfaceColor, shape)` in Modifier chain so the inset shadow renders
+ * above the fill and beneath child text/icons.
+ */
+fun Modifier.neumorphicInset(
+    cornerRadius: Dp,
+    isDark: Boolean = false,
+    offset: Dp = 4.dp,
+    blurRadius: Dp = 8.dp,
+    strength: Float = 1f
+): Modifier = this.drawBehind {
+    if (strength <= 0.01f || size.width <= 0f || size.height <= 0f) return@drawBehind
+    val r = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
+    val offsetPx = offset.toPx()
+    val blurPx = blurRadius.toPx().coerceAtLeast(1f)
+    val strokeW = (blurPx * 2.2f + offsetPx * 2f).coerceAtLeast(8f)
+    val halfStroke = strokeW / 2f
+
+    val darkAlpha = ((if (isDark) 0.82f else 0.60f) * strength).coerceIn(0f, 1f)
+    val lightAlpha = ((if (isDark) 0.56f else 0.82f) * strength).coerceIn(0f, 1f)
+    val darkColor = (if (isDark) NeuShadowDarkDark else NeuShadowDarkLight).copy(alpha = darkAlpha)
+    val lightColor = (if (isDark) NeuShadowLightDark else NeuShadowLightLight).copy(alpha = lightAlpha)
+
+    val clipShape = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(r, r)
+            )
+        )
+    }
+
+    drawIntoCanvas { canvas ->
+        val nativeCanvas = canvas.nativeCanvas
+        nativeCanvas.save()
+        nativeCanvas.clipPath(clipShape.asAndroidPath())
+
+        val darkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = strokeW
+            color = darkColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        nativeCanvas.drawRoundRect(
+            -halfStroke + offsetPx,
+            -halfStroke + offsetPx,
+            size.width + halfStroke + offsetPx,
+            size.height + halfStroke + offsetPx,
+            r + halfStroke,
+            r + halfStroke,
+            darkPaint
+        )
+
+        val lightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = strokeW
+            color = lightColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        nativeCanvas.drawRoundRect(
+            -halfStroke - offsetPx,
+            -halfStroke - offsetPx,
+            size.width + halfStroke - offsetPx,
+            size.height + halfStroke - offsetPx,
+            r + halfStroke,
+            r + halfStroke,
+            lightPaint
+        )
+
+        nativeCanvas.restore()
+    }
+}
+
+/**
+ * Delegates to Soft Neumorphic dual-directional extrusion outside the element bounds.
  */
 fun Modifier.quranOuterShadow(
     cornerRadius: Dp,
@@ -134,39 +278,21 @@ fun Modifier.quranOuterShadow(
     layers: Int = 3,
     spreadStep: Dp = 1.6.dp,
     offsetY: Dp = 2.dp
-): Modifier = this.drawBehind {
-    val radiusPx = cornerRadius.toPx()
-    val offsetYPx = offsetY.toPx()
-    val cardPath = Path().apply {
-        addRoundRect(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = size.width,
-                bottom = size.height,
-                cornerRadius = CornerRadius(radiusPx, radiusPx)
-            )
-        )
-    }
-    clipPath(cardPath, clipOp = ClipOp.Difference) {
-        for (i in layers downTo 1) {
-            val spread = spreadStep.toPx() * i
-            val layerAlpha = alpha * (1f - (i - 1f) / layers.toFloat()) * 0.72f
-            val r = radiusPx + spread
-            drawRoundRect(
-                color = Color.Black.copy(alpha = layerAlpha),
-                topLeft = Offset(-spread * 0.55f, offsetYPx - spread * 0.18f),
-                size = Size(size.width + spread * 1.1f, size.height + spread * 1.04f),
-                cornerRadius = CornerRadius(r, r)
-            )
-        }
-    }
+): Modifier {
+    val strength = (spreadStep.value / 1.6f).coerceIn(0.65f, 1.15f)
+    return this.neumorphicExtruded(
+        cornerRadius = cornerRadius,
+        isDark = isDark,
+        offset = (4.5f * strength).dp,
+        blurRadius = (9.5f * strength).dp,
+        strength = 1f
+    )
 }
 
 @Composable
 fun QuranCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     shadowElevation: Dp = 4.dp,
     containerColor: Color = LocalQuranColors.current.surface,
@@ -175,33 +301,51 @@ fun QuranCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
-    val opaqueContainer = containerColor.copy(alpha = 1f)
-    val opaqueBorder = borderColor.copy(alpha = 1f)
+    val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
+        containerColor.copy(alpha = 1f)
+    } else {
+        containerColor
+    }
+    val useCustomBorder = borderColor != colors.divider || colors.isPopup
+    val resolvedBorder = when {
+        useCustomBorder -> BorderStroke(
+            width = 1.dp,
+            color = if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
+        )
+        colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isDark -> BorderStroke(0.75.dp, Color(0xFF333A4A).copy(alpha = 0.55f))
+        else -> BorderStroke(0.75.dp, Color.White.copy(alpha = 0.55f))
+    }
     val outerMod = modifier
         .fillMaxWidth()
         .then(
-            if (shadowElevation > 0.dp) {
-                Modifier.quranOuterShadow(cornerRadius = cornerRadius, isDark = colors.isDark)
+            if (shadowElevation > 0.dp && !colors.isPopup && !colors.isRainGlass) {
+                Modifier.neumorphicExtruded(cornerRadius = cornerRadius, isDark = colors.isDark)
             } else {
                 Modifier
             }
         )
+    val columnBgMod = if (colors.isPopup || !colors.isRainGlass) {
+        Modifier.background(resolvedContainer)
+    } else {
+        Modifier
+    }
     Box(modifier = outerMod) {
         if (onClick != null) {
             Surface(
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
-                color = opaqueContainer,
+                color = resolvedContainer,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, opaqueBorder),
+                border = resolvedBorder,
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(opaqueContainer),
+                        .then(columnBgMod),
                     content = content
                 )
             }
@@ -209,16 +353,16 @@ fun QuranCard(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
-                color = opaqueContainer,
+                color = resolvedContainer,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, opaqueBorder),
+                border = resolvedBorder,
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(opaqueContainer),
+                        .then(columnBgMod),
                     content = content
                 )
             }
@@ -241,7 +385,7 @@ fun QuranOpaqueBottomSheet(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark)
+    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -294,7 +438,7 @@ fun QuranOpaqueDialog(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark)
+    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass)
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -389,19 +533,29 @@ fun QuranSnackbarHost(
             .navigationBarsPadding()
     ) { data ->
         val popupColors = remember(colors) { colors.asPopup() }
-        val opaqueBg = if (popupColors.isDark) Color(0xFF15241C) else popupColors.primaryDark
+        val opaqueBg = when {
+            popupColors.isRainGlass -> popupColors.sheetSurface.copy(alpha = 1f)
+            popupColors.isDark -> Color(0xFF1A1F29)
+            else -> Color(0xFF282F3E)
+        }
         val borderColor = if (popupColors.isDark) popupColors.primary else GoldAccent
         CompositionLocalProvider(LocalQuranColors provides popupColors) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .quranOuterShadow(cornerRadius = 22.dp, isDark = popupColors.isDark, alpha = 0.14f)
+                    .then(
+                        if (!popupColors.isRainGlass) {
+                            Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = popupColors.isDark, alpha = 0.14f)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = opaqueBg,
                     border = BorderStroke(1.dp, borderColor),
-                    shadowElevation = 0.dp,
+                    shadowElevation = if (popupColors.isRainGlass) 10.dp else 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -460,6 +614,48 @@ fun QuranSnackbarHost(
     }
 }
 
+/**
+ * Depressed pill badge matching Soft Neumorphic HTML `.badge`.
+ */
+@Composable
+fun NeumorphicBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    textColor: Color = LocalQuranColors.current.primary
+) {
+    val colors = LocalQuranColors.current
+    val bg = if (colors.isRainGlass && !colors.isPopup) colors.primarySoft else colors.surface.copy(alpha = 1f)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .then(
+                if (colors.isRainGlass || colors.isPopup) {
+                    Modifier
+                } else {
+                    Modifier.neumorphicInset(
+                        cornerRadius = 20.dp,
+                        isDark = colors.isDark,
+                        offset = 3.dp,
+                        blurRadius = 6.dp
+                    )
+                }
+            )
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = QuranTypographyTokens.Caption.copy(
+                fontWeight = FontWeight.Bold
+            ),
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 fun ActiveDownloadsCard(
     activeDownloads: List<DownloadEntity>,
@@ -468,17 +664,23 @@ fun ActiveDownloadsCard(
 ) {
     if (activeDownloads.isEmpty()) return
     val colors = LocalQuranColors.current
-    val opaqueBg = colors.primarySoft.copy(alpha = 1f)
+    val resolvedBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+            .then(
+                if (!colors.isRainGlass) {
+                    Modifier.neumorphicExtruded(cornerRadius = 22.dp, isDark = colors.isDark)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = opaqueBg,
+            shape = RoundedCornerShape(22.dp),
+            color = resolvedBg,
             contentColor = colors.textPrimary,
-            border = BorderStroke(1.dp, colors.primary),
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
             modifier = Modifier
@@ -487,7 +689,7 @@ fun ActiveDownloadsCard(
         ) {
             Column(
                 modifier = Modifier
-                    .background(opaqueBg)
+                    .then(if (!colors.isRainGlass) Modifier.background(resolvedBg) else Modifier)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -573,12 +775,21 @@ fun CircleIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
+        targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "circle_btn_scale"
     )
-    val opaqueContainer = containerColor.copy(alpha = 1f)
-    val opaqueBorder = borderColor.copy(alpha = 1f)
+    val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
+        containerColor.copy(alpha = 1f)
+    } else {
+        containerColor
+    }
+    val rimColor = when {
+        borderColor != colors.divider -> if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
+        colors.isRainGlass -> Color(0x528BB8F0)
+        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
 
     Box(
         modifier = modifier
@@ -587,23 +798,49 @@ fun CircleIconButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark, spreadStep = 1.4.dp, offsetY = 1.5.dp)
+            .then(
+                if (!colors.isRainGlass && !colors.isPopup) {
+                    Modifier.neumorphicExtruded(
+                        cornerRadius = 22.dp,
+                        isDark = colors.isDark,
+                        offset = 4.dp,
+                        blurRadius = 9.dp,
+                        strength = if (pressed) 0f else 1f
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Surface(
             onClick = onClick,
             interactionSource = interactionSource,
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = opaqueContainer,
+            color = resolvedContainer,
             contentColor = iconTint,
-            border = BorderStroke(1.dp, opaqueBorder),
+            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(opaqueContainer),
+                    .then(
+                        if (!colors.isRainGlass) Modifier.background(resolvedContainer) else Modifier
+                    )
+                    .then(
+                        if (pressed && !colors.isRainGlass) {
+                            Modifier.neumorphicInset(
+                                cornerRadius = 22.dp,
+                                isDark = colors.isDark,
+                                offset = 3.dp,
+                                blurRadius = 6.dp
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -675,8 +912,8 @@ fun QuranPrimaryButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "primary_btn_scale"
     )
     val btnFill = if (enabled) {
@@ -693,8 +930,8 @@ fun QuranPrimaryButton(
                 scaleY = scale
             }
             .then(
-                if (enabled) {
-                    Modifier.quranOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark, alpha = 0.14f)
+                if (enabled && !pressed && !colors.isRainGlass && !colors.isPopup) {
+                    Modifier.neumorphicExtruded(cornerRadius = 18.dp, isDark = colors.isDark, offset = 5.dp, blurRadius = 10.dp)
                 } else {
                     Modifier
                 }
@@ -704,11 +941,11 @@ fun QuranPrimaryButton(
             onClick = onClick,
             enabled = enabled,
             interactionSource = interactionSource,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(18.dp),
             color = if (enabled) colors.primaryDark else colors.chip,
             border = BorderStroke(
-                width = 1.dp,
-                color = if (enabled) colors.primaryDark else colors.divider
+                width = 0.8.dp,
+                color = if (enabled) Color.White.copy(alpha = 0.25f) else colors.divider
             ),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
@@ -743,11 +980,16 @@ fun QuranOutlinedButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "outlined_btn_scale"
     )
-    val opaqueBg = colors.surface.copy(alpha = 1f)
+    val opaqueBg = if (colors.isRainGlass && !colors.isPopup) colors.surface else colors.surface.copy(alpha = 1f)
+    val rimColor = when {
+        colors.isRainGlass && !colors.isPopup -> Color(0x528BB8F0)
+        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
     Box(
         modifier = modifier
             .height(QuranDimens.PrimaryButtonHeight)
@@ -755,15 +997,27 @@ fun QuranOutlinedButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .quranOuterShadow(cornerRadius = 26.dp, isDark = colors.isDark)
+            .then(
+                if (colors.isRainGlass || colors.isPopup) {
+                    Modifier
+                } else {
+                    Modifier.neumorphicExtruded(
+                        cornerRadius = 18.dp,
+                        isDark = colors.isDark,
+                        offset = 5.dp,
+                        blurRadius = 10.dp,
+                        strength = if (pressed) 0f else 1f
+                    )
+                }
+            )
     ) {
         Surface(
             onClick = onClick,
             interactionSource = interactionSource,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(18.dp),
             color = opaqueBg,
             contentColor = colors.primary,
-            border = BorderStroke(1.dp, colors.divider),
+            border = BorderStroke(0.75.dp, rimColor),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxSize()
@@ -771,7 +1025,25 @@ fun QuranOutlinedButton(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(opaqueBg)
+                    .then(
+                        if (colors.isRainGlass && !colors.isPopup) {
+                            Modifier
+                        } else {
+                            Modifier.background(opaqueBg)
+                        }
+                    )
+                    .then(
+                        if (pressed && !colors.isRainGlass && !colors.isPopup) {
+                            Modifier.neumorphicInset(
+                                cornerRadius = 18.dp,
+                                isDark = colors.isDark,
+                                offset = 4.dp,
+                                blurRadius = 8.dp
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -794,23 +1066,39 @@ fun CardSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
-    val opaqueBg = backgroundColor.copy(alpha = 1f)
+    val resolvedBg = if (colors.isPopup || !colors.isRainGlass) {
+        backgroundColor.copy(alpha = 1f)
+    } else {
+        backgroundColor
+    }
+    val rimColor = when {
+        colors.isPopup -> colors.sheetBorder
+        colors.isRainGlass -> Color(0x528BB8F0)
+        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark)
+            .then(
+                if (!colors.isPopup && !colors.isRainGlass) {
+                    Modifier.neumorphicExtruded(cornerRadius = 24.dp, isDark = colors.isDark)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = opaqueBg,
+            shape = RoundedCornerShape(24.dp),
+            color = resolvedBg,
             contentColor = colors.textPrimary,
-            border = BorderStroke(1.dp, colors.divider),
+            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.8.dp, rimColor),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
             Column(
-                modifier = Modifier.background(opaqueBg),
+                modifier = if (colors.isPopup || !colors.isRainGlass) Modifier.background(resolvedBg) else Modifier,
                 content = content
             )
         }
@@ -825,91 +1113,113 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val trackFill = colors.chip.copy(alpha = 1f)
-    val thumbFill = (if (colors.isDark) colors.primaryDark else colors.surface).copy(alpha = 1f)
+    val trackFill = if (colors.isPopup || !colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val thumbFill = when {
+        colors.isPopup -> colors.primarySoft
+        colors.isRainGlass -> Color(0x4070B5FF)
+        colors.isDark -> Color(0xFF2B313E)
+        else -> colors.surface
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .quranOuterShadow(cornerRadius = 23.dp, isDark = colors.isDark)
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(50),
-            color = trackFill,
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(trackFill)
-                    .padding(3.5.dp)
-            ) {
-                val count = options.size.coerceAtLeast(1)
-                val segmentWidth = maxWidth / count
-                val indicatorOffset by animateDpAsState(
-                    targetValue = segmentWidth * selectedIndex.coerceIn(0, count - 1),
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                    label = "segment_indicator_offset"
-                )
-
-                // Sliding opaque pill thumb
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(segmentWidth)
-                        .fillMaxHeight()
-                        .quranOuterShadow(cornerRadius = 20.dp, isDark = colors.isDark, spreadStep = 1.dp, offsetY = 1.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = RoundedCornerShape(50),
-                        color = thumbFill,
-                        border = BorderStroke(
-                            width = 0.9.dp,
-                            color = if (colors.isDark) colors.primary else colors.divider
-                        ),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize().background(thumbFill))
-                    }
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .background(trackFill)
+            .then(
+                if (!colors.isRainGlass) {
+                    Modifier.neumorphicInset(
+                        cornerRadius = 24.dp,
+                        isDark = colors.isDark,
+                        offset = 4.dp,
+                        blurRadius = 8.dp
+                    )
+                } else {
+                    Modifier
                 }
+            )
+            .padding(4.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val count = options.size.coerceAtLeast(1)
+            val segmentWidth = maxWidth / count
+            val indicatorOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex.coerceIn(0, count - 1),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                label = "segment_indicator_offset"
+            )
 
-                Row(modifier = Modifier.fillMaxSize()) {
-                    options.forEachIndexed { index, label ->
-                        val selected = index == selectedIndex
-                        val textColor by animateColorAsState(
-                            targetValue = when {
-                                selected && colors.isDark -> Color.White
-                                selected -> colors.primary
-                                else -> colors.textSecondary
-                            },
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "segment_text_color"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onSelect(index) }
-                                .testTag("segment_$index"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = QuranTypographyTokens.Label.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            // Sliding raised pill thumb
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .then(
+                        if (!colors.isRainGlass) {
+                            Modifier.neumorphicExtruded(
+                                cornerRadius = 20.dp,
+                                isDark = colors.isDark,
+                                offset = 3.dp,
+                                blurRadius = 6.dp
                             )
+                        } else {
+                            Modifier
                         }
+                    )
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(50),
+                    color = thumbFill,
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = when {
+                            colors.isRainGlass -> colors.primary.copy(alpha = 0.65f)
+                            colors.isDark -> Color(0xFF394256)
+                            else -> Color.White.copy(alpha = 0.65f)
+                        }
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (!colors.isRainGlass) Modifier.background(thumbFill) else Modifier)
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEachIndexed { index, label ->
+                    val selected = index == selectedIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) colors.primary else colors.textSecondary,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "segment_text_color"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelect(index) }
+                            .testTag("segment_$index"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = QuranTypographyTokens.Label.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -942,21 +1252,31 @@ fun SurahRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            shape = CircleShape,
-            color = colors.primarySoft,
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp
+        // Depressed badge (or smoked frost badge in Rain Glass)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (colors.isRainGlass) colors.primarySoft else colors.surface)
+                .then(
+                    if (!colors.isRainGlass) {
+                        Modifier.neumorphicInset(
+                            cornerRadius = 20.dp,
+                            isDark = colors.isDark,
+                            offset = 3.dp,
+                            blurRadius = 6.dp
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = formatNumber(surah.id, isArabicUi),
-                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.primary
-                )
-            }
+            Text(
+                text = formatNumber(surah.id, isArabicUi),
+                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.Bold),
+                color = colors.primary
+            )
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -981,28 +1301,41 @@ fun SurahRow(
             Text(
                 text = ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic),
                 style = QuranTypographyTokens.ArabicListName,
-                color = colors.textPrimary
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 128.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
         }
         if (trailingContent != null) {
             trailingContent()
         } else {
-            Surface(
-                shape = CircleShape,
-                color = colors.chip,
-                border = BorderStroke(0.75.dp, colors.divider),
-                tonalElevation = 0.dp,
-                modifier = Modifier.size(28.dp)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(if (colors.isRainGlass) colors.chip else colors.surface)
+                    .then(
+                        if (!colors.isRainGlass) {
+                            Modifier.neumorphicInset(
+                                cornerRadius = 15.dp,
+                                isDark = colors.isDark,
+                                offset = 2.5.dp,
+                                blurRadius = 5.dp
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -1019,22 +1352,33 @@ fun MiniPlayerBar(
 ) {
     if (!state.isActive) return
     val colors = LocalQuranColors.current
-    val opaqueBg = colors.surface.copy(alpha = 1f)
+    val resolvedBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val rimColor = when {
+        colors.isRainGlass -> Color(0x528BB8F0)
+        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp)
-            .quranOuterShadow(cornerRadius = 24.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.38f else 0.12f)
+            .then(
+                if (!colors.isRainGlass) {
+                    Modifier.neumorphicExtruded(cornerRadius = 24.dp, isDark = colors.isDark)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("mini_player"),
             shape = RoundedCornerShape(24.dp),
-            color = opaqueBg,
+            color = resolvedBg,
             contentColor = colors.textPrimary,
-            border = BorderStroke(1.dp, colors.divider),
+            border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -1042,7 +1386,7 @@ fun MiniPlayerBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(62.dp)
-                    .background(opaqueBg)
+                    .then(if (!colors.isRainGlass) Modifier.background(resolvedBg) else Modifier)
                     .clickable(onClick = onOpenPlayer)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1063,24 +1407,41 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    onClick = onTogglePlay,
-                    shape = CircleShape,
-                    color = colors.primarySoft,
-                    border = BorderStroke(1.dp, colors.divider),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
+                Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .testTag("mini_player_play_pause")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.reader_play),
-                            tint = colors.primary,
-                            modifier = Modifier.size(20.dp)
+                        .then(
+                            if (!colors.isRainGlass) {
+                                Modifier.neumorphicExtruded(
+                                    cornerRadius = 20.dp,
+                                    isDark = colors.isDark,
+                                    offset = 3.dp,
+                                    blurRadius = 6.dp
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
+                ) {
+                    Surface(
+                        onClick = onTogglePlay,
+                        shape = CircleShape,
+                        color = resolvedBg,
+                        border = BorderStroke(0.75.dp, rimColor),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("mini_player_play_pause")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.reader_play),
+                                tint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1118,8 +1479,12 @@ fun BottomTabBar(
 ) {
     val colors = LocalQuranColors.current
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val opaqueBarBg = colors.surface.copy(alpha = 1f)
-    val opaqueCapsuleBg = colors.primarySoft.copy(alpha = 1f)
+    val resolvedBarBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val rimColor = when {
+        colors.isRainGlass -> Color(0x528BB8F0)
+        colors.isDark -> Color(0xFF333A4A).copy(alpha = 0.55f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
 
     Box(
         modifier = modifier
@@ -1131,22 +1496,28 @@ fun BottomTabBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(QuranDimens.BottomTabBarHeight)
-                .quranOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = if (colors.isDark) 0.40f else 0.12f)
+                .then(
+                    if (!colors.isRainGlass) {
+                        Modifier.neumorphicExtruded(cornerRadius = 32.dp, isDark = colors.isDark)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(32.dp),
-                color = opaqueBarBg,
+                color = resolvedBarBg,
                 contentColor = colors.textPrimary,
-                border = BorderStroke(1.dp, colors.divider),
+                border = BorderStroke(if (colors.isRainGlass) 0.9.dp else 0.75.dp, rimColor),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(opaqueBarBg)
-                        .padding(4.dp)
+                        .then(if (!colors.isRainGlass) Modifier.background(resolvedBarBg) else Modifier)
+                        .padding(5.dp)
                 ) {
                     val count = tabs.size.coerceAtLeast(1)
                     val tabWidth = maxWidth / count
@@ -1156,24 +1527,27 @@ fun BottomTabBar(
                         label = "floating_tab_pill_offset"
                     )
 
-                    // Sliding opaque active capsule
-                    Surface(
+                    // Sliding active capsule (inset Soft Neumorphic or frosted highlight pill in Rain Glass)
+                    Box(
                         modifier = Modifier
                             .offset(x = activeOffset)
                             .width(tabWidth)
-                            .fillMaxHeight(),
-                        shape = RoundedCornerShape(28.dp),
-                        color = opaqueCapsuleBg,
-                        border = BorderStroke(1.dp, colors.divider),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(opaqueCapsuleBg)
-                        )
-                    }
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(27.dp))
+                            .background(if (colors.isRainGlass) Color(0x3670B5FF) else resolvedBarBg)
+                            .then(
+                                if (!colors.isRainGlass) {
+                                    Modifier.neumorphicInset(
+                                        cornerRadius = 27.dp,
+                                        isDark = colors.isDark,
+                                        offset = 3.5.dp,
+                                        blurRadius = 7.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxSize(),
@@ -1190,7 +1564,7 @@ fun BottomTabBar(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(28.dp))
+                                    .clip(RoundedCornerShape(27.dp))
                                     .clickable { onSelect(tab) }
                                     .testTag("tab_${tab.route}"),
                                 horizontalAlignment = Alignment.CenterHorizontally,
