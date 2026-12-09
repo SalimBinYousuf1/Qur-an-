@@ -58,6 +58,7 @@ import com.example.ui.components.StandardTopBar
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -148,9 +149,10 @@ fun NotesScreen(
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val activeScript = LocalArabicScript.current
                                 Text(
-                                    text = ArabicDiacriticsHelper.formatSilkDisplay(editingAyahText),
-                                    style = QuranTypographyTokens.quranText(24),
+                                    text = ArabicDiacriticsHelper.formatForScript(editingAyahText, activeScript),
+                                    style = QuranTypographyTokens.quranText(24, activeScript),
                                     color = colors.textPrimary,
                                     textAlign = TextAlign.End,
                                     modifier = Modifier.fillMaxWidth()

@@ -97,6 +97,7 @@ import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.theme.AppShapes
 import com.example.ui.theme.AppTypography
 import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.NeuShadowDarkDark
 import com.example.ui.theme.NeuShadowDarkLight
@@ -122,16 +123,16 @@ fun appBackdropBrush(): Brush {
         )
         colors.isClassic && colors.isDark -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF141A17),
-                Color(0xFF121715),
-                Color(0xFF101412)
+                Color(0xFF121519),
+                Color(0xFF101215),
+                Color(0xFF0D0F12)
             )
         )
         colors.isClassic -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFF6F2EA),
-                Color(0xFFF3EFE6),
-                Color(0xFFEEE9DE)
+                Color(0xFFFAF9F7),
+                Color(0xFFF7F7F5),
+                Color(0xFFF4F4F1)
             )
         )
         colors.isDark -> Brush.verticalGradient(
@@ -1374,11 +1375,12 @@ fun SurahRow(
                 color = colors.primary
             )
         }
+        val activeScript = LocalArabicScript.current
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = if (isArabicUi) ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic) else surah.nameTransliteration,
-                style = QuranTypographyTokens.Body.copy(fontWeight = FontWeight.SemiBold),
+                text = if (isArabicUi) ArabicDiacriticsHelper.formatForScript(surah.nameArabic, activeScript) else surah.nameTransliteration,
+                style = if (isArabicUi) QuranTypographyTokens.arabicListName(activeScript) else QuranTypographyTokens.Body.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1395,8 +1397,8 @@ fun SurahRow(
         Spacer(modifier = Modifier.width(8.dp))
         if (!isArabicUi) {
             Text(
-                text = ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic),
-                style = QuranTypographyTokens.ArabicListName,
+                text = ArabicDiacriticsHelper.formatForScript(surah.nameArabic, activeScript),
+                style = QuranTypographyTokens.arabicListName(activeScript),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1700,12 +1702,14 @@ fun BottomTabBar(
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 label = "tab_tint"
                             )
+                            val denseTabs = tabs.size >= 5
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(27.dp))
                                     .clickable { onSelect(tab) }
+                                    .padding(horizontal = 2.dp)
                                     .testTag("tab_${tab.route}"),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -1714,17 +1718,18 @@ fun BottomTabBar(
                                     imageVector = if (selected) tab.filledIcon else tab.outlinedIcon,
                                     contentDescription = stringResource(tab.labelRes),
                                     tint = tintColor,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(if (denseTabs) 20.dp else 22.dp)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = stringResource(tab.labelRes),
                                     style = QuranTypographyTokens.Caption.copy(
+                                        fontSize = if (denseTabs) androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp) else QuranTypographyTokens.Caption.fontSize,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
                                     color = tintColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Clip
                                 )
                             }
                         }

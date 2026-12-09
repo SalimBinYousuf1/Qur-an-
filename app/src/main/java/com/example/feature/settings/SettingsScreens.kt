@@ -97,15 +97,16 @@ import com.example.AppContainer
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.download.NetworkCheckResult
+import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.QuranFontSize
 import com.example.data.prefs.ReadingMode
-import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.TimeFormatSetting
-import com.example.data.prefs.UiStyle
+import com.example.data.prefs.UnifiedTheme
 import com.example.data.prefs.UserSettings
 import com.example.data.user.DownloadKind
 import com.example.data.user.DownloadStatus
 import com.example.domain.model.TranslationPack
+import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.AsrMethod
 import com.example.domain.usecase.CalculationMethod
 import com.example.domain.usecase.PrayerTimesCalculator
@@ -417,35 +418,22 @@ fun SettingsScreen(
 
             // Appearance
             SettingsGroup(title = stringResource(R.string.section_appearance)) {
+                val isSysDark = androidx.compose.foundation.isSystemInDarkTheme()
+                val activeUnifiedTheme = settings.resolveUnifiedTheme(isSysDark)
                 val themeTitle = stringResource(R.string.setting_theme)
-                val themeValue = when (settings.themeMode) {
-                    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
-                    ThemeMode.DARK -> stringResource(R.string.theme_dark)
-                    ThemeMode.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
-                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                val themeValue = when (activeUnifiedTheme) {
+                    UnifiedTheme.OFF_WHITE -> stringResource(R.string.theme_off_white)
+                    UnifiedTheme.SOFT_NEUMORPHIC -> stringResource(R.string.theme_soft_neumorphic)
+                    UnifiedTheme.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
+                    UnifiedTheme.DARK -> stringResource(R.string.theme_dark)
                 }
-                if (matchesFilter("Theme", themeTitle)) {
+                if (matchesFilter("Theme Off White Minimalist Soft Neumorphic Rain Glass Dark", themeTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Palette,
                         label = themeTitle,
                         value = themeValue,
                         onClick = { pickerDialog = "theme" },
                         modifier = Modifier.testTag("setting_theme")
-                    )
-                    SettingsDivider()
-                }
-                val uiStyleTitle = stringResource(R.string.setting_ui_style)
-                val uiStyleValue = when (settings.uiStyle) {
-                    UiStyle.CLASSIC -> stringResource(R.string.ui_style_classic)
-                    UiStyle.SOFT_NEUMORPHIC -> stringResource(R.string.ui_style_soft_neumorphic)
-                }
-                if (matchesFilter("UI Style Classic Soft Neumorphic", uiStyleTitle)) {
-                    SettingsNavRow(
-                        icon = Icons.Outlined.Palette,
-                        label = uiStyleTitle,
-                        value = uiStyleValue,
-                        onClick = { pickerDialog = "ui_style" },
-                        modifier = Modifier.testTag("setting_ui_style")
                     )
                     SettingsDivider()
                 }
@@ -472,6 +460,22 @@ fun SettingsScreen(
                         },
                         onClick = { pickerDialog = "reading_mode" },
                         modifier = Modifier.testTag("setting_reading_mode")
+                    )
+                    SettingsDivider()
+                }
+                val arabicScriptTitle = stringResource(R.string.setting_arabic_script)
+                val arabicScriptValue = when (settings.arabicScript) {
+                    ArabicScript.INDOPAK -> stringResource(R.string.script_short_indopak)
+                    ArabicScript.IMLAEI -> stringResource(R.string.script_short_imlaei)
+                    ArabicScript.UTHMANI -> stringResource(R.string.script_short_uthmani)
+                }
+                if (matchesFilter("Arabic Mushaf Script Indo-Pak Imlai Uthmani Nastaliq Rasm", arabicScriptTitle)) {
+                    SettingsNavRow(
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        label = arabicScriptTitle,
+                        value = arabicScriptValue,
+                        onClick = { pickerDialog = "arabic_script" },
+                        modifier = Modifier.testTag("setting_arabic_script")
                     )
                     SettingsDivider()
                 }
@@ -759,23 +763,13 @@ fun SettingsScreen(
         "theme" -> OptionPickerDialog(
             title = stringResource(R.string.setting_theme),
             options = listOf(
-                ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                ThemeMode.DARK to stringResource(R.string.theme_dark),
-                ThemeMode.RAIN_GLASS to stringResource(R.string.theme_rain_glass),
-                ThemeMode.SYSTEM to stringResource(R.string.theme_system)
+                UnifiedTheme.OFF_WHITE to stringResource(R.string.theme_off_white),
+                UnifiedTheme.SOFT_NEUMORPHIC to stringResource(R.string.theme_soft_neumorphic),
+                UnifiedTheme.RAIN_GLASS to stringResource(R.string.theme_rain_glass),
+                UnifiedTheme.DARK to stringResource(R.string.theme_dark)
             ),
-            selected = settings.themeMode,
-            onSelect = { m -> scope.launch { container.preferences.setThemeMode(m) }; pickerDialog = null },
-            onDismiss = { pickerDialog = null }
-        )
-        "ui_style" -> OptionPickerDialog(
-            title = stringResource(R.string.setting_ui_style),
-            options = listOf(
-                UiStyle.CLASSIC to stringResource(R.string.ui_style_classic),
-                UiStyle.SOFT_NEUMORPHIC to stringResource(R.string.ui_style_soft_neumorphic)
-            ),
-            selected = settings.uiStyle,
-            onSelect = { s -> scope.launch { container.preferences.setUiStyle(s) }; pickerDialog = null },
+            selected = settings.resolveUnifiedTheme(androidx.compose.foundation.isSystemInDarkTheme()),
+            onSelect = { t -> scope.launch { container.preferences.setUnifiedTheme(t) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "font_size" -> OptionPickerDialog(
@@ -798,6 +792,14 @@ fun SettingsScreen(
             ),
             selected = settings.readingMode,
             onSelect = { m -> scope.launch { container.preferences.setReadingMode(m) }; pickerDialog = null },
+            onDismiss = { pickerDialog = null }
+        )
+        "arabic_script" -> ArabicScriptPickerDialog(
+            selected = settings.arabicScript,
+            onSelect = { s ->
+                scope.launch { container.preferences.setArabicScript(s) }
+                pickerDialog = null
+            },
             onDismiss = { pickerDialog = null }
         )
         "speed" -> OptionPickerDialog(
@@ -1088,7 +1090,7 @@ fun TranslationScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text("None (Arabic only)", style = QuranTypographyTokens.Body, color = colors.textPrimary)
-                            Text("Show Uthmani Qur'an text only in Text mode", style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+                            Text("Show Arabic Qur'an text only in Text mode", style = QuranTypographyTokens.Caption, color = colors.textSecondary)
                         }
                     }
                 }
@@ -1516,6 +1518,104 @@ private fun <T> OptionPickerDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(label, style = QuranTypographyTokens.Body, color = colors.textPrimary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close), color = colors.textSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun ArabicScriptPickerDialog(
+    selected: ArabicScript,
+    onSelect: (ArabicScript) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalQuranColors.current.asPopup()
+    val entries = listOf(
+        Triple(
+            ArabicScript.INDOPAK,
+            stringResource(R.string.script_indopak_title),
+            stringResource(R.string.script_indopak_desc)
+        ),
+        Triple(
+            ArabicScript.IMLAEI,
+            stringResource(R.string.script_imlaei_title),
+            stringResource(R.string.script_imlaei_desc)
+        ),
+        Triple(
+            ArabicScript.UTHMANI,
+            stringResource(R.string.script_uthmani_title),
+            stringResource(R.string.script_uthmani_desc)
+        )
+    )
+    QuranOpaqueDialog(
+        onDismissRequest = onDismiss,
+        extendedColors = colors,
+        title = {
+            Text(
+                text = stringResource(R.string.setting_arabic_script),
+                style = QuranTypographyTokens.SectionTitle,
+                color = colors.textPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                entries.forEach { (script, title, desc) ->
+                    val isSelected = script == selected
+                    Surface(
+                        onClick = { onSelect(script) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) colors.primarySoft else colors.surface,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) colors.primary else colors.divider
+                        ),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("script_option_${script.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { onSelect(script) },
+                                    colors = RadioButtonDefaults.colors(selectedColor = colors.primary),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = QuranTypographyTokens.Label,
+                                        color = if (isSelected) colors.primary else colors.textPrimary
+                                    )
+                                    Text(
+                                        text = desc,
+                                        style = QuranTypographyTokens.Caption,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = ArabicDiacriticsHelper.bismillahForScript(script),
+                                style = QuranTypographyTokens.quranText(19, script),
+                                color = colors.textPrimary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

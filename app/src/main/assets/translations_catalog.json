@@ -38,7 +38,7 @@
     "name": "Tafsir Ibn Kathir (Abridged)",
     "translator": "Hafiz Ibn Kathir",
     "license": "Quran.com Public API",
-    "url": "https://api.quran.com/api/v4/quran/tafsirs/169",
+    "url": "https://api.quran.com/api/v4/tafsirs/169",
     "bundled": false,
     "kind": "TAFSIR",
     "approxSizeKb": 6400
@@ -49,7 +49,7 @@
     "name": "Ma'arif al-Qur'an",
     "translator": "Mufti Muhammad Shafi",
     "license": "Quran.com Public API",
-    "url": "https://api.quran.com/api/v4/quran/tafsirs/168",
+    "url": "https://api.quran.com/api/v4/tafsirs/168",
     "bundled": false,
     "kind": "TAFSIR",
     "approxSizeKb": 7200
@@ -82,7 +82,7 @@
     "name": "Tafsir As-Sa'di",
     "translator": "Abd al-Rahman al-Sa'di",
     "license": "Quran.com Public API",
-    "url": "https://api.quran.com/api/v4/quran/tafsirs/91",
+    "url": "https://api.quran.com/api/v4/tafsirs/91",
     "bundled": false,
     "kind": "TAFSIR",
     "approxSizeKb": 4800
@@ -93,7 +93,7 @@
     "name": "Tafsir Ibn Kathir",
     "translator": "Al-Hafiz Ibn Kathir",
     "license": "Quran.com Public API",
-    "url": "https://api.quran.com/api/v4/quran/tafsirs/14",
+    "url": "https://api.quran.com/api/v4/tafsirs/14",
     "bundled": false,
     "kind": "TAFSIR",
     "approxSizeKb": 8500

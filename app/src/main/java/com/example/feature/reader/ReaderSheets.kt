@@ -89,15 +89,18 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.prefs.ArabicScript
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.feature.settings.ArabicScriptPickerDialog
 import com.example.ui.components.QuranOpaqueBottomSheet
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.SurahRow
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.PopupDarkExtendedColors
 import com.example.ui.theme.PopupLightExtendedColors
@@ -120,16 +123,19 @@ fun ReaderMoreBottomSheet(
     onOpenSettings: () -> Unit,
     onOpenGoToPage: () -> Unit,
     onOpenJumpToSurah: () -> Unit,
-    onTogglePageView: () -> Unit
+    onTogglePageView: () -> Unit,
+    onSelectArabicScript: (ArabicScript) -> Unit = {}
 ) {
     val baseColors = LocalQuranColors.current
     val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val context = LocalContext.current
     val isArabic = state.settings.language == "ar"
+    val activeScript = state.settings.arabicScript
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showScriptPicker by remember { mutableStateOf(false) }
     val assetName = "file:///android_asset/pages/page${state.currentPage.toString().padStart(3, '0')}.png"
     val surahName = state.currentSurah?.let {
-        if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic) else it.nameTransliteration
+        if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript) else it.nameTransliteration
     } ?: ""
 
     QuranOpaqueBottomSheet(
@@ -140,6 +146,7 @@ fun ReaderMoreBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp)
@@ -155,20 +162,30 @@ fun ReaderMoreBottomSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.paper)
+                        .background(colors.paper),
+                    contentAlignment = Alignment.Center
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(assetName).size(120, 200).build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize()
-                    )
+                    if (activeScript == ArabicScript.UTHMANI) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(assetName).size(120, 200).build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    } else {
+                        Text(
+                            text = formatNumber(state.currentPage, isArabic),
+                            style = QuranTypographyTokens.arabicListName(activeScript),
+                            color = colors.textPrimary,
+                            maxLines = 1
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
                         text = surahName,
-                        style = QuranTypographyTokens.SectionTitle,
+                        style = if (isArabic) QuranTypographyTokens.arabicListName(activeScript) else QuranTypographyTokens.SectionTitle,
                         color = colors.textPrimary
                     )
                     Text(
@@ -293,6 +310,18 @@ fun ReaderMoreBottomSheet(
                 onClick = onTogglePageView,
                 modifier = Modifier.testTag("sheet_row_page_view")
             )
+            HorizontalDivider(color = colors.divider)
+            ReaderSheetListRow(
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                label = stringResource(R.string.setting_arabic_script),
+                value = when (activeScript) {
+                    ArabicScript.INDOPAK -> stringResource(R.string.script_short_indopak)
+                    ArabicScript.IMLAEI -> stringResource(R.string.script_short_imlaei)
+                    ArabicScript.UTHMANI -> stringResource(R.string.script_short_uthmani)
+                },
+                onClick = { showScriptPicker = true },
+                modifier = Modifier.testTag("sheet_row_arabic_script")
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -322,6 +351,17 @@ fun ReaderMoreBottomSheet(
                 }
             }
         }
+    }
+
+    if (showScriptPicker) {
+        ArabicScriptPickerDialog(
+            selected = activeScript,
+            onSelect = { script ->
+                onSelectArabicScript(script)
+                showScriptPicker = false
+            },
+            onDismiss = { showScriptPicker = false }
+        )
     }
 }
 
@@ -424,6 +464,7 @@ private fun ReaderSheetListRow(
 @Composable
 fun AyahActionBottomSheet(
     info: SelectedAyahInfo,
+    displayArabicText: String? = null,
     isNightMode: Boolean = false,
     onDismiss: () -> Unit,
     onPlayFromHere: () -> Unit,
@@ -434,6 +475,7 @@ fun AyahActionBottomSheet(
     onShare: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
+    val activeScript = LocalArabicScript.current
     val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     QuranOpaqueBottomSheet(
@@ -458,8 +500,8 @@ fun AyahActionBottomSheet(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = ArabicDiacriticsHelper.formatSilkDisplay(info.ayah.textUthmani),
-                style = QuranTypographyTokens.quranText(26),
+                text = displayArabicText ?: ArabicDiacriticsHelper.formatForScript(info.ayah.textUthmani, activeScript),
+                style = QuranTypographyTokens.quranText(26, activeScript),
                 color = colors.textPrimary,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth()
@@ -547,6 +589,7 @@ fun TafsirBottomSheet(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
+    val activeScript = LocalArabicScript.current
     val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
@@ -698,8 +741,8 @@ fun TafsirBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = ArabicDiacriticsHelper.formatSilkDisplay(state.arabicText),
-                                style = QuranTypographyTokens.quranText(24),
+                                text = state.arabicText,
+                                style = QuranTypographyTokens.quranText(24, activeScript),
                                 color = colors.textPrimary,
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.fillMaxWidth()
@@ -764,8 +807,8 @@ fun TafsirBottomSheet(
                     tafsirParagraphs.isEmpty() -> {
                         item(key = "tafsir_single") {
                             Text(
-                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(state.tafsirBody) else state.tafsirBody,
-                                style = if (isArabicTafsir) QuranTypographyTokens.quranText(20) else QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
+                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatForScript(state.tafsirBody, activeScript) else state.tafsirBody,
+                                style = if (isArabicTafsir) QuranTypographyTokens.quranText(20, activeScript) else QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
                                 color = colors.textPrimary,
                                 textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
                                 modifier = Modifier.fillMaxWidth()
@@ -778,9 +821,9 @@ fun TafsirBottomSheet(
                             key = { idx, _ -> "para_${state.ayahGlobalIndex}_${state.selectedPack.id}_$idx" }
                         ) { _, paragraph ->
                             Text(
-                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatSilkDisplay(paragraph) else paragraph,
+                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatForScript(paragraph, activeScript) else paragraph,
                                 style = if (isArabicTafsir) {
-                                    QuranTypographyTokens.quranText(20).copy(lineHeight = 34.sp)
+                                    QuranTypographyTokens.quranText(20, activeScript).copy(lineHeight = 34.sp)
                                 } else {
                                     QuranTypographyTokens.Body.copy(lineHeight = 25.sp)
                                 },
@@ -1136,10 +1179,11 @@ fun NoteEditorDialog(
             )
         },
         text = {
+            val activeScript = LocalArabicScript.current
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = ArabicDiacriticsHelper.formatSilkDisplay(info.ayah.textUthmani),
-                    style = QuranTypographyTokens.quranText(22),
+                    text = ArabicDiacriticsHelper.formatForScript(info.ayah.textUthmani, activeScript),
+                    style = QuranTypographyTokens.quranText(22, activeScript),
                     color = colors.textPrimary,
                     textAlign = TextAlign.End,
                     maxLines = 3,

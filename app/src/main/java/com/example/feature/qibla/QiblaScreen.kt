@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicBevelBorder
@@ -834,7 +835,8 @@ fun QiblaScreen(
                             time = prayerTimes.isha,
                             use24Hour = use24Hour,
                             isActive = nextPrayer == PrayerName.ISHA,
-                            iconTint = colors.textSecondary,
+                            isIsha = true,
+                            iconTint = if (colors.isDark) Color(0xFFA8C5FF) else Color(0xFF475B94),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -883,9 +885,10 @@ fun QiblaScreen(
                                     color = colors.textPrimary
                                 )
                             } else {
+                                val activeScript = LocalArabicScript.current
                                 Text(
-                                    text = ArabicDiacriticsHelper.formatSilkDisplay(ayah.textUthmani),
-                                    style = QuranTypographyTokens.quranText(22),
+                                    text = ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, activeScript),
+                                    style = QuranTypographyTokens.quranText(22, activeScript),
                                     color = colors.textPrimary,
                                     textAlign = TextAlign.End,
                                     modifier = Modifier.fillMaxWidth()
@@ -1304,6 +1307,7 @@ private fun PrayerColumn(
     use24Hour: Boolean,
     isActive: Boolean,
     iconTint: Color,
+    isIsha: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
@@ -1342,12 +1346,22 @@ private fun PrayerColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = name,
-            tint = iconTint,
-            modifier = Modifier.size(20.dp)
-        )
+        if (isIsha) {
+            IshaCrescentMoonIcon(
+                isActive = isActive,
+                isDark = colors.isDark,
+                tint = iconTint,
+                contentDescription = name,
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = name,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         Text(
             text = name,
             style = QuranTypographyTokens.Caption.copy(fontSize = 11.sp),
@@ -1368,6 +1382,83 @@ private fun PrayerColumn(
                 style = QuranTypographyTokens.Caption,
                 color = colors.textSecondary
             )
+        }
+    }
+}
+
+@Composable
+private fun IshaCrescentMoonIcon(
+    isActive: Boolean,
+    isDark: Boolean,
+    tint: Color,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val moonTop = if (isActive || isDark) Color(0xFFFFDF8E) else tint
+    val moonBottom = if (isActive || isDark) GoldAccent else tint.copy(alpha = 0.85f)
+    val starColor = if (isActive || isDark) Color(0xFFFFE7A8) else GoldAccent
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.44f
+            val cy = h * 0.54f
+            val outerR = w * 0.36f
+
+            // Soft moonlight glow behind crescent
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        moonBottom.copy(alpha = if (isActive) 0.34f else 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = w * 0.52f
+                ),
+                radius = w * 0.52f,
+                center = Offset(cx, cy)
+            )
+
+            // Full moon disk then clear offset circle to carve crisp crescent
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(moonTop, moonBottom),
+                    start = Offset(cx - outerR, cy - outerR),
+                    end = Offset(cx + outerR, cy + outerR)
+                ),
+                radius = outerR,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                color = Color.Transparent,
+                radius = outerR * 0.80f,
+                center = Offset(cx + outerR * 0.46f, cy - outerR * 0.34f),
+                blendMode = BlendMode.Clear
+            )
+
+            // Four-point jewel star inside the crescent curve
+            fun drawFourPointStar(sx: Float, sy: Float, r: Float, alpha: Float) {
+                val inner = r * 0.28f
+                val starPath = Path().apply {
+                    moveTo(sx, sy - r)
+                    lineTo(sx + inner, sy - inner)
+                    lineTo(sx + r, sy)
+                    lineTo(sx + inner, sy + inner)
+                    lineTo(sx, sy + r)
+                    lineTo(sx - inner, sy + inner)
+                    lineTo(sx - r, sy)
+                    lineTo(sx - inner, sy - inner)
+                    close()
+                }
+                drawPath(starPath, starColor.copy(alpha = alpha))
+            }
+
+            drawFourPointStar(sx = w * 0.78f, sy = h * 0.27f, r = w * 0.14f, alpha = 0.95f)
+            drawFourPointStar(sx = w * 0.62f, sy = h * 0.16f, r = w * 0.085f, alpha = 0.72f)
         }
     }
 }

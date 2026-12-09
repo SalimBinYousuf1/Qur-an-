@@ -64,6 +64,7 @@ import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -291,9 +292,10 @@ private fun BookmarkRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!ayahText.isNullOrBlank()) {
+                    val activeScript = LocalArabicScript.current
                     Text(
-                        text = ArabicDiacriticsHelper.formatSilkDisplay(ayahText),
-                        style = QuranTypographyTokens.ArabicListName,
+                        text = ArabicDiacriticsHelper.formatForScript(ayahText, activeScript),
+                        style = QuranTypographyTokens.arabicListName(activeScript),
                         color = colors.textSecondary,
                         textAlign = TextAlign.End,
                         maxLines = 1,

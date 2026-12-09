@@ -6,6 +6,8 @@ import com.example.data.user.UserDatabase
 import com.example.domain.model.Reciter
 import com.example.domain.model.TranslationPack
 import com.example.domain.usecase.ArabicNormalizer
+import com.example.domain.usecase.QueryAnalysis
+import com.example.domain.usecase.QuranSearchEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -172,6 +174,24 @@ class QuranRepository(
         }
     }
 
+    suspend fun getScriptTextsForIndices(
+        globalIndices: List<Int>,
+        script: com.example.data.prefs.ArabicScript
+    ): Map<Int, String> = withContext(Dispatchers.IO) {
+        if (globalIndices.isEmpty() || script == com.example.data.prefs.ArabicScript.UTHMANI) {
+            return@withContext emptyMap()
+        }
+        val packId = "script.${script.id}"
+        val out = HashMap<Int, String>(globalIndices.size)
+        for (chunk in globalIndices.distinct().chunked(200)) {
+            val rows = userDb.downloadDao().getDownloadedForIndices(packId, chunk)
+            for (row in rows) {
+                if (row.text.isNotBlank()) out[row.ayahGlobalIndex] = row.text
+            }
+        }
+        out
+    }
+
     private suspend fun hydrateTranslationHits(hits: List<SearchHit>, translationId: String): List<SearchHit> {
         if (hits.isEmpty() || translationId == "none" || translationId == "en.sahih") return hits
         val downloadedMap = HashMap<Int, String>(hits.size)
@@ -187,81 +207,281 @@ class QuranRepository(
         }
     }
 
-    suspend fun searchArabic(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
-        withContext(Dispatchers.IO) {
-            val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
-            // Check reference first: e.g. "2:255" or "Al-Baqarah 255"
-            val refHit = parseReference(query)?.let { (s, a) ->
-                db.searchDao().findByReference(s, a, "en.sahih")
-            }
-            if (refHit != null && offset == 0) {
-                return@withContext hydrateTranslationHits(listOf(refHit), effectiveTrans)
-            }
+    data class SmartSearchResult(
+        val hits: List<SearchHit>,
+        val analysis: QueryAnalysis,
+        val usedSmartFallback: Boolean
+    )
 
-            val normalized = ArabicNormalizer.normalize(query)
-            if (normalized.isBlank()) return@withContext emptyList()
-            val tokens = normalized.split(" ").filter { it.isNotBlank() }
-            val ftsMatch = tokens.joinToString(" ") { token ->
-                val clean = token.replace("\"", "").replace("*", "")
-                if (clean.isNotEmpty()) "${clean}*" else ""
-            }.trim()
-            if (ftsMatch.isEmpty()) return@withContext emptyList()
+    suspend fun analyzeSearchQuery(query: String): QueryAnalysis = withContext(Dispatchers.IO) {
+        QuranSearchEngine.analyze(query, getAllSurahs())
+    }
 
-            val sql = """
-                SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
-                       s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
-                       s.nameArabic AS surahNameArabic, t.text AS translationText
-                FROM search_fts f
-                INNER JOIN ayah a ON a.globalIndex = f.ayahGlobalIndex
-                INNER JOIN surah s ON s.id = a.surahId
-                LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = ?
-                WHERE search_fts MATCH ?
-                ORDER BY a.globalIndex ASC
-                LIMIT ? OFFSET ?
-            """.trimIndent()
-            val hits = db.searchDao().searchRaw(
-                SimpleSQLiteQuery(
-                    sql,
-                    arrayOf<Any>("en.sahih", ftsMatch, limit, offset)
-                )
-            )
-            hydrateTranslationHits(hits, effectiveTrans)
+    suspend fun findPageStartHit(page: Int, translationId: String): SearchHit? = withContext(Dispatchers.IO) {
+        val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
+        val hit = db.searchDao().findFirstOnPage(page.coerceIn(1, 604), "en.sahih") ?: return@withContext null
+        hydrateTranslationHits(listOf(hit), effectiveTrans).firstOrNull()
+    }
+
+    suspend fun findJuzStartHit(juzId: Int, translationId: String): SearchHit? = withContext(Dispatchers.IO) {
+        val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
+        val hit = db.searchDao().findJuzStart(juzId.coerceIn(1, 30), "en.sahih") ?: return@withContext null
+        hydrateTranslationHits(listOf(hit), effectiveTrans).firstOrNull()
+    }
+
+    suspend fun smartSearchArabic(
+        query: String,
+        translationId: String,
+        limit: Int,
+        offset: Int
+    ): SmartSearchResult = withContext(Dispatchers.IO) {
+        val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
+        val surahs = getAllSurahs()
+        val analysis = QuranSearchEngine.analyze(query, surahs)
+
+        val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
+
+        val ftsHits = if (analysis.hasArabicScript) {
+            runArabicFts(query, limit, offset)
+        } else {
+            emptyList()
         }
+
+        // Cross-script fallback: when user types English, transliteration, topics, or typos on the Arabic tab
+        val crossHits = if (!analysis.hasArabicScript) {
+            val arabicStemHits = if (analysis.arabicFallbackTerms.isNotEmpty()) {
+                runArabicStemFts(analysis.arabicFallbackTerms, limit, offset)
+            } else {
+                emptyList()
+            }
+            val translationHits = queryTranslationHits(
+                trimmed = analysis.normalizedRaw,
+                analysis = analysis,
+                translationId = translationId,
+                limit = limit,
+                offset = offset
+            )
+            (arabicStemHits + translationHits).distinctBy { it.globalIndex }
+        } else {
+            emptyList()
+        }
+
+        val combined = (directHits + ftsHits + crossHits)
+            .distinctBy { it.globalIndex }
+            .take(limit)
+        val hydrated = hydrateTranslationHits(combined, effectiveTrans)
+        val usedFallback = !analysis.hasArabicScript && hydrated.isNotEmpty()
+        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = usedFallback)
+    }
+
+    suspend fun smartSearchTranslation(
+        query: String,
+        translationId: String,
+        limit: Int,
+        offset: Int
+    ): SmartSearchResult = withContext(Dispatchers.IO) {
+        val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
+        val surahs = getAllSurahs()
+        val analysis = QuranSearchEngine.analyze(query, surahs)
+        val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
+        val textHits = queryTranslationHits(
+            trimmed = analysis.normalizedRaw,
+            analysis = analysis,
+            translationId = translationId,
+            limit = limit,
+            offset = offset
+        )
+        val combined = (directHits + textHits)
+            .distinctBy { it.globalIndex }
+            .take(limit)
+        val hydrated = if (translationId == "en.sahih" || translationId == "none") {
+            combined
+        } else {
+            hydrateTranslationHits(combined, effectiveTrans)
+        }
+        val usedFallback = (analysis.curatedVerses.isNotEmpty() || analysis.translationSynonyms.isNotEmpty() || analysis.surahMatches.isNotEmpty()) && hydrated.isNotEmpty()
+        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = usedFallback)
+    }
+
+    suspend fun searchArabic(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
+        smartSearchArabic(query, translationId, limit, offset).hits
 
     suspend fun searchTranslation(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
-        withContext(Dispatchers.IO) {
-            val trimmed = query.trim()
-            if (trimmed.isEmpty()) return@withContext emptyList()
-            val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
-            val refHit = parseReference(trimmed)?.let { (s, a) ->
-                db.searchDao().findByReference(s, a, "en.sahih")
-            }
-            if (refHit != null && offset == 0) {
-                return@withContext hydrateTranslationHits(listOf(refHit), effectiveTrans)
-            }
-            if (translationId == "en.sahih" || translationId == "none") {
-                db.searchDao().searchTranslation("en.sahih", trimmed, limit, offset)
+        smartSearchTranslation(query, translationId, limit, offset).hits
+
+    private suspend fun collectDirectIntentHits(analysis: QueryAnalysis): List<SearchHit> {
+        val hits = mutableListOf<SearchHit>()
+        analysis.reference?.let { (s, a) ->
+            db.searchDao().findByReference(s, a, "en.sahih")?.let { hits.add(it) }
+        }
+        analysis.pageJump?.let { pg ->
+            db.searchDao().findFirstOnPage(pg, "en.sahih")?.let { hits.add(it) }
+        }
+        analysis.juzJump?.let { juz ->
+            db.searchDao().findJuzStart(juz, "en.sahih")?.let { hits.add(it) }
+        }
+        if (analysis.isSajdahQuery) {
+            hits.addAll(db.searchDao().findAllSajdahHits("en.sahih"))
+        }
+        for (cv in analysis.curatedVerses) {
+            db.searchDao().findByReference(cv.surahId, cv.ayahNumber, "en.sahih")?.let { hits.add(it) }
+        }
+        for (sm in analysis.surahMatches.take(3)) {
+            db.searchDao().findByReference(sm.surah.id, 1, "en.sahih")?.let { hits.add(it) }
+        }
+        return hits.distinctBy { it.globalIndex }
+    }
+
+    private suspend fun runArabicFts(query: String, limit: Int, offset: Int): List<SearchHit> {
+        val normalized = ArabicNormalizer.normalize(query)
+        if (normalized.isBlank()) return emptyList()
+        val tokens = normalized.split(" ").filter { it.isNotBlank() }
+        val ftsMatch = tokens.joinToString(" ") { token ->
+            val clean = token.replace("\"", "").replace("*", "")
+            if (clean.isNotEmpty()) "${clean}*" else ""
+        }.trim()
+        if (ftsMatch.isEmpty()) return emptyList()
+        val sql = """
+            SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+                   s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+                   s.nameArabic AS surahNameArabic, t.text AS translationText
+            FROM search_fts f
+            INNER JOIN ayah a ON a.globalIndex = f.ayahGlobalIndex
+            INNER JOIN surah s ON s.id = a.surahId
+            LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = ?
+            WHERE search_fts MATCH ?
+            ORDER BY a.globalIndex ASC
+            LIMIT ? OFFSET ?
+        """.trimIndent()
+        return db.searchDao().searchRaw(
+            SimpleSQLiteQuery(sql, arrayOf<Any>("en.sahih", ftsMatch, limit, offset))
+        )
+    }
+
+    private suspend fun runArabicStemFts(stems: List<String>, limit: Int, offset: Int): List<SearchHit> {
+        val cleanTerms = stems.map { ArabicNormalizer.normalize(it).replace("\"", "").replace("*", "").trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+            .take(5)
+        if (cleanTerms.isEmpty()) return emptyList()
+        val ftsOr = cleanTerms.joinToString(" OR ") { "${it}*" }
+        val sql = """
+            SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+                   s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+                   s.nameArabic AS surahNameArabic, t.text AS translationText
+            FROM search_fts f
+            INNER JOIN ayah a ON a.globalIndex = f.ayahGlobalIndex
+            INNER JOIN surah s ON s.id = a.surahId
+            LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = ?
+            WHERE search_fts MATCH ?
+            ORDER BY a.globalIndex ASC
+            LIMIT ? OFFSET ?
+        """.trimIndent()
+        return db.searchDao().searchRaw(
+            SimpleSQLiteQuery(sql, arrayOf<Any>("en.sahih", ftsOr, limit, offset))
+        )
+    }
+
+    private suspend fun queryTranslationHits(
+        trimmed: String,
+        analysis: QueryAnalysis,
+        translationId: String,
+        limit: Int,
+        offset: Int
+    ): List<SearchHit> {
+        if (trimmed.isEmpty()) return emptyList()
+        val isBundled = translationId == "en.sahih" || translationId == "none"
+        if (isBundled) {
+            val words = analysis.translationKeywords.take(5)
+            val primaryHits = if (words.size >= 2) {
+                searchBundledTranslationMultiWord(words, limit, offset)
             } else {
-                val matches = userDb.downloadDao().searchDownloadedTranslation(translationId, trimmed, limit, offset)
-                val surahs = db.surahDao().getAllSurahs().associateBy { it.id }
-                matches.mapNotNull { m ->
-                    val ayah = db.ayahDao().getAyah(m.ayahGlobalIndex) ?: return@mapNotNull null
-                    val s = surahs[ayah.surahId] ?: return@mapNotNull null
-                    SearchHit(
-                        globalIndex = ayah.globalIndex,
-                        surahId = ayah.surahId,
-                        number = ayah.number,
-                        page = ayah.page,
-                        textUthmani = ayah.textUthmani,
-                        textNormalized = ayah.textNormalized,
-                        surahNameEnglish = s.nameEnglish,
-                        surahNameTranslit = s.nameTransliteration,
-                        surahNameArabic = s.nameArabic,
-                        translationText = m.text
-                    )
-                }
+                db.searchDao().searchTranslation("en.sahih", trimmed, limit, offset)
+            }
+            if (primaryHits.size >= 5 || analysis.translationSynonyms.isEmpty()) {
+                return primaryHits
+            }
+            val synHits = searchBundledTranslationAnyWord(analysis.translationSynonyms.take(5), limit, offset)
+            return (primaryHits + synHits).distinctBy { it.globalIndex }.take(limit)
+        } else {
+            val words = analysis.translationKeywords.take(5)
+            val anchorWord = words.maxByOrNull { it.length } ?: trimmed
+            val candidateRows = userDb.downloadDao().searchDownloadedTranslation(translationId, anchorWord, limit * 4, offset)
+            val filtered = if (words.size >= 2) {
+                candidateRows.filter { row -> words.all { w -> row.text.contains(w, ignoreCase = true) } }
+            } else {
+                candidateRows
+            }
+            val finalRows = if (filtered.isNotEmpty() || analysis.translationSynonyms.isEmpty()) {
+                filtered.take(limit)
+            } else {
+                val syn = analysis.translationSynonyms.first()
+                userDb.downloadDao().searchDownloadedTranslation(translationId, syn, limit, offset)
+            }
+            val surahs = db.surahDao().getAllSurahs().associateBy { it.id }
+            return finalRows.mapNotNull { m ->
+                val ayah = db.ayahDao().getAyah(m.ayahGlobalIndex) ?: return@mapNotNull null
+                val s = surahs[ayah.surahId] ?: return@mapNotNull null
+                SearchHit(
+                    globalIndex = ayah.globalIndex,
+                    surahId = ayah.surahId,
+                    number = ayah.number,
+                    page = ayah.page,
+                    textUthmani = ayah.textUthmani,
+                    textNormalized = ayah.textNormalized,
+                    surahNameEnglish = s.nameEnglish,
+                    surahNameTranslit = s.nameTransliteration,
+                    surahNameArabic = s.nameArabic,
+                    translationText = m.text
+                )
             }
         }
+    }
+
+    private suspend fun searchBundledTranslationMultiWord(words: List<String>, limit: Int, offset: Int): List<SearchHit> {
+        val conditions = words.joinToString(" AND ") { "t.text LIKE ?" }
+        val sql = """
+            SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+                   s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+                   s.nameArabic AS surahNameArabic, t.text AS translationText
+            FROM ayah a
+            INNER JOIN surah s ON s.id = a.surahId
+            INNER JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = ?
+            WHERE $conditions
+            ORDER BY a.globalIndex ASC
+            LIMIT ? OFFSET ?
+        """.trimIndent()
+        val args = buildList<Any> {
+            add("en.sahih")
+            words.forEach { add("%$it%") }
+            add(limit)
+            add(offset)
+        }.toTypedArray()
+        return db.searchDao().searchRaw(SimpleSQLiteQuery(sql, args))
+    }
+
+    private suspend fun searchBundledTranslationAnyWord(words: List<String>, limit: Int, offset: Int): List<SearchHit> {
+        if (words.isEmpty()) return emptyList()
+        val conditions = words.joinToString(" OR ") { "t.text LIKE ?" }
+        val sql = """
+            SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+                   s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+                   s.nameArabic AS surahNameArabic, t.text AS translationText
+            FROM ayah a
+            INNER JOIN surah s ON s.id = a.surahId
+            INNER JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = ?
+            WHERE ($conditions)
+            ORDER BY a.globalIndex ASC
+            LIMIT ? OFFSET ?
+        """.trimIndent()
+        val args = buildList<Any> {
+            add("en.sahih")
+            words.forEach { add("%$it%") }
+            add(limit)
+            add(offset)
+        }.toTypedArray()
+        return db.searchDao().searchRaw(SimpleSQLiteQuery(sql, args))
+    }
 
     suspend fun searchTafsir(query: String, preferredTafsirId: String?, limit: Int, offset: Int): List<SearchHit> =
         withContext(Dispatchers.IO) {
@@ -294,26 +514,10 @@ class QuranRepository(
         }
 
     private suspend fun parseReference(raw: String): Pair<Int, Int>? {
-        val trimmed = raw.trim()
-        val colonMatch = Regex("^(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})$").matchEntire(trimmed)
-        if (colonMatch != null) {
-            val s = colonMatch.groupValues[1].toIntOrNull() ?: return null
-            val a = colonMatch.groupValues[2].toIntOrNull() ?: return null
-            if (s in 1..114 && a >= 1) return s to a
-        }
-        val nameNumMatch = Regex("^([A-Za-z\\-'\\s]+?)\\s+(\\d{1,3})$").matchEntire(trimmed)
-        if (nameNumMatch != null) {
-            val name = nameNumMatch.groupValues[1].trim().lowercase()
-            val a = nameNumMatch.groupValues[2].toIntOrNull() ?: return null
-            val surah = db.surahDao().getAllSurahs().firstOrNull {
-                it.nameTransliteration.lowercase().contains(name) ||
-                    it.nameEnglish.lowercase().contains(name)
-            }
-            if (surah != null && a in 1..surah.ayahCount) {
-                return surah.id to a
-            }
-        }
-        return null
+        return QuranSearchEngine.parseVerseReference(
+            cleaned = QuranSearchEngine.toLatinDigits(raw).trim(),
+            surahs = getAllSurahs()
+        )
     }
 
     companion object {

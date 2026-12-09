@@ -146,4 +146,48 @@ interface SearchDao {
         """
     )
     suspend fun findByReference(surahId: Int, ayahNumber: Int, translationId: String): SearchHit?
+
+    @Query(
+        """
+        SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+               s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+               s.nameArabic AS surahNameArabic, t.text AS translationText
+        FROM ayah a
+        INNER JOIN surah s ON s.id = a.surahId
+        LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = :translationId
+        WHERE a.page = :page
+        ORDER BY a.globalIndex ASC
+        LIMIT 1
+        """
+    )
+    suspend fun findFirstOnPage(page: Int, translationId: String): SearchHit?
+
+    @Query(
+        """
+        SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+               s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+               s.nameArabic AS surahNameArabic, t.text AS translationText
+        FROM juz j
+        INNER JOIN ayah a ON a.surahId = j.startSurahId AND a.number = j.startAyahNumber
+        INNER JOIN surah s ON s.id = a.surahId
+        LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = :translationId
+        WHERE j.id = :juzId
+        LIMIT 1
+        """
+    )
+    suspend fun findJuzStart(juzId: Int, translationId: String): SearchHit?
+
+    @Query(
+        """
+        SELECT a.globalIndex, a.surahId, a.number, a.page, a.textUthmani, a.textNormalized,
+               s.nameEnglish AS surahNameEnglish, s.nameTransliteration AS surahNameTranslit,
+               s.nameArabic AS surahNameArabic, t.text AS translationText
+        FROM ayah a
+        INNER JOIN surah s ON s.id = a.surahId
+        LEFT JOIN translation_ayah t ON t.ayahGlobalIndex = a.globalIndex AND t.translationId = :translationId
+        WHERE a.isSajdah = 1
+        ORDER BY a.globalIndex ASC
+        """
+    )
+    suspend fun findAllSajdahHits(translationId: String): List<SearchHit>
 }

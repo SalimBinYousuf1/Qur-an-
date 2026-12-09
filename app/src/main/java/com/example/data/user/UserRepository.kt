@@ -193,6 +193,7 @@ class UserRepository(private val db: UserDatabase) {
             preferences.setUiStyle(restored.uiStyle)
             preferences.setFontSize(restored.fontSize)
             preferences.setReadingMode(restored.readingMode)
+            preferences.setArabicScript(restored.arabicScript)
             preferences.setTwoPageLandscape(restored.twoPageLandscape)
             preferences.setNightMode(restored.nightMode)
             preferences.setKeepScreenOn(restored.keepScreenOn)
@@ -275,6 +276,7 @@ class UserRepository(private val db: UserDatabase) {
                     put("uiStyle", settings.uiStyle.name)
                     put("fontSize", settings.fontSize.name)
                     put("readingMode", settings.readingMode.name)
+                    put("arabicScript", settings.arabicScript.name)
                     put("twoPageLandscape", settings.twoPageLandscape)
                     put("nightMode", settings.nightMode)
                     put("keepScreenOn", settings.keepScreenOn)
@@ -321,6 +323,7 @@ class UserRepository(private val db: UserDatabase) {
                 uiStyle = runCatching { UiStyle.valueOf(obj.optString("uiStyle", defaults.uiStyle.name)) }.getOrDefault(defaults.uiStyle),
                 fontSize = runCatching { QuranFontSize.valueOf(obj.optString("fontSize", defaults.fontSize.name)) }.getOrDefault(defaults.fontSize),
                 readingMode = runCatching { ReadingMode.valueOf(obj.optString("readingMode", defaults.readingMode.name)) }.getOrDefault(defaults.readingMode),
+                arabicScript = runCatching { com.example.data.prefs.ArabicScript.valueOf(obj.optString("arabicScript", defaults.arabicScript.name)) }.getOrDefault(defaults.arabicScript),
                 twoPageLandscape = obj.optBoolean("twoPageLandscape", defaults.twoPageLandscape),
                 nightMode = obj.optBoolean("nightMode", defaults.nightMode),
                 keepScreenOn = obj.optBoolean("keepScreenOn", defaults.keepScreenOn),

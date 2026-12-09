@@ -32,6 +32,9 @@ class AppContainer(application: Application) {
     val hdPageManager: com.example.data.quran.HdPageManager by lazy {
         com.example.data.quran.HdPageManager(application)
     }
+    val hadithRepository: com.example.data.hadith.HadithRepository by lazy {
+        com.example.data.hadith.HadithRepository(application)
+    }
     val downloadRepository: DownloadRepository by lazy {
         DownloadRepository(application, userDatabase.downloadDao(), quranRepository, catalogRepository, preferences, hdPageManager)
     }

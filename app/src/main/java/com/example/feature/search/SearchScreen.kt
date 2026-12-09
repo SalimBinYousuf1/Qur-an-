@@ -3,34 +3,42 @@ package com.example.feature.search
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -50,10 +58,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,14 +72,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.AppContainer
 import com.example.R
 import com.example.data.quran.SearchHit
+import com.example.data.quran.SurahEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
-import com.example.domain.usecase.ArabicNormalizer
+import com.example.domain.usecase.QuranSearchEngine
+import com.example.domain.usecase.SearchSuggestion
+import com.example.domain.usecase.SuggestionKind
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranCard
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
-import com.example.ui.components.quranOuterShadow
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -87,6 +100,9 @@ data class SearchUiState(
     val query: String = "",
     val target: SearchTarget = SearchTarget.ARABIC,
     val results: List<SearchHit> = emptyList(),
+    val suggestions: List<SearchSuggestion> = emptyList(),
+    val didYouMean: SurahEntity? = null,
+    val usedSmartMatch: Boolean = false,
     val hasSearched: Boolean = false,
     val canLoadMore: Boolean = false,
     val isLoading: Boolean = false,
@@ -121,26 +137,88 @@ class SearchViewModel(
         triggerSearch(_uiState.value.query, immediate = true)
     }
 
+    fun applyQuickQuery(query: String) {
+        _uiState.value = _uiState.value.copy(query = query)
+        triggerSearch(query, immediate = true)
+    }
+
     fun submitNow() {
         triggerSearch(_uiState.value.query, immediate = true)
+    }
+
+    fun resolveDirectNavigation(
+        suggestion: SearchSuggestion,
+        onNavigate: (surahId: Int, ayahNumber: Int, page: Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            val settings = container.preferences.settings.first()
+            val transId = settings.selectedTranslationId
+            when {
+                suggestion.directSurahId != null -> {
+                    val surahId = suggestion.directSurahId
+                    val ayahNum = suggestion.directAyahNumber ?: 1
+                    val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNum)
+                    val page = ayah?.page ?: suggestion.directPage ?: 1
+                    onNavigate(surahId, ayahNum, page)
+                }
+                suggestion.directPage != null -> {
+                    val hit = container.quranRepository.findPageStartHit(suggestion.directPage, transId)
+                    if (hit != null) {
+                        onNavigate(hit.surahId, hit.number, hit.page)
+                    } else {
+                        onNavigate(1, 1, suggestion.directPage)
+                    }
+                }
+                suggestion.directJuz != null -> {
+                    val hit = container.quranRepository.findJuzStartHit(suggestion.directJuz, transId)
+                    if (hit != null) {
+                        onNavigate(hit.surahId, hit.number, hit.page)
+                    }
+                }
+                suggestion.queryToApply != null -> {
+                    applyQuickQuery(suggestion.queryToApply)
+                }
+            }
+        }
     }
 
     private fun triggerSearch(query: String, immediate: Boolean) {
         searchJob?.cancel()
         if (query.isBlank()) {
-            _uiState.value = _uiState.value.copy(results = emptyList(), hasSearched = false, canLoadMore = false)
+            _uiState.value = _uiState.value.copy(
+                results = emptyList(),
+                suggestions = emptyList(),
+                didYouMean = null,
+                usedSmartMatch = false,
+                hasSearched = false,
+                canLoadMore = false
+            )
             return
         }
         searchJob = viewModelScope.launch {
-            if (!immediate) delay(200L)
+            val quickAnalysis = container.quranRepository.analyzeSearchQuery(query)
+            _uiState.value = _uiState.value.copy(
+                suggestions = quickAnalysis.suggestions,
+                didYouMean = quickAnalysis.didYouMeanSurah
+            )
+            if (!immediate) delay(190L)
             _uiState.value = _uiState.value.copy(isLoading = true)
             val settings = container.preferences.settings.first()
             val hasTafsirs = container.quranRepository.hasCompletedTafsirDownloads()
-            val hits = executeQuery(query, _uiState.value.target, settings.selectedTranslationId, settings.selectedTafsirId, offset = 0)
+            val result = executeQuery(
+                query = query,
+                target = _uiState.value.target,
+                translationId = settings.selectedTranslationId,
+                tafsirId = settings.selectedTafsirId,
+                offset = 0
+            )
             _uiState.value = _uiState.value.copy(
-                results = hits,
+                results = result.hits,
+                suggestions = result.suggestions,
+                didYouMean = result.didYouMean,
+                usedSmartMatch = result.usedSmartMatch,
                 hasSearched = true,
-                canLoadMore = hits.size >= pageSize,
+                canLoadMore = result.hits.size >= pageSize,
                 isLoading = false,
                 hasDownloadedTafsirs = hasTafsirs
             )
@@ -153,14 +231,27 @@ class SearchViewModel(
         viewModelScope.launch {
             _uiState.value = current.copy(isLoading = true)
             val settings = container.preferences.settings.first()
-            val more = executeQuery(current.query, current.target, settings.selectedTranslationId, settings.selectedTafsirId, offset = current.results.size)
+            val more = executeQuery(
+                query = current.query,
+                target = current.target,
+                translationId = settings.selectedTranslationId,
+                tafsirId = settings.selectedTafsirId,
+                offset = current.results.size
+            )
             _uiState.value = _uiState.value.copy(
-                results = current.results + more,
-                canLoadMore = more.size >= pageSize,
+                results = (current.results + more.hits).distinctBy { it.globalIndex },
+                canLoadMore = more.hits.size >= pageSize,
                 isLoading = false
             )
         }
     }
+
+    private data class ExecutedSearch(
+        val hits: List<SearchHit>,
+        val suggestions: List<SearchSuggestion>,
+        val didYouMean: SurahEntity?,
+        val usedSmartMatch: Boolean
+    )
 
     private suspend fun executeQuery(
         query: String,
@@ -168,16 +259,31 @@ class SearchViewModel(
         translationId: String,
         tafsirId: String,
         offset: Int
-    ): List<SearchHit> {
-        val raw = when (target) {
-            SearchTarget.ARABIC -> container.quranRepository.searchArabic(query, translationId, pageSize, offset)
-            SearchTarget.TRANSLATION -> container.quranRepository.searchTranslation(query, translationId, pageSize, offset)
-            SearchTarget.TAFSIR -> container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
+    ): ExecutedSearch {
+        return when (target) {
+            SearchTarget.ARABIC -> {
+                val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset)
+                val filtered = applySurahFilter(res.hits)
+                ExecutedSearch(filtered, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
+            }
+            SearchTarget.TRANSLATION -> {
+                val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset)
+                val filtered = applySurahFilter(res.hits)
+                ExecutedSearch(filtered, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
+            }
+            SearchTarget.TAFSIR -> {
+                val analysis = container.quranRepository.analyzeSearchQuery(query)
+                val raw = container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
+                ExecutedSearch(applySurahFilter(raw), analysis.suggestions, analysis.didYouMeanSurah, false)
+            }
         }
+    }
+
+    private fun applySurahFilter(hits: List<SearchHit>): List<SearchHit> {
         return if (filterSurahId != null && filterSurahId in 1..114) {
-            raw.filter { it.surahId == filterSurahId }
+            hits.filter { it.surahId == filterSurahId }
         } else {
-            raw
+            hits
         }
     }
 
@@ -192,6 +298,7 @@ class SearchViewModel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     container: AppContainer,
@@ -263,7 +370,9 @@ fun SearchScreen(
                         Text(
                             text = stringResource(R.string.search_hint),
                             style = QuranTypographyTokens.Body,
-                            color = colors.textTertiary
+                            color = colors.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     leadingIcon = {
@@ -359,53 +468,302 @@ fun SearchScreen(
             )
         }
 
-        if (state.hasSearched) {
-            Text(
-                text = "${state.results.size}${if (state.canLoadMore) "+" else ""} results",
-                style = QuranTypographyTokens.Caption,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp)
-            )
-        }
-
-        if (state.hasSearched && state.results.isEmpty() && !state.isLoading) {
-            val emptyMessage = if (state.target == SearchTarget.TAFSIR && !state.hasDownloadedTafsirs) {
-                stringResource(R.string.search_tafsir_empty_packs)
-            } else {
-                stringResource(R.string.search_empty, state.query)
-            }
-            Box(
+        // Did-You-Mean fuzzy banner
+        val fuzzySurah = state.didYouMean
+        if (fuzzySurah != null && state.query.isNotBlank()) {
+            Surface(
+                onClick = { viewModel.applyQuickQuery(fuzzySurah.nameTransliteration) },
+                shape = RoundedCornerShape(14.dp),
+                color = colors.primarySoft,
+                border = BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.35f)),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp)
+                    .testTag("search_did_you_mean")
             ) {
-                Text(
-                    text = emptyMessage,
-                    style = QuranTypographyTokens.Body,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("search_empty_text")
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    horizontal = QuranDimens.ScreenHorizontalPadding,
-                    vertical = 8.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(state.results, key = { idx, hit -> "${hit.globalIndex}_$idx" }) { _, hit ->
-                    SearchResultCard(
-                        hit = hit,
-                        query = state.query,
-                        isTranslationSearch = state.target == SearchTarget.TRANSLATION || state.target == SearchTarget.TAFSIR,
-                        highlightColor = colors.primarySoft,
-                        onClick = { onOpenHit(hit.surahId, hit.number, hit.page) }
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "${stringResource(R.string.search_did_you_mean)} Surah ${fuzzySurah.nameTransliteration} (${fuzzySurah.nameEnglish})?",
+                        style = QuranTypographyTokens.Label,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        // Live smart suggestions strip while typing
+        if (state.suggestions.isNotEmpty() && state.query.isNotBlank()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.search_suggestions_title),
+                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(
+                        start = QuranDimens.ScreenHorizontalPadding,
+                        end = QuranDimens.ScreenHorizontalPadding,
+                        top = 4.dp,
+                        bottom = 4.dp
+                    )
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = QuranDimens.ScreenHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.suggestions.forEach { suggestion ->
+                        SuggestionChipCard(
+                            suggestion = suggestion,
+                            onClick = {
+                                if (suggestion.queryToApply != null) {
+                                    viewModel.applyQuickQuery(suggestion.queryToApply)
+                                } else {
+                                    viewModel.resolveDirectNavigation(suggestion, onOpenHit)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.query.isBlank()) {
+            // Empty-query discovery screen with Popular & Quick Jumps + Topic chips
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.search_popular_title),
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuranSearchEngine.POPULAR_STARTER_QUERIES.forEach { (label, hint) ->
+                            StarterQueryChip(
+                                title = label,
+                                subtitle = hint,
+                                onClick = { viewModel.applyQuickQuery(label) }
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.search_topics_title),
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuranSearchEngine.TOPIC_STARTER_CHIPS.forEach { topic ->
+                            StarterQueryChip(
+                                title = topic,
+                                subtitle = null,
+                                onClick = { viewModel.applyQuickQuery(topic) }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            if (state.hasSearched) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${state.results.size}${if (state.canLoadMore) "+" else ""} results",
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary
+                    )
+                    if (state.usedSmartMatch) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.primarySoft,
+                            border = BorderStroke(0.6.dp, colors.primary.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.search_smart_match_badge),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.hasSearched && state.results.isEmpty() && !state.isLoading) {
+                val emptyMessage = if (state.target == SearchTarget.TAFSIR && !state.hasDownloadedTafsirs) {
+                    stringResource(R.string.search_tafsir_empty_packs)
+                } else {
+                    stringResource(R.string.search_empty, state.query)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = emptyMessage,
+                        style = QuranTypographyTokens.Body,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("search_empty_text")
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        horizontal = QuranDimens.ScreenHorizontalPadding,
+                        vertical = 8.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(state.results, key = { idx, hit -> "${hit.globalIndex}_$idx" }) { _, hit ->
+                        SearchResultCard(
+                            hit = hit,
+                            query = state.query,
+                            highlightTranslation = state.target == SearchTarget.TRANSLATION ||
+                                state.target == SearchTarget.TAFSIR ||
+                                state.usedSmartMatch,
+                            highlightColor = colors.primarySoft,
+                            onClick = { onOpenHit(hit.surahId, hit.number, hit.page) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionChipCard(
+    suggestion: SearchSuggestion,
+    onClick: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val icon = when (suggestion.kind) {
+        SuggestionKind.SURAH, SuggestionKind.DID_YOU_MEAN -> Icons.AutoMirrored.Outlined.MenuBook
+        SuggestionKind.PAGE, SuggestionKind.JUZ, SuggestionKind.AYAH_REF -> Icons.Outlined.Tag
+        SuggestionKind.FAMOUS_VERSE -> Icons.Outlined.BookmarkBorder
+        SuggestionKind.TOPIC -> Icons.Outlined.AutoAwesome
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(0.9.dp, colors.primary.copy(alpha = 0.25f)),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("suggestion_${suggestion.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Column {
+                Text(
+                    text = suggestion.title,
+                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = suggestion.subtitle,
+                    style = QuranTypographyTokens.Caption.copy(fontSize = 11.sp),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StarterQueryChip(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(0.85.dp, colors.divider),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("starter_chip_${title.lowercase().replace(" ", "_")}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = "• $subtitle",
+                    style = QuranTypographyTokens.Caption.copy(fontSize = 11.5.sp),
+                    color = colors.textSecondary
+                )
             }
         }
     }
@@ -415,7 +773,7 @@ fun SearchScreen(
 private fun SearchResultCard(
     hit: SearchHit,
     query: String,
-    isTranslationSearch: Boolean,
+    highlightTranslation: Boolean,
     highlightColor: Color,
     onClick: () -> Unit
 ) {
@@ -443,16 +801,17 @@ private fun SearchResultCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
+            val activeScript = LocalArabicScript.current
             Text(
-                text = ArabicDiacriticsHelper.formatSilkDisplay(hit.textUthmani),
-                style = QuranTypographyTokens.quranText(22),
+                text = ArabicDiacriticsHelper.formatForScript(hit.textUthmani, activeScript),
+                style = QuranTypographyTokens.quranText(22, activeScript),
                 color = colors.textPrimary,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth()
             )
             if (!hit.translationText.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                val annotated = if (isTranslationSearch && query.isNotBlank()) {
+                val annotated = if (highlightTranslation && query.isNotBlank()) {
                     buildHighlightedText(hit.translationText, query, highlightColor)
                 } else {
                     buildAnnotatedString { append(hit.translationText) }
@@ -471,11 +830,13 @@ private fun SearchResultCard(
 
 private fun buildHighlightedText(text: String, query: String, highlight: Color) = buildAnnotatedString {
     append(text)
-    val q = query.trim()
-    if (q.isEmpty()) return@buildAnnotatedString
-    var idx = text.indexOf(q, ignoreCase = true)
-    while (idx >= 0) {
-        addStyle(SpanStyle(background = highlight), idx, idx + q.length)
-        idx = text.indexOf(q, startIndex = idx + q.length, ignoreCase = true)
+    val words = query.trim().split(Regex("\\s+")).filter { it.length >= 2 }.distinct()
+    if (words.isEmpty()) return@buildAnnotatedString
+    for (w in words) {
+        var idx = text.indexOf(w, ignoreCase = true)
+        while (idx >= 0) {
+            addStyle(SpanStyle(background = highlight, fontWeight = FontWeight.SemiBold), idx, idx + w.length)
+            idx = text.indexOf(w, startIndex = idx + w.length, ignoreCase = true)
+        }
     }
 }

@@ -1,0 +1,870 @@
+package com.example.domain.usecase
+
+import com.example.data.quran.SurahEntity
+import kotlin.math.min
+
+enum class SuggestionKind {
+    AYAH_REF,
+    SURAH,
+    PAGE,
+    JUZ,
+    FAMOUS_VERSE,
+    DID_YOU_MEAN,
+    TOPIC
+}
+
+data class SearchSuggestion(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kind: SuggestionKind,
+    val queryToApply: String? = null,
+    val directSurahId: Int? = null,
+    val directAyahNumber: Int? = null,
+    val directPage: Int? = null,
+    val directJuz: Int? = null
+)
+
+data class CuratedVerse(
+    val surahId: Int,
+    val ayahNumber: Int,
+    val title: String,
+    val subtitle: String,
+    val aliases: List<String>
+)
+
+data class SurahMatch(
+    val surah: SurahEntity,
+    val score: Int,
+    val isFuzzy: Boolean
+)
+
+data class QueryAnalysis(
+    val normalizedRaw: String,
+    val hasArabicScript: Boolean,
+    val reference: Pair<Int, Int>?,
+    val pageJump: Int?,
+    val juzJump: Int?,
+    val isSajdahQuery: Boolean,
+    val surahMatches: List<SurahMatch>,
+    val curatedVerses: List<CuratedVerse>,
+    val translationKeywords: List<String>,
+    val translationSynonyms: List<String>,
+    val arabicFallbackTerms: List<String>,
+    val didYouMeanSurah: SurahEntity?,
+    val suggestions: List<SearchSuggestion>
+)
+
+object QuranSearchEngine {
+
+    private data class TopicEntry(
+        val label: String,
+        val triggers: List<String>,
+        val translationTerms: List<String>,
+        val arabicTerms: List<String>,
+        val anchorVerses: List<Pair<Int, Int>> = emptyList()
+    )
+
+    val CURATED_VERSES: List<CuratedVerse> = listOf(
+        CuratedVerse(
+            surahId = 2,
+            ayahNumber = 255,
+            title = "Ayatul Kursi (2:255)",
+            subtitle = "The Verse of the Throne • Al-Baqarah",
+            aliases = listOf("ayatul kursi", "ayat al kursi", "kursi", "throne verse", "verse of the throne", "اية الكرسي", "آية الكرسي")
+        ),
+        CuratedVerse(
+            surahId = 2,
+            ayahNumber = 285,
+            title = "Amanar-Rasul (2:285)",
+            subtitle = "Last two verses of Al-Baqarah",
+            aliases = listOf("amanar rasul", "amanarrasul", "last 2 verses", "last two verses", "آمن الرسول")
+        ),
+        CuratedVerse(
+            surahId = 2,
+            ayahNumber = 286,
+            title = "La Yukallifullahu Nafsan (2:286)",
+            subtitle = "Allah does not burden a soul beyond it can bear",
+            aliases = listOf("la yukallifullah", "yukallifullahu", "burden a soul", "last verse of baqarah", "لا يكلف الله نفسا")
+        ),
+        CuratedVerse(
+            surahId = 24,
+            ayahNumber = 35,
+            title = "Ayat an-Noor (24:35)",
+            subtitle = "The Verse of Light • An-Nur",
+            aliases = listOf("ayat al noor", "ayat an nur", "light verse", "noor verse", "allah is the light", "الله نور السماوات")
+        ),
+        CuratedVerse(
+            surahId = 36,
+            ayahNumber = 82,
+            title = "Kun Fayakun (36:82)",
+            subtitle = "Be, and it is • Ya-Sin",
+            aliases = listOf("kun fayakun", "be and it is", "كن فيكون")
+        ),
+        CuratedVerse(
+            surahId = 21,
+            ayahNumber = 87,
+            title = "Du'a of Prophet Yunus (21:87)",
+            subtitle = "La ilaha illa anta subhanaka inni kuntu minaz-zalimin",
+            aliases = listOf("la ilaha illa anta", "dua yunus", "yunus dua", "ayate karima", "ayat karima", "لا إله إلا أنت سبحانك")
+        ),
+        CuratedVerse(
+            surahId = 2,
+            ayahNumber = 201,
+            title = "Rabbana Atina fid-Dunya (2:201)",
+            subtitle = "Comprehensive Du'a for good in both worlds",
+            aliases = listOf("rabbana atina", "rabbana dua", "hasanah", "ربنا آتنا")
+        ),
+        CuratedVerse(
+            surahId = 20,
+            ayahNumber = 114,
+            title = "Rabbi Zidni Ilma (20:114)",
+            subtitle = "My Lord, increase me in knowledge",
+            aliases = listOf("rabbi zidni", "zidni ilma", "knowledge dua", "increase me in knowledge", "رب زدني علما")
+        ),
+        CuratedVerse(
+            surahId = 20,
+            ayahNumber = 25,
+            title = "Rabbi Ishrah li Sadri (20:25)",
+            subtitle = "Du'a of Prophet Musa for ease & clarity",
+            aliases = listOf("rabbi ishrah", "ishrah li sadri", "musa dua", "expand my chest", "رب اشرح لي صدري")
+        ),
+        CuratedVerse(
+            surahId = 3,
+            ayahNumber = 173,
+            title = "Hasbunallahu wa Ni'mal Wakil (3:173)",
+            subtitle = "Sufficient for us is Allah",
+            aliases = listOf("hasbunallah", "hasbunallahu", "nimal wakil", "sufficient for us", "حسبنا الله")
+        ),
+        CuratedVerse(
+            surahId = 2,
+            ayahNumber = 153,
+            title = "Innallaha Ma'as-Sabirin (2:153)",
+            subtitle = "Seek help through patience and prayer",
+            aliases = listOf("maas sabirin", "ma as sabirin", "allah is with the patient", "إن الله مع الصابرين")
+        ),
+        CuratedVerse(
+            surahId = 94,
+            ayahNumber = 5,
+            title = "Inna Ma'al Usri Yusra (94:5)",
+            subtitle = "Verily, with hardship comes ease • Ash-Sharh",
+            aliases = listOf("maal usri yusra", "usri yusra", "with hardship comes ease", "after hardship", "ease", "إن مع العسر يسرا")
+        ),
+        CuratedVerse(
+            surahId = 94,
+            ayahNumber = 6,
+            title = "Inna Ma'al Usri Yusra (94:6)",
+            subtitle = "Indeed, with hardship will be ease",
+            aliases = listOf("maal usri yusra", "usri yusra", "with hardship comes ease")
+        ),
+        CuratedVerse(
+            surahId = 13,
+            ayahNumber = 28,
+            title = "Heart Finds Rest in Remembrance (13:28)",
+            subtitle = "Ala bi-dhikrillahi tatma'innul qulub",
+            aliases = listOf("tatmainnul qulub", "hearts find rest", "peace of heart", "remembrance", "ألا بذكر الله")
+        ),
+        CuratedVerse(
+            surahId = 9,
+            ayahNumber = 40,
+            title = "La Tahzan Innallaha Ma'ana (9:40)",
+            subtitle = "Do not grieve; indeed Allah is with us",
+            aliases = listOf("la tahzan", "do not grieve", "grieve not", "لا تحزن")
+        ),
+        CuratedVerse(
+            surahId = 55,
+            ayahNumber = 13,
+            title = "Fabi Ayyi Ala-i Rabbikuma (55:13)",
+            subtitle = "Which of the favors of your Lord would you deny?",
+            aliases = listOf("fabi ayyi ala", "which of the favors", "فبأي آلاء")
+        ),
+        CuratedVerse(
+            surahId = 112,
+            ayahNumber = 1,
+            title = "Qul Huwallahu Ahad (112:1)",
+            subtitle = "Surah Al-Ikhlas • Purity of Faith",
+            aliases = listOf("qul huwallahu", "qul hu Allah", "1/3 of quran", "قل هو الله أحد")
+        ),
+        CuratedVerse(
+            surahId = 109,
+            ayahNumber = 1,
+            title = "Al-Kafirun (109:1)",
+            subtitle = "First of the 4 Quls",
+            aliases = listOf("4 quls", "four quls", "quls")
+        ),
+        CuratedVerse(
+            surahId = 113,
+            ayahNumber = 1,
+            title = "Al-Falaq (113:1)",
+            subtitle = "Qul a'udhu bi-rabbil falaq",
+            aliases = listOf("4 quls", "four quls", "quls", "muawwidhat", "a'udhu bi rabbil falaq")
+        ),
+        CuratedVerse(
+            surahId = 114,
+            ayahNumber = 1,
+            title = "An-Nas (114:1)",
+            subtitle = "Qul a'udhu bi-rabbin nas",
+            aliases = listOf("4 quls", "four quls", "quls", "muawwidhat", "rabbin nas")
+        ),
+        CuratedVerse(
+            surahId = 96,
+            ayahNumber = 1,
+            title = "Iqra Bismi Rabbika (96:1)",
+            subtitle = "First revelation of the Qur'an",
+            aliases = listOf("iqra", "first revelation", "read in the name", "اقرأ باسم ربك")
+        ),
+        CuratedVerse(
+            surahId = 14,
+            ayahNumber = 40,
+            title = "Du'a of Ibrahim for Prayer (14:40)",
+            subtitle = "My Lord, make me an establisher of prayer",
+            aliases = listOf("dua ibrahim", "rabbijalni", "establisher of prayer", "رب اجعلني مقيم الصلاة")
+        ),
+        CuratedVerse(
+            surahId = 25,
+            ayahNumber = 74,
+            title = "Du'a for Righteous Family (25:74)",
+            subtitle = "Rabbana hab lana min azwajina...",
+            aliases = listOf("rabbana hab lana", "comfort of our eyes", "righteous spouse", "ربنا هب لنا")
+        ),
+        CuratedVerse(
+            surahId = 3,
+            ayahNumber = 8,
+            title = "Steadfast Hearts Du'a (3:8)",
+            subtitle = "Rabbana la tuzigh qulubana",
+            aliases = listOf("la tuzigh qulubana", "tuzigh qulubana", "ربنا لا تزغ قلوبنا")
+        ),
+        CuratedVerse(
+            surahId = 1,
+            ayahNumber = 1,
+            title = "Bismillahir-Rahmanir-Rahim (1:1)",
+            subtitle = "Al-Fatiha • Opening of the Qur'an",
+            aliases = listOf("bismillah", "ummul kitab", "opening", "بسم الله")
+        )
+    )
+
+    private val TOPIC_ENTRIES: List<TopicEntry> = listOf(
+        TopicEntry(
+            label = "Patience & Perseverance",
+            triggers = listOf("patience", "patient", "sabr", "sabar", "steadfast", "endure", "perseverance", "صبر"),
+            translationTerms = listOf("patient", "patience", "steadfast"),
+            arabicTerms = listOf("صبر", "صابر"),
+            anchorVerses = listOf(2 to 153, 2 to 45, 3 to 200, 103 to 3)
+        ),
+        TopicEntry(
+            label = "Forgiveness & Repentance",
+            triggers = listOf("forgive", "forgiveness", "mafi", "maghfirah", "istighfar", "tawbah", "taubah", "repent", "sin", "guilt", "غفر", "استغفار", "توبة"),
+            translationTerms = listOf("forgive", "forgiving", "forgiveness", "repent"),
+            arabicTerms = listOf("غفر", "مغفره", "توب"),
+            anchorVerses = listOf(39 to 53, 3 to 135, 11 to 90)
+        ),
+        TopicEntry(
+            label = "Mercy & Compassion",
+            triggers = listOf("mercy", "merciful", "rehm", "rahmah", "rahman", "rahim", "compassion", "رحمة", "رحم"),
+            translationTerms = listOf("mercy", "merciful"),
+            arabicTerms = listOf("رحم", "رحمه"),
+            anchorVerses = listOf(7 to 156, 6 to 54, 21 to 107)
+        ),
+        TopicEntry(
+            label = "Anxiety, Grief & Peace",
+            triggers = listOf("anxiety", "anxious", "stress", "depressed", "depression", "sad", "grief", "worried", "fear", "peace", "tranquility", "calm", "sukoon", "sakina", "hardship", "ease", "قلب", "سكينة"),
+            translationTerms = listOf("ease", "tranquility", "grieve", "rest", "peace"),
+            arabicTerms = listOf("سكينه", "تطمين", "يسرا"),
+            anchorVerses = listOf(13 to 28, 94 to 5, 9 to 40, 2 to 286, 65 to 3)
+        ),
+        TopicEntry(
+            label = "Parents & Kindness",
+            triggers = listOf("parents", "mother", "father", "mom", "dad", "walidain", "ami", "abu", "elders", "الوالدين"),
+            translationTerms = listOf("parents", "mother", "father"),
+            arabicTerms = listOf("والد", "الوالدين"),
+            anchorVerses = listOf(17 to 23, 17 to 24, 31 to 14, 46 to 15)
+        ),
+        TopicEntry(
+            label = "Prayer (Salah)",
+            triggers = listOf("prayer", "pray", "salah", "salat", "namaz", "sujood", "prostrate", "wudu", "صلاة"),
+            translationTerms = listOf("prayer", "establish prayer", "prostrate"),
+            arabicTerms = listOf("صلوه", "صلاه"),
+            anchorVerses = listOf(2 to 45, 29 to 45, 20 to 14, 14 to 40)
+        ),
+        TopicEntry(
+            label = "Fasting & Ramadan",
+            triggers = listOf("fasting", "fast", "ramadan", "roza", "sawm", "siyam", "laylatul qadr", "qadr", "رمضان", "صيام"),
+            translationTerms = listOf("fasting", "ramadan", "fast"),
+            arabicTerms = listOf("صيام", "صوم", "رمضان"),
+            anchorVerses = listOf(2 to 183, 2 to 185, 97 to 1)
+        ),
+        TopicEntry(
+            label = "Charity & Zakat",
+            triggers = listOf("charity", "zakat", "zakah", "sadaqah", "poor", "needy", "orphan", "orphans", "donate", "زكاة", "صدقة"),
+            translationTerms = listOf("charity", "spend", "zakah", "needy", "orphan"),
+            arabicTerms = listOf("زكوه", "صدقه", "ينفقون"),
+            anchorVerses = listOf(2 to 261, 2 to 274, 9 to 60)
+        ),
+        TopicEntry(
+            label = "Paradise & Hereafter",
+            triggers = listOf("paradise", "jannah", "heaven", "jannat", "hereafter", "akhirah", "جنة"),
+            translationTerms = listOf("paradise", "gardens", "eternal"),
+            arabicTerms = listOf("جنه", "جنات"),
+            anchorVerses = listOf(3 to 133, 55 to 46, 76 to 12)
+        ),
+        TopicEntry(
+            label = "Gratitude & Praise",
+            triggers = listOf("gratitude", "grateful", "thank", "thankful", "shukr", "shukar", "alhamdulillah", "praise", "شكر", "الحمد"),
+            translationTerms = listOf("grateful", "thankful", "gratitude", "praise"),
+            arabicTerms = listOf("شكر", "حمد"),
+            anchorVerses = listOf(14 to 7, 1 to 2, 16 to 18)
+        ),
+        TopicEntry(
+            label = "Sustenance & Provision",
+            triggers = listOf("rizq", "sustenance", "provision", "wealth", "money", "blessing", "barakah", "trust", "tawakkul", "رزق"),
+            translationTerms = listOf("provision", "provide", "sufficient", "rely"),
+            arabicTerms = listOf("رزق", "توكل"),
+            anchorVerses = listOf(65 to 2, 65 to 3, 11 to 6, 51 to 58)
+        ),
+        TopicEntry(
+            label = "Knowledge & Wisdom",
+            triggers = listOf("knowledge", "wisdom", "ilm", "hikmah", "learn", "ponder", "reflect", "tadabbur", "علم", "حكمة"),
+            translationTerms = listOf("knowledge", "wisdom", "understand"),
+            arabicTerms = listOf("علم", "حكمه"),
+            anchorVerses = listOf(20 to 114, 39 to 9, 96 to 1, 2 to 269)
+        ),
+        TopicEntry(
+            label = "Marriage & Family",
+            triggers = listOf("marriage", "marry", "nikah", "spouse", "wife", "husband", "family", "children", "نكاح", "أزواج"),
+            translationTerms = listOf("spouses", "mates", "marry", "children"),
+            arabicTerms = listOf("ازواج", "نكاح"),
+            anchorVerses = listOf(30 to 21, 25 to 74, 2 to 187)
+        ),
+        // Phonetic Arabic Prophet names -> English translation equivalents
+        TopicEntry(
+            label = "Prophet Musa (Moses)",
+            triggers = listOf("musa", "moosa", "moses"),
+            translationTerms = listOf("Moses"),
+            arabicTerms = listOf("موسي"),
+            anchorVerses = listOf(20 to 9, 28 to 7)
+        ),
+        TopicEntry(
+            label = "Prophet Ibrahim (Abraham)",
+            triggers = listOf("ibrahim", "ibraheem", "abraham"),
+            translationTerms = listOf("Abraham"),
+            arabicTerms = listOf("ابراهيم"),
+            anchorVerses = listOf(2 to 124, 14 to 35)
+        ),
+        TopicEntry(
+            label = "Prophet Yusuf (Joseph)",
+            triggers = listOf("yusuf", "yousuf", "joseph"),
+            translationTerms = listOf("Joseph"),
+            arabicTerms = listOf("يوسف"),
+            anchorVerses = listOf(12 to 4)
+        ),
+        TopicEntry(
+            label = "Prophet Isa (Jesus) & Maryam",
+            triggers = listOf("isa", "eesa", "jesus", "mariam", "maryam", "mary"),
+            translationTerms = listOf("Jesus", "Mary"),
+            arabicTerms = listOf("عيسي", "مريم"),
+            anchorVerses = listOf(3 to 45, 19 to 16)
+        ),
+        TopicEntry(
+            label = "Prophet Nuh (Noah)",
+            triggers = listOf("nuh", "nooh", "noah"),
+            translationTerms = listOf("Noah"),
+            arabicTerms = listOf("نوح"),
+            anchorVerses = listOf(71 to 1, 11 to 25)
+        ),
+        TopicEntry(
+            label = "Prophet Dawud & Sulaiman",
+            triggers = listOf("dawud", "dawood", "david", "sulaiman", "solomon"),
+            translationTerms = listOf("David", "Solomon"),
+            arabicTerms = listOf("داوود", "سليمان"),
+            anchorVerses = listOf(27 to 15, 38 to 17)
+        ),
+        TopicEntry(
+            label = "Prophet Muhammad (SAW)",
+            triggers = listOf("muhammad", "mohammad", "mohammed", "ahmad", "rasulullah"),
+            translationTerms = listOf("Muhammad"),
+            arabicTerms = listOf("محمد"),
+            anchorVerses = listOf(33 to 40, 48 to 29, 3 to 144)
+        ),
+        TopicEntry(
+            label = "Rabbana Du'as",
+            triggers = listOf("dua", "duas", "rabbana", "supplication", "supplicate", "دعاء", "ربنا"),
+            translationTerms = listOf("Our Lord"),
+            arabicTerms = listOf("ربنا"),
+            anchorVerses = listOf(2 to 201, 2 to 286, 3 to 8, 25 to 74, 14 to 40)
+        )
+    )
+
+    private val SURAH_EXTRA_ALIASES: Map<Int, List<String>> = mapOf(
+        1 to listOf("fatiha", "fatiah", "fateha", "opening", "ummul kitab", "alhamd", "surah 1"),
+        2 to listOf("baqarah", "baqra", "bakarah", "cow", "kursi"),
+        3 to listOf("imran", "aal imran", "ale imran", "aal e imran"),
+        4 to listOf("nisa", "nisaa", "women"),
+        5 to listOf("maidah", "maida", "table spread"),
+        9 to listOf("tawbah", "tawba", "tauba", "baraah", "repentance"),
+        12 to listOf("yusuf", "yousuf", "joseph"),
+        14 to listOf("ibrahim", "ibraheem", "abraham"),
+        18 to listOf("kahf", "kahaf", "cave", "friday surah", "jumuah surah"),
+        19 to listOf("maryam", "mariam", "mary"),
+        20 to listOf("taha", "ta ha"),
+        24 to listOf("nur", "noor", "light"),
+        32 to listOf("sajdah", "sajda", "prostration"),
+        36 to listOf("yasin", "yaseen", "ya sin", "heart of quran"),
+        55 to listOf("rahman", "rehman", "beneficent", "most merciful"),
+        56 to listOf("waqiah", "waqia", "waqi'ah", "inevitable", "event"),
+        67 to listOf("mulk", "tabarak", "sovereignty", "dominion"),
+        73 to listOf("muzzammil", "muzammil", "muzamil"),
+        74 to listOf("muddaththir", "mudassir", "muddassir"),
+        78 to listOf("naba", "nabaa", "amma"),
+        87 to listOf("ala", "a'la", "sabbihisma"),
+        93 to listOf("duha", "zuha", "morning brightness"),
+        94 to listOf("sharh", "inshirah", "alam nashrah", "relief"),
+        97 to listOf("qadr", "inna anzalnahu", "night of decree", "power"),
+        103 to listOf("asr", "wal asr", "time"),
+        108 to listOf("kawthar", "kauthar", "kawsar", "abundance"),
+        109 to listOf("kafirun", "kafiroon", "disbelievers"),
+        110 to listOf("nasr", "iza ja", "victory"),
+        112 to listOf("ikhlas", "ekhlas", "qul huwallah", "sincerity", "purity"),
+        113 to listOf("falaq", "falak", "daybreak", "dawn"),
+        114 to listOf("nas", "naas", "mankind")
+    )
+
+    val POPULAR_STARTER_QUERIES: List<Pair<String, String>> = listOf(
+        "Ayatul Kursi" to "2:255",
+        "Surah Al-Kahf" to "Surah 18",
+        "Surah Ya-Sin" to "Surah 36",
+        "Surah Ar-Rahman" to "Surah 55",
+        "Surah Al-Mulk" to "Surah 67",
+        "Page 1" to "Mushaf start",
+        "Juz Amma" to "Juz 30",
+        "Sajdah Verses" to "Prostration",
+        "Rabbana Duas" to "Supplications"
+    )
+
+    val TOPIC_STARTER_CHIPS: List<String> = listOf(
+        "Patience",
+        "Forgiveness",
+        "Mercy",
+        "Anxiety & Peace",
+        "Parents",
+        "Prayer",
+        "Charity",
+        "Paradise",
+        "Knowledge",
+        "Gratitude"
+    )
+
+    fun toLatinDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '\u0660'..'\u0669' -> sb.append(('0'.code + (ch.code - '\u0660'.code)).toChar())
+                in '\u06F0'..'\u06F9' -> sb.append(('0'.code + (ch.code - '\u06F0'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun normalizeLatin(input: String): String {
+        val asciiDigits = toLatinDigits(input).lowercase().trim()
+        val stripped = asciiDigits
+            .replace(Regex("^(surah|sura|surat|chapter)\\s+"), "")
+            .replace(Regex("\\b(al|ul|ur|ar|as|ash|at|an|ad|az|el)[\\-\\s']?"), "")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return stripped
+    }
+
+    fun phoneticKey(input: String): String {
+        return normalizeLatin(input)
+            .replace(" ", "")
+            .replace("kh", "k")
+            .replace("gh", "g")
+            .replace("dh", "z")
+            .replace("th", "s")
+            .replace("ph", "f")
+            .replace("sh", "s")
+            .replace("q", "k")
+            .replace("oo", "u")
+            .replace("ou", "u")
+            .replace("ee", "i")
+            .replace("aa", "a")
+            .replace("ah", "a")
+            .replace(Regex("(.)\\1+"), "$1")
+    }
+
+    fun containsArabicScript(text: String): Boolean =
+        text.any { it in '\u0600'..'\u06FF' || it in '\u0750'..'\u077F' }
+
+    fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[b.length]
+    }
+
+    fun analyze(rawQuery: String, surahs: List<SurahEntity>): QueryAnalysis {
+        val cleaned = toLatinDigits(rawQuery).trim()
+        val lower = cleaned.lowercase()
+        val hasArabic = containsArabicScript(cleaned)
+
+        val pageJump = parsePageJump(lower)
+        val juzJump = parseJuzJump(lower)
+        val reference = parseVerseReference(cleaned, surahs)
+        val isSajdah = lower.contains("sajdah") || lower.contains("sajda") ||
+            lower.contains("sujood") || lower.contains("prostration") || cleaned.contains("سجدة")
+
+        val surahMatches = if (cleaned.length >= 2 || cleaned.toIntOrNull() != null) {
+            matchSurahs(cleaned, surahs)
+        } else {
+            emptyList()
+        }
+
+        val normQuery = normalizeLatin(cleaned)
+        val phoneticQ = phoneticKey(cleaned)
+        val normArabic = ArabicNormalizer.normalize(cleaned)
+
+        val curated = if (cleaned.length >= 2) {
+            CURATED_VERSES.filter { cv ->
+                cv.aliases.any { alias ->
+                    val aliasNorm = normalizeLatin(alias)
+                    val aliasAr = ArabicNormalizer.normalize(alias)
+                    (normQuery.isNotEmpty() && (aliasNorm.contains(normQuery) || normQuery.contains(aliasNorm) ||
+                        (phoneticQ.length >= 5 && phoneticKey(alias).contains(phoneticQ)))) ||
+                        (hasArabic && normArabic.length >= 3 && aliasAr.contains(normArabic))
+                }
+            }.distinctBy { it.surahId to it.ayahNumber }
+        } else {
+            emptyList()
+        }
+
+        // Topic matching & synonym expansion
+        val matchedTopics = TOPIC_ENTRIES.filter { topic ->
+            topic.triggers.any { trig ->
+                val trigLow = trig.lowercase()
+                lower == trigLow ||
+                    (lower.length >= 3 && (lower.contains(trigLow) || trigLow.startsWith(lower))) ||
+                    (hasArabic && normArabic.length >= 2 && ArabicNormalizer.normalize(trig).contains(normArabic))
+            }
+        }
+
+        val rawWords = if (hasArabic) {
+            emptyList()
+        } else {
+            lower.replace(Regex("[^a-z0-9\\s]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.length >= 2 && it !in STOP_WORDS }
+                .distinct()
+        }
+
+        val synonyms = matchedTopics.flatMap { it.translationTerms }.distinct()
+        val arabicFallbacks = matchedTopics.flatMap { it.arabicTerms }.distinct()
+
+        // Topic anchor curated verses appended after exact curated matches
+        val topicCurated = matchedTopics.flatMap { topic ->
+            topic.anchorVerses.mapNotNull { (sId, aNum) ->
+                val sName = surahs.firstOrNull { it.id == sId }?.nameTransliteration ?: "Surah $sId"
+                CuratedVerse(
+                    surahId = sId,
+                    ayahNumber = aNum,
+                    title = "${topic.label} ($sId:$aNum)",
+                    subtitle = "$sName • Ayah $aNum",
+                    aliases = emptyList()
+                )
+            }
+        }
+
+        val allCurated = (curated + topicCurated).distinctBy { it.surahId to it.ayahNumber }
+        val didYouMeanSurah = surahMatches.firstOrNull { it.isFuzzy }?.surah
+
+        val suggestions = buildSuggestions(
+            cleaned = cleaned,
+            surahs = surahs,
+            reference = reference,
+            pageJump = pageJump,
+            juzJump = juzJump,
+            isSajdah = isSajdah,
+            surahMatches = surahMatches,
+            curatedVerses = allCurated,
+            matchedTopics = matchedTopics
+        )
+
+        return QueryAnalysis(
+            normalizedRaw = cleaned,
+            hasArabicScript = hasArabic,
+            reference = reference,
+            pageJump = pageJump,
+            juzJump = juzJump,
+            isSajdahQuery = isSajdah,
+            surahMatches = surahMatches,
+            curatedVerses = allCurated,
+            translationKeywords = rawWords,
+            translationSynonyms = synonyms,
+            arabicFallbackTerms = arabicFallbacks,
+            didYouMeanSurah = didYouMeanSurah,
+            suggestions = suggestions
+        )
+    }
+
+    private fun parsePageJump(lower: String): Int? {
+        val m = Regex("^(?:page|pg|p\\.?|safha|صفحة|صفحہ)\\s*(\\d{1,3})$").matchEntire(lower)
+        if (m != null) {
+            val n = m.groupValues[1].toIntOrNull() ?: return null
+            if (n in 1..604) return n
+        }
+        return null
+    }
+
+    private fun parseJuzJump(lower: String): Int? {
+        if (lower.contains("amma") && (lower.contains("juz") || lower.contains("para") || lower.contains("sipara") || lower.contains("جزء"))) {
+            return 30
+        }
+        val m = Regex("^(?:juz|juzz|para|parah|sipara|part|الجزء|جزء)\\s*(\\d{1,2})$").matchEntire(lower)
+        if (m != null) {
+            val n = m.groupValues[1].toIntOrNull() ?: return null
+            if (n in 1..30) return n
+        }
+        return null
+    }
+
+    internal fun parseVerseReference(cleaned: String, surahs: List<SurahEntity>): Pair<Int, Int>? {
+        val lower = cleaned.lowercase().trim()
+        // "2:255", "2.255", "2/255", "2 255"
+        val numPair = Regex("^(\\d{1,3})\\s*[:：./\\s]\\s*(\\d{1,3})$").matchEntire(lower)
+        if (numPair != null) {
+            val s = numPair.groupValues[1].toIntOrNull()
+            val a = numPair.groupValues[2].toIntOrNull()
+            if (s != null && a != null && s in 1..114 && a >= 1) {
+                val maxAyah = surahs.firstOrNull { it.id == s }?.ayahCount ?: 286
+                if (a <= maxAyah) return s to a
+            }
+        }
+        // "surah 2 ayah 255", "s2 a255", "ch 2 v 255"
+        val verbose = Regex("^(?:surah|sura|ch|chapter|s)\\s*(\\d{1,3})\\s*(?:ayah|aya|verse|v|a|:)\\s*(\\d{1,3})$").matchEntire(lower)
+        if (verbose != null) {
+            val s = verbose.groupValues[1].toIntOrNull()
+            val a = verbose.groupValues[2].toIntOrNull()
+            if (s != null && a != null && s in 1..114 && a >= 1) {
+                val maxAyah = surahs.firstOrNull { it.id == s }?.ayahCount ?: 286
+                if (a <= maxAyah) return s to a
+            }
+        }
+        // "<surah name> <ayah number>", e.g. "baqarah 255", "rehman 13", "al-kahf 10", "yaseen 58"
+        val nameNum = Regex("^(.+?)\\s+(\\d{1,3})$").matchEntire(cleaned)
+        if (nameNum != null) {
+            val prefix = nameNum.groupValues[1].trim()
+            if (prefix.lowercase() !in setOf("page", "pg", "p", "safha", "juz", "para", "parah", "sipara", "part", "surah", "sura", "chapter")) {
+                val ayahNum = nameNum.groupValues[2].toIntOrNull() ?: return null
+                val matched = matchSurahs(prefix, surahs).firstOrNull()
+                if (matched != null && ayahNum in 1..matched.surah.ayahCount) {
+                    return matched.surah.id to ayahNum
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun matchSurahs(query: String, surahs: List<SurahEntity>): List<SurahMatch> {
+        val cleaned = toLatinDigits(query).trim()
+        val numeric = cleaned.removePrefix("surah").removePrefix("sura").trim().toIntOrNull()
+        if (numeric != null && numeric in 1..114) {
+            val exact = surahs.firstOrNull { it.id == numeric }
+            if (exact != null) return listOf(SurahMatch(exact, score = 100, isFuzzy = false))
+        }
+
+        val normQ = normalizeLatin(cleaned)
+        val phonQ = phoneticKey(cleaned)
+        val normArQ = ArabicNormalizer.normalize(cleaned)
+
+        val scored = mutableListOf<SurahMatch>()
+        for (s in surahs) {
+            val translitNorm = normalizeLatin(s.nameTransliteration)
+            val engNorm = normalizeLatin(s.nameEnglish)
+            val arNorm = ArabicNormalizer.normalize(s.nameArabic)
+            val aliases = SURAH_EXTRA_ALIASES[s.id].orEmpty()
+
+            var bestScore = 0
+            var fuzzy = false
+
+            if (normQ.isNotEmpty()) {
+                when {
+                    translitNorm == normQ || engNorm == normQ -> bestScore = 100
+                    aliases.any { normalizeLatin(it) == normQ } -> bestScore = 96
+                    translitNorm.startsWith(normQ) || engNorm.startsWith(normQ) -> bestScore = 88
+                    aliases.any { normalizeLatin(it).startsWith(normQ) } -> bestScore = 84
+                    translitNorm.contains(normQ) || engNorm.contains(normQ) -> bestScore = 76
+                    aliases.any { normalizeLatin(it).contains(normQ) } -> bestScore = 72
+                }
+            }
+
+            if (bestScore == 0 && normArQ.isNotEmpty() && containsArabicScript(cleaned)) {
+                when {
+                    arNorm == normArQ -> bestScore = 100
+                    arNorm.startsWith(normArQ) -> bestScore = 88
+                    arNorm.contains(normArQ) -> bestScore = 74
+                }
+            }
+
+            if (bestScore == 0 && phonQ.length >= 3) {
+                val candKeys = buildList {
+                    add(phoneticKey(s.nameTransliteration))
+                    add(phoneticKey(s.nameEnglish))
+                    aliases.forEach { add(phoneticKey(it)) }
+                }
+                for (ck in candKeys) {
+                    if (ck == phonQ) {
+                        bestScore = 90
+                        fuzzy = translitNorm != normQ
+                        break
+                    }
+                    if (ck.startsWith(phonQ) && phonQ.length >= 3) {
+                        bestScore = maxOf(bestScore, 70)
+                    }
+                    val dist = levenshtein(phonQ, ck)
+                    val maxDist = if (phonQ.length >= 6) 2 else 1
+                    if (dist <= maxDist) {
+                        bestScore = maxOf(bestScore, 64 - dist * 8)
+                        fuzzy = true
+                    }
+                }
+            }
+
+            if (bestScore > 0) {
+                scored.add(SurahMatch(s, bestScore, fuzzy))
+            }
+        }
+        return scored.sortedWith(compareByDescending<SurahMatch> { it.score }.thenBy { it.surah.id }).take(5)
+    }
+
+    private fun buildSuggestions(
+        cleaned: String,
+        surahs: List<SurahEntity>,
+        reference: Pair<Int, Int>?,
+        pageJump: Int?,
+        juzJump: Int?,
+        isSajdah: Boolean,
+        surahMatches: List<SurahMatch>,
+        curatedVerses: List<CuratedVerse>,
+        matchedTopics: List<TopicEntry>
+    ): List<SearchSuggestion> {
+        val out = mutableListOf<SearchSuggestion>()
+
+        if (reference != null) {
+            val s = surahs.firstOrNull { it.id == reference.first }
+            val label = s?.nameTransliteration ?: "Surah ${reference.first}"
+            out += SearchSuggestion(
+                id = "ref_${reference.first}_${reference.second}",
+                title = "Open $label ${reference.first}:${reference.second}",
+                subtitle = "Direct Ayah Reference",
+                kind = SuggestionKind.AYAH_REF,
+                directSurahId = reference.first,
+                directAyahNumber = reference.second
+            )
+        }
+
+        val standaloneInt = cleaned.toIntOrNull()
+        if (pageJump != null) {
+            out += SearchSuggestion(
+                id = "page_$pageJump",
+                title = "Open Page $pageJump",
+                subtitle = "Jump straight to Mushaf page $pageJump",
+                kind = SuggestionKind.PAGE,
+                directPage = pageJump
+            )
+        } else if (standaloneInt != null && standaloneInt in 1..604) {
+            out += SearchSuggestion(
+                id = "page_$standaloneInt",
+                title = "Page $standaloneInt",
+                subtitle = "Jump to Mushaf page $standaloneInt of 604",
+                kind = SuggestionKind.PAGE,
+                directPage = standaloneInt
+            )
+            if (standaloneInt in 1..30) {
+                out += SearchSuggestion(
+                    id = "juz_$standaloneInt",
+                    title = "Juz $standaloneInt",
+                    subtitle = "Open Juz $standaloneInt",
+                    kind = SuggestionKind.JUZ,
+                    directJuz = standaloneInt
+                )
+            }
+        }
+
+        if (juzJump != null) {
+            out += SearchSuggestion(
+                id = "juz_$juzJump",
+                title = "Open Juz $juzJump",
+                subtitle = if (juzJump == 30) "Juz Amma (Surah An-Naba to An-Nas)" else "Start of Juz $juzJump",
+                kind = SuggestionKind.JUZ,
+                directJuz = juzJump
+            )
+        }
+
+        for (match in surahMatches.take(3)) {
+            val s = match.surah
+            out += SearchSuggestion(
+                id = "surah_${s.id}",
+                title = if (match.isFuzzy) "Did you mean Surah ${s.nameTransliteration}?" else "Surah ${s.nameTransliteration} (${s.id})",
+                subtitle = "${s.nameEnglish} • ${s.ayahCount} verses • Page ${s.startPage}",
+                kind = if (match.isFuzzy) SuggestionKind.DID_YOU_MEAN else SuggestionKind.SURAH,
+                queryToApply = if (match.isFuzzy) s.nameTransliteration else null,
+                directSurahId = s.id,
+                directAyahNumber = 1,
+                directPage = s.startPage
+            )
+        }
+
+        if (isSajdah) {
+            out += SearchSuggestion(
+                id = "topic_sajdah",
+                title = "Sajdah Verses (15 Ayahs)",
+                subtitle = "All verses of prostration in the Qur'an",
+                kind = SuggestionKind.TOPIC,
+                queryToApply = "Sajdah Verses"
+            )
+        }
+
+        for (cv in curatedVerses.take(4)) {
+            if (reference != null && cv.surahId == reference.first && cv.ayahNumber == reference.second) continue
+            out += SearchSuggestion(
+                id = "cv_${cv.surahId}_${cv.ayahNumber}",
+                title = cv.title,
+                subtitle = cv.subtitle,
+                kind = SuggestionKind.FAMOUS_VERSE,
+                directSurahId = cv.surahId,
+                directAyahNumber = cv.ayahNumber
+            )
+        }
+
+        for (topic in matchedTopics.take(2)) {
+            out += SearchSuggestion(
+                id = "topic_${topic.label}",
+                title = topic.label,
+                subtitle = "Related verses & guidance",
+                kind = SuggestionKind.TOPIC,
+                queryToApply = topic.label
+            )
+        }
+
+        return out.distinctBy { it.id }.take(8)
+    }
+
+    private val STOP_WORDS = setOf(
+        "the", "and", "for", "with", "from", "that", "this", "who", "what", "when", "where",
+        "how", "about", "verses", "verse", "ayat", "ayah", "surah", "sura", "quran", "qur",
+        "in", "of", "to", "on", "is", "are", "was", "be", "me", "my", "our", "allah"
+    )
+}

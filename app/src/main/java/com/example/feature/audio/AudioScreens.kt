@@ -100,6 +100,7 @@ import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.quranOuterShadow
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -530,10 +531,11 @@ fun AudioHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     QuranSheetDragHandle()
+                    val activeScript = LocalArabicScript.current
                     Text(
                         text = stringResource(
                             R.string.download_surah_title,
-                            if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic) else surah.nameTransliteration,
+                            if (isArabic) ArabicDiacriticsHelper.formatForScript(surah.nameArabic, activeScript) else surah.nameTransliteration,
                             sizeText
                         ),
                         style = QuranTypographyTokens.SectionTitle,
@@ -730,9 +732,10 @@ fun AudioPlayerScreen(
                                 .clip(RoundedCornerShape(12.dp))
                         )
                         Spacer(modifier = Modifier.height(16.dp))
+                        val activeScript = LocalArabicScript.current
                         Text(
-                            text = if (audioState.currentAyahText.isEmpty()) "—" else ArabicDiacriticsHelper.formatSilkDisplay(audioState.currentAyahText),
-                            style = QuranTypographyTokens.quranText(26),
+                            text = if (audioState.currentAyahText.isEmpty()) "—" else ArabicDiacriticsHelper.formatForScript(audioState.currentAyahText, activeScript),
+                            style = QuranTypographyTokens.quranText(26, activeScript),
                             color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
@@ -1122,15 +1125,43 @@ fun DownloadsScreen(
                     }
                 }
 
-                item(key = "ultra_hd_pages_card") {
+                item(key = "ultra_hd_pages_header") {
+                    Text(
+                        text = "Ultra HD Mushaf Pages (All 3 Scripts)",
+                        style = QuranTypographyTokens.SectionTitle,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                items(
+                    items = com.example.data.prefs.ArabicScript.entries,
+                    key = { "hd_script_${it.id}" }
+                ) { script ->
+                    val packId = com.example.data.quran.HdPageManager.packIdForScript(script)
                     val hdVersion by container.hdPageManager.cachedVersion.collectAsStateWithLifecycle()
-                    val hdCachedCount = remember(hdVersion) { container.hdPageManager.cachedCount() }
+                    val hdCachedCount = remember(hdVersion, script) {
+                        container.hdPageManager.cachedCount(script)
+                    }
+                    val hdSizeBytes = remember(hdVersion, script) {
+                        container.hdPageManager.cachedSizeBytes(script)
+                    }
                     val hdItem = allDownloads.firstOrNull {
-                        it.kind == DownloadKind.HD_PAGES.name || it.packId == com.example.data.quran.HdPageManager.HD_PACK_ID
+                        it.kind == DownloadKind.HD_PAGES.name && it.packId == packId
                     }
                     val hdDownloading = hdItem?.status == DownloadStatus.DOWNLOADING.name
                     val hdComplete = hdItem?.status == DownloadStatus.COMPLETED.name ||
                         hdCachedCount >= com.example.data.quran.HdPageManager.TOTAL_PAGES
+                    val scriptTitle = when (script) {
+                        com.example.data.prefs.ArabicScript.INDOPAK -> "Indo-Pak 15-Line HD Pages"
+                        com.example.data.prefs.ArabicScript.IMLAEI -> "Imla'i Standard HD Pages"
+                        com.example.data.prefs.ArabicScript.UTHMANI -> "Rasm Uthmani HD Pages (1920px)"
+                    }
+                    val scriptSubDefault = when (script) {
+                        com.example.data.prefs.ArabicScript.INDOPAK -> "Pre-render 604 South Asian Nastaliq HD pages offline"
+                        com.example.data.prefs.ArabicScript.IMLAEI -> "Pre-render 604 Standard Modern Arabic HD pages offline"
+                        com.example.data.prefs.ArabicScript.UTHMANI -> "Crystal-clear 1920px Madani calligraphy (~95 MB)"
+                    }
                     QuranCard(
                         containerColor = if (hdDownloading) colors.primarySoft else colors.surface,
                         borderColor = if (hdDownloading || hdComplete) colors.primary else colors.divider
@@ -1139,16 +1170,16 @@ fun DownloadsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Ultra HD Qur'an Pages (1920px)",
+                                        text = scriptTitle,
                                         style = QuranTypographyTokens.Body,
                                         color = colors.textPrimary
                                     )
                                     Text(
                                         text = when {
-                                            hdDownloading -> "Downloading Ultra HD pages (${hdItem?.progressPercent ?: 0}%)"
-                                            hdComplete -> "All 604 Ultra HD pages ready offline (${formatBytesReadable(container.hdPageManager.cachedSizeBytes())})"
-                                            hdCachedCount > 0 -> "$hdCachedCount / 604 pages cached • Tap to finish offline pack (~95 MB)"
-                                            else -> "Crystal-clear 1920px Madani calligraphy for comfortable reading (~95 MB)"
+                                            hdDownloading -> "Preparing HD pages (${hdItem?.progressPercent ?: 0}%)"
+                                            hdComplete -> "All 604 HD pages ready offline (${formatBytesReadable(hdSizeBytes)})"
+                                            hdCachedCount > 0 -> "$hdCachedCount / 604 pages cached (${formatBytesReadable(hdSizeBytes)})"
+                                            else -> scriptSubDefault
                                         },
                                         style = QuranTypographyTokens.Caption,
                                         color = if (hdDownloading || hdComplete) colors.primary else colors.textSecondary
@@ -1157,7 +1188,7 @@ fun DownloadsScreen(
                                 when {
                                     hdDownloading -> {
                                         TextButton(onClick = {
-                                            container.downloadRepository.cancelDownload(com.example.data.quran.HdPageManager.HD_PACK_ID)
+                                            container.downloadRepository.cancelDownload(packId)
                                         }) {
                                             Text(stringResource(R.string.action_cancel), color = colors.primary)
                                         }
@@ -1165,8 +1196,8 @@ fun DownloadsScreen(
                                     hdComplete -> {
                                         IconButton(onClick = {
                                             scope.launch {
-                                                container.downloadRepository.deleteHdPagesPack()
-                                                snackbarHostState.showSnackbar("Ultra HD page cache cleared.")
+                                                container.downloadRepository.deleteHdPagesPack(script)
+                                                snackbarHostState.showSnackbar("$scriptTitle cache cleared.")
                                             }
                                         }) {
                                             Icon(
@@ -1178,7 +1209,7 @@ fun DownloadsScreen(
                                     }
                                     else -> {
                                         TextButton(onClick = {
-                                            container.downloadRepository.startHdPagesDownload { msg ->
+                                            container.downloadRepository.startHdPagesDownload(script) { msg ->
                                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                                             }
                                         }) {
@@ -1309,7 +1340,11 @@ fun DownloadsScreen(
                     scope.launch {
                         when (pack.kind) {
                             DownloadKind.AUDIO.name -> container.downloadRepository.deleteAudioPack(pack.packId)
-                            DownloadKind.HD_PAGES.name -> container.downloadRepository.deleteHdPagesPack()
+                            DownloadKind.HD_PAGES.name -> {
+                                val script = com.example.data.quran.HdPageManager.scriptForPackId(pack.packId)
+                                    ?: com.example.data.prefs.ArabicScript.UTHMANI
+                                container.downloadRepository.deleteHdPagesPack(script)
+                            }
                             else -> container.catalogRepository.getPack(pack.packId)?.let {
                                 container.downloadRepository.deleteTranslationPack(it)
                             }

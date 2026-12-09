@@ -8,14 +8,18 @@
 
     <string name="tab_home">الرئيسية</string>
     <string name="tab_quran">القرآن</string>
+    <string name="tab_hadith">الحديث</string>
     <string name="tab_qibla">القبلة</string>
     <string name="tab_more">المزيد</string>
 
     <string name="welcome_title">مرحباً</string>
+    <string name="welcome_subtitle">هدانا الله إلى الصراط المستقيم.</string>
     <string name="welcome_arabic">أَهْلًا وَسَهْلًا</string>
     <string name="welcome_language">اللغة</string>
     <string name="welcome_location_prompt">استخدام موقعي لمواقيت الصلاة والقبلة</string>
+    <string name="welcome_location_subtitle">احصل على مواقيت الصلاة واتجاه القبلة بدقة لموقعك.</string>
     <string name="welcome_allow_location">السماح بالموقع</string>
+    <string name="welcome_location_granted">تم تفعيل إذن الموقع</string>
     <string name="welcome_choose_city">اختر مدينة</string>
     <string name="action_continue">متابعة</string>
     <string name="action_skip">تخطي</string>
@@ -27,6 +31,7 @@
     <string name="action_go">انتقال</string>
     <string name="action_undo">تراجع</string>
     <string name="action_back">رجوع</string>
+    <string name="action_pause">إيقاف مؤقت</string>
 
     <string name="greeting_title">السلام عليكم</string>
     <string name="greeting_subtitle">تقبل الله منا ومنكم صالح الأعمال</string>
@@ -129,7 +134,12 @@
     <string name="search_hint">ابحث في القرآن الكريم</string>
     <string name="search_in_arabic">البحث بالعربية</string>
     <string name="search_in_translation">البحث في الترجمة</string>
-    <string name="search_empty">لا توجد نتائج لـ \'%1$s\'. جرب كلمة أخرى.</string>
+    <string name="search_empty">لا توجد نتائج لـ \'%1$s\'. جرب كلمة أخرى أو اسم سورة أو آية مثل 2:255.</string>
+    <string name="search_suggestions_title">اقتراحات</string>
+    <string name="search_did_you_mean">هل تقصد</string>
+    <string name="search_popular_title">عمليات بحث شائعة وانتقال سريع</string>
+    <string name="search_topics_title">تصفح حسب الموضوع</string>
+    <string name="search_smart_match_badge">نتيجة ذكية</string>
 
     <string name="settings_title">الإعدادات</string>
     <string name="settings_tagline">اقرأ • استمع • تدبر</string>
@@ -164,6 +174,8 @@
     <string name="translations_section_title">الترجمات</string>
     <string name="tafsirs_section_title">التفاسير</string>
     <string name="reader_landscape_active">أفقي</string>
+    <string name="reader_lock_focus">قفل وضع التركيز</string>
+    <string name="reader_unlock_focus">فتح أزرار التحكم</string>
     <string name="search_in_tafsir">البحث في التفسير</string>
     <string name="search_tafsir_empty_packs">لم يتم تنزيل أي تفسير بعد. قم بتنزيل أحدها من الإعدادات ← الترجمة والتفسير للبحث دون اتصال.</string>
     <string name="audio_offline_library">المكتبة الصوتية المحلية</string>
@@ -185,6 +197,8 @@
     <string name="notification_prayer_body_city">حان الآن موعد صلاة %1$s في %2$s.</string>
     <string name="setting_theme">المظهر</string>
     <string name="theme_light">فاتح</string>
+    <string name="theme_off_white">أبيض هادئ بسيط</string>
+    <string name="theme_soft_neumorphic">نيومورفيك ناعم</string>
     <string name="theme_dark">داكن</string>
     <string name="theme_rain_glass">زجاج المطر</string>
     <string name="theme_system">النظام</string>
@@ -210,4 +224,31 @@
     <string name="setting_location">الموقع</string>
     <string name="setting_notifications">الإشعارات</string>
     <string name="setting_backup_restore">النسخ الاحتياطي والاستعادة</string>
+
+    <string name="reader_lock_short">قفل</string>
+    <string name="setting_arabic_script">خط المصحف والقرآن</string>
+    <string name="script_indopak_title">الخط الهندي الباكستاني (نستعليق)</string>
+    <string name="script_indopak_desc">رسم المصحف الهندي الباكستاني مع كامل الحركات</string>
+    <string name="script_imlaei_title">الرسم الإملائي الحديث</string>
+    <string name="script_imlaei_desc">الإملاء العربي القياسي الحديث</string>
+    <string name="script_uthmani_title">الرسم العثماني</string>
+    <string name="script_uthmani_desc">خط مصحف المدينة المنورة بالرسم العثماني</string>
+    <string name="script_short_indopak">هندي باكستاني</string>
+    <string name="script_short_imlaei">إملائي</string>
+    <string name="script_short_uthmani">عثماني</string>
+
+    <string name="reflection_section_title">تأمل اليوم</string>
+    <string name="reflection_12h_badge">يتجدد كل 12 ساعة</string>
+    <string name="reflection_ayah_title">آية عشوائية</string>
+    <string name="reflection_hadith_title">حديث شريف</string>
+
+    <string name="hadith_collections_title">كتب الحديث الشريف</string>
+    <string name="hadith_search_hint">ابحث في كتب الحديث أو برقم الحديث…</string>
+    <string name="hadith_book_search_hint">ابحث داخل %1$s…</string>
+    <string name="hadith_empty_search">لا توجد نتائج مطابقة. نزّل الكتاب كاملاً للبحث دون اتصال.</string>
+    <string name="hadith_jump_button">الانتقال إلى حديث</string>
+    <string name="hadith_jump_hint">رقم الحديث (1 إلى %1$d)</string>
+    <string name="hadith_all_chapters">جميع الأبواب</string>
+    <string name="hadith_starter_banner">يعرض %1$d حديثاً مختاراً من أصل %2$d. نزّل الكتاب كاملاً للقراءة دون اتصال.</string>
+    <string name="hadith_offline_ready">جاهز دون اتصال</string>
 </resources>

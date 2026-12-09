@@ -11,6 +11,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+import com.example.data.prefs.ArabicScript
+
 val NotoSerifFamily = FontFamily(
     Font(R.font.noto_serif, FontWeight.Bold)
 )
@@ -31,6 +33,21 @@ val AmiriQuranFamily = FontFamily(
     Font(R.font.amiri_quran, FontWeight.Normal)
 )
 
+// South Asian Indo-Pak / Nastaliq-influenced font with full Qur'anic diacritic & jazm placement
+val IndoPakFamily = FontFamily(
+    Font(R.font.lateef, FontWeight.Normal)
+)
+
+// Classical South Asian / Traditional Naskh secondary display family
+val ScheherazadeNewFamily = FontFamily(
+    Font(R.font.scheherazade_new, FontWeight.Normal)
+)
+
+// Modern Standard Arabic Imla'i font
+val ImlaeiFamily = FontFamily(
+    Font(R.font.noto_naskh_arabic, FontWeight.Normal)
+)
+
 val CrimsonProItalicFamily = FontFamily(
     Font(R.font.crimson_pro, FontWeight.Normal, FontStyle.Italic)
 )
@@ -46,7 +63,15 @@ object QuranTypographyTokens {
         lineHeight = 46.sp
     )
     val Calligraphy = TextStyle(
-        fontFamily = AmiriQuranFamily,
+        fontFamily = IndoPakFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 42.sp,
+        lineHeight = 76.sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
+    )
+    fun calligraphy(script: ArabicScript) = TextStyle(
+        fontFamily = fontFamilyForScript(script),
         fontWeight = FontWeight.Normal,
         fontSize = 42.sp,
         lineHeight = 76.sp,
@@ -90,18 +115,44 @@ object QuranTypographyTokens {
         lineHeight = 18.sp
     )
     val ArabicListName = TextStyle(
-        fontFamily = AmiriFamily,
+        fontFamily = IndoPakFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 20.sp,
+        fontSize = 22.sp,
         lineHeight = 38.sp,
         textDirection = TextDirection.Rtl,
         platformStyle = ArabicPlatformStyle
     )
-    fun quranText(sizeSp: Int) = TextStyle(
-        fontFamily = AmiriQuranFamily,
+    fun arabicListName(script: ArabicScript) = TextStyle(
+        fontFamily = listFontFamilyForScript(script),
+        fontWeight = FontWeight.Normal,
+        fontSize = if (script == ArabicScript.INDOPAK) 22.sp else 20.sp,
+        lineHeight = 38.sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
+    )
+    fun fontFamilyForScript(script: ArabicScript): FontFamily = when (script) {
+        ArabicScript.INDOPAK -> IndoPakFamily
+        ArabicScript.IMLAEI -> ImlaeiFamily
+        ArabicScript.UTHMANI -> AmiriQuranFamily
+    }
+    fun listFontFamilyForScript(script: ArabicScript): FontFamily = when (script) {
+        ArabicScript.INDOPAK -> IndoPakFamily
+        ArabicScript.IMLAEI -> ImlaeiFamily
+        ArabicScript.UTHMANI -> AmiriFamily
+    }
+    fun quranText(sizeSp: Int, script: ArabicScript = ArabicScript.INDOPAK) = TextStyle(
+        fontFamily = fontFamilyForScript(script),
+        fontWeight = FontWeight.Normal,
+        fontSize = (if (script == ArabicScript.INDOPAK) (sizeSp + 2) else sizeSp).sp,
+        lineHeight = (sizeSp * if (script == ArabicScript.INDOPAK) 2.0f else 2.08f).sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
+    )
+    fun mushafPageText(sizeSp: Float, script: ArabicScript) = TextStyle(
+        fontFamily = fontFamilyForScript(script),
         fontWeight = FontWeight.Normal,
         fontSize = sizeSp.sp,
-        lineHeight = (sizeSp * 2.12f).sp,
+        lineHeight = (sizeSp * if (script == ArabicScript.INDOPAK) 1.78f else 1.72f).sp,
         textDirection = TextDirection.Rtl,
         platformStyle = ArabicPlatformStyle
     )

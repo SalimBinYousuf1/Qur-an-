@@ -8,15 +8,19 @@
 
     <string name="tab_home">Home</string>
     <string name="tab_quran">Quran</string>
+    <string name="tab_hadith">Hadith</string>
     <string name="tab_qibla">Qibla</string>
     <string name="tab_more">More</string>
 
     <string name="welcome_title">Welcome</string>
+    <string name="welcome_subtitle">May Allah guide us to the right path.</string>
     <string name="welcome_arabic">أَهْلًا وَسَهْلًا</string>
     <string name="welcome_language">Language</string>
     <string name="welcome_location_prompt">Use my location for prayer times and Qibla</string>
-    <string name="welcome_allow_location">Allow location</string>
-    <string name="welcome_choose_city">Choose city</string>
+    <string name="welcome_location_subtitle">Get accurate prayer times and Qibla direction for your location.</string>
+    <string name="welcome_allow_location">Allow Location</string>
+    <string name="welcome_location_granted">Location permission enabled</string>
+    <string name="welcome_choose_city">Choose City</string>
     <string name="action_continue">Continue</string>
     <string name="action_skip">Skip</string>
     <string name="action_close">Close</string>
@@ -27,6 +31,7 @@
     <string name="action_go">Go</string>
     <string name="action_undo">Undo</string>
     <string name="action_back">Back</string>
+    <string name="action_pause">Pause</string>
 
     <string name="greeting_title">Assalamu Alaikum</string>
     <string name="greeting_subtitle">May Allah accept our deeds</string>
@@ -129,7 +134,12 @@
     <string name="search_hint">Search the Qur\'an</string>
     <string name="search_in_arabic">Search in Arabic</string>
     <string name="search_in_translation">Search in translation</string>
-    <string name="search_empty">No matches for \'%1$s\'. Try a different word or a shorter search.</string>
+    <string name="search_empty">No matches for \'%1$s\'. Try a different word, Surah name, page, or 2:255.</string>
+    <string name="search_suggestions_title">Suggestions</string>
+    <string name="search_did_you_mean">Did you mean</string>
+    <string name="search_popular_title">Popular &amp; Quick Jumps</string>
+    <string name="search_topics_title">Explore by Topic</string>
+    <string name="search_smart_match_badge">Smart match</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_tagline">Read • Listen • Live</string>
@@ -164,6 +174,8 @@
     <string name="translations_section_title">Translations</string>
     <string name="tafsirs_section_title">Tafsir Commentaries</string>
     <string name="reader_landscape_active">Landscape</string>
+    <string name="reader_lock_focus">Lock focus mode</string>
+    <string name="reader_unlock_focus">Unlock controls</string>
     <string name="search_in_tafsir">Search in tafsir</string>
     <string name="search_tafsir_empty_packs">No tafsir packs downloaded yet. Download one in Settings → Translation &amp; Text to search tafsir offline.</string>
     <string name="audio_offline_library">Offline Library</string>
@@ -185,6 +197,8 @@
     <string name="notification_prayer_body_city">It is time for %1$s in %2$s.</string>
     <string name="setting_theme">Theme</string>
     <string name="theme_light">Light</string>
+    <string name="theme_off_white">Off-White Minimalist</string>
+    <string name="theme_soft_neumorphic">Soft Neumorphic</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_rain_glass">Rain Glass</string>
     <string name="theme_system">System</string>
@@ -210,4 +224,31 @@
     <string name="setting_location">Location</string>
     <string name="setting_notifications">Notifications</string>
     <string name="setting_backup_restore">Backup &amp; Restore</string>
+
+    <string name="reader_lock_short">Lock</string>
+    <string name="setting_arabic_script">Mushaf &amp; Arabic Script</string>
+    <string name="script_indopak_title">Indo-Pak (Nastaliq Style)</string>
+    <string name="script_indopak_desc">South Asian Mushaf &amp; script with full jazm &amp; diacritics</string>
+    <string name="script_imlaei_title">Imla\'i Script</string>
+    <string name="script_imlaei_desc">Standard modern Arabic spelling</string>
+    <string name="script_uthmani_title">Rasm Uthmani</string>
+    <string name="script_uthmani_desc">Madani Mushaf calligraphy &amp; Uthmani orthography</string>
+    <string name="script_short_indopak">Indo-Pak</string>
+    <string name="script_short_imlaei">Imla\'i</string>
+    <string name="script_short_uthmani">Rasm Uthmani</string>
+
+    <string name="reflection_section_title">Daily Reflection</string>
+    <string name="reflection_12h_badge">Refreshes every 12h</string>
+    <string name="reflection_ayah_title">Random Ayah</string>
+    <string name="reflection_hadith_title">Random Hadith</string>
+
+    <string name="hadith_collections_title">Hadith Collections</string>
+    <string name="hadith_search_hint">Search all Hadith collections or numbers…</string>
+    <string name="hadith_book_search_hint">Search inside %1$s…</string>
+    <string name="hadith_empty_search">No matching hadiths found. Download the full book to search all narrations offline.</string>
+    <string name="hadith_jump_button">Go to Hadith</string>
+    <string name="hadith_jump_hint">Hadith number (1 to %1$d)</string>
+    <string name="hadith_all_chapters">All Chapters</string>
+    <string name="hadith_starter_banner">Showing %1$d starter hadiths of %2$d. Download full collection for offline study.</string>
+    <string name="hadith_offline_ready">Offline Ready</string>
 </resources>

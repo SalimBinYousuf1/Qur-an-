@@ -46,7 +46,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
@@ -57,10 +60,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,12 +85,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -95,12 +102,16 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.AppContainer
 import com.example.R
-import com.example.data.prefs.ThemeMode
-import com.example.data.prefs.UiStyle
+import com.example.data.hadith.BundledHadithSeed
+import com.example.data.hadith.HadithBook
+import com.example.data.hadith.HadithEntry
+import com.example.data.prefs.UnifiedTheme
 import com.example.data.prefs.UserSettings
+import com.example.data.quran.AyahEntity
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.domain.usecase.VerseOfTheDay
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
@@ -112,11 +123,12 @@ import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.components.quranOuterShadow
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
-import com.example.ui.theme.nextThemeOnSwipeLeft
-import com.example.ui.theme.toggleUiStyleOnSwipeRight
+import com.example.ui.theme.nextUnifiedThemeOnSwipeLeft
+import com.example.ui.theme.prevUnifiedThemeOnSwipeRight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -167,20 +179,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun cycleThemeOnSwipeLeft(isSystemDark: Boolean, onApplied: (ThemeMode) -> Unit) {
-        val current = uiState.value.settings.themeMode
-        val next = nextThemeOnSwipeLeft(current, isSystemDark)
-        viewModelScope.launch {
-            container.preferences.setThemeMode(next)
-            onApplied(next)
+    fun stepUnifiedTheme(
+        forward: Boolean,
+        isSystemDark: Boolean,
+        onApplied: (UnifiedTheme) -> Unit
+    ) {
+        val current = uiState.value.settings.resolveUnifiedTheme(isSystemDark)
+        val next = if (forward) {
+            nextUnifiedThemeOnSwipeLeft(current)
+        } else {
+            prevUnifiedThemeOnSwipeRight(current)
         }
-    }
-
-    fun toggleUiStyleOnSwipeRight(onApplied: (UiStyle) -> Unit) {
-        val current = uiState.value.settings.uiStyle
-        val next = toggleUiStyleOnSwipeRight(current)
         viewModelScope.launch {
-            container.preferences.setUiStyle(next)
+            container.preferences.setUnifiedTheme(next)
             onApplied(next)
         }
     }
@@ -202,10 +213,12 @@ fun HomeScreen(
     onOpenAudio: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenNotes: () -> Unit,
+    onOpenHadith: (bookId: String?, hadithNumber: Int?) -> Unit = { _, _ -> },
     onOpenMore: () -> Unit
 ) {
     val viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val audioState by container.audioController.state.collectAsStateWithLifecycle()
     val colors = LocalQuranColors.current
     val isArabic = state.settings.language == "ar"
     val systemDark = isSystemInDarkTheme()
@@ -215,15 +228,56 @@ fun HomeScreen(
     val listState = rememberLazyListState()
 
     var showOpenTooltip by remember { mutableStateOf(false) }
-    var bannerThemeMode by remember { mutableStateOf<ThemeMode?>(null) }
-    var bannerUiStyle by remember { mutableStateOf<UiStyle?>(null) }
+    var bannerTheme by remember { mutableStateOf<UnifiedTheme?>(null) }
     var bannerTriggerCount by remember { mutableIntStateOf(0) }
+
+    // Automatic 12-hour rotation for Random Ayah & Random Hadith reflections
+    var reflectionBucket by remember { mutableLongStateOf(VerseOfTheDay.bucketFor12Hours()) }
+    var reflectionAyah by remember { mutableStateOf<AyahEntity?>(null) }
+    var reflectionSurah by remember { mutableStateOf<SurahEntity?>(null) }
+    var reflectionAyahTranslation by remember { mutableStateOf<String?>(null) }
+    var reflectionHadith by remember { mutableStateOf<HadithEntry?>(null) }
+    var reflectionHadithBook by remember { mutableStateOf<HadithBook?>(null) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val currentBucket = VerseOfTheDay.bucketFor12Hours(now)
+            if (currentBucket != reflectionBucket) {
+                reflectionBucket = currentBucket
+            }
+            val waitMs = VerseOfTheDay.millisUntilNext12HourRotation(now).coerceAtMost(60_000L)
+            delay(waitMs)
+        }
+    }
+
+    LaunchedEffect(reflectionBucket, state.settings.selectedTranslationId) {
+        val gIdx = VerseOfTheDay.ayahIndexFor12HourBucket(reflectionBucket)
+        val ayah = container.quranRepository.getAyah(gIdx)
+        reflectionAyah = ayah
+        if (ayah != null) {
+            reflectionSurah = container.quranRepository.getSurah(ayah.surahId)
+            reflectionAyahTranslation = if (state.settings.selectedTranslationId == "none") {
+                null
+            } else {
+                container.quranRepository.getTranslationText(state.settings.selectedTranslationId, ayah.globalIndex)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: container.quranRepository.getTranslationText("en.sahih", ayah.globalIndex)
+            }
+        }
+        val hIdx = VerseOfTheDay.hadithIndexFor12HourBucket(
+            bucket = reflectionBucket,
+            poolSize = BundledHadithSeed.starterHadiths.size
+        )
+        val hadith = container.hadithRepository.getHadithFor12HourIndex(hIdx)
+        reflectionHadith = hadith
+        reflectionHadithBook = container.hadithRepository.getBook(hadith.bookId)
+    }
 
     LaunchedEffect(bannerTriggerCount) {
         if (bannerTriggerCount > 0) {
             delay(1700L)
-            bannerThemeMode = null
-            bannerUiStyle = null
+            bannerTheme = null
         }
     }
 
@@ -258,17 +312,15 @@ fun HomeScreen(
                             if (cumulativeDragX <= -swipeThresholdPx) {
                                 triggeredForGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.cycleThemeOnSwipeLeft(systemDark) { nextMode ->
-                                    bannerUiStyle = null
-                                    bannerThemeMode = nextMode
+                                viewModel.stepUnifiedTheme(forward = true, isSystemDark = systemDark) { next ->
+                                    bannerTheme = next
                                     bannerTriggerCount += 1
                                 }
                             } else if (cumulativeDragX >= swipeThresholdPx) {
                                 triggeredForGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleUiStyleOnSwipeRight { nextStyle ->
-                                    bannerThemeMode = null
-                                    bannerUiStyle = nextStyle
+                                viewModel.stepUnifiedTheme(forward = false, isSystemDark = systemDark) { next ->
+                                    bannerTheme = next
                                     bannerTriggerCount += 1
                                 }
                             }
@@ -416,9 +468,11 @@ fun HomeScreen(
                 val hasProgress = state.progress != null
                 val savedPage = state.progress?.lastPage ?: 1
                 val savedSurah = state.continueSurah
+                val activeScript = LocalArabicScript.current
                 val surahTitle = if (savedSurah != null) {
-                    if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(savedSurah.nameArabic)
-                    else "${savedSurah.nameTransliteration}  ${ArabicDiacriticsHelper.formatSilkDisplay(savedSurah.nameArabic)}"
+                    val formattedArabic = ArabicDiacriticsHelper.formatForScript(savedSurah.nameArabic, activeScript)
+                    if (isArabic) formattedArabic
+                    else "${savedSurah.nameTransliteration}  $formattedArabic"
                 } else {
                     "Al-Fatiha"
                 }
@@ -519,8 +573,9 @@ fun HomeScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
-                                val playEnabled = hasProgress || state.isContinueAudioDownloaded
-                                val cd = stringResource(R.string.continue_reading)
+                                val isAudioPlaying = audioState.isActive && audioState.isPlaying
+                                val playEnabled = audioState.isActive || hasProgress || state.isContinueAudioDownloaded
+                                val cd = stringResource(if (isAudioPlaying) R.string.action_pause else R.string.continue_reading)
                                 val playFill = if (playEnabled) {
                                     Brush.verticalGradient(
                                         colors = listOf(colors.primary, colors.primaryDark)
@@ -548,8 +603,12 @@ fun HomeScreen(
                                             .combinedClickable(
                                                 enabled = playEnabled,
                                                 onClick = {
-                                                    viewModel.onContinuePlayOrOpen { sId, pg ->
-                                                        onOpenReader(sId, 1, pg)
+                                                    if (audioState.isActive) {
+                                                        container.audioController.togglePlayPause()
+                                                    } else {
+                                                        viewModel.onContinuePlayOrOpen { sId, pg ->
+                                                            onOpenReader(sId, 1, pg)
+                                                        }
                                                     }
                                                 },
                                                 onLongClick = { showOpenTooltip = !showOpenTooltip }
@@ -571,7 +630,7 @@ fun HomeScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
+                                                imageVector = if (isAudioPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                                 contentDescription = cd,
                                                 tint = if (playEnabled) Color.White else colors.textTertiary,
                                                 modifier = Modifier.size(28.dp)
@@ -676,6 +735,109 @@ fun HomeScreen(
                 }
             }
 
+            // 12-Hour Auto-Rotating Random Ayah & Random Hadith Reflections
+            if (reflectionAyah != null || reflectionHadith != null) {
+                item(key = "daily_reflections") {
+                    val activeScript = LocalArabicScript.current
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 1040.dp)
+                                .padding(horizontal = horizontalPad)
+                                .padding(top = 18.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.reflection_section_title),
+                                    style = QuranTypographyTokens.SectionTitle,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.primarySoft,
+                                    border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.25f))
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.reflection_12h_badge),
+                                        style = QuranTypographyTokens.Caption.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = colors.primary,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            val rAyah = reflectionAyah
+                            val rSurah = reflectionSurah
+                            val rHadith = reflectionHadith
+                            val rBook = reflectionHadithBook
+
+                            if (columnCount >= 2 && rAyah != null && rHadith != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ReflectionAyahCard(
+                                        ayah = rAyah,
+                                        surah = rSurah,
+                                        translation = reflectionAyahTranslation,
+                                        script = activeScript,
+                                        isArabicUi = isArabic,
+                                        onClick = { onOpenReader(rAyah.surahId, rAyah.number, rAyah.page) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ReflectionHadithCard(
+                                        hadith = rHadith,
+                                        book = rBook,
+                                        script = activeScript,
+                                        onClick = { onOpenHadith(rHadith.bookId, rHadith.hadithNumber) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (rAyah != null) {
+                                        ReflectionAyahCard(
+                                            ayah = rAyah,
+                                            surah = rSurah,
+                                            translation = reflectionAyahTranslation,
+                                            script = activeScript,
+                                            isArabicUi = isArabic,
+                                            onClick = { onOpenReader(rAyah.surahId, rAyah.number, rAyah.page) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (rHadith != null) {
+                                        ReflectionHadithCard(
+                                            hadith = rHadith,
+                                            book = rBook,
+                                            script = activeScript,
+                                            onClick = { onOpenHadith(rHadith.bookId, rHadith.hadithNumber) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Surah List header
             item(key = "surah_list_header") {
                 Box(
@@ -752,9 +914,9 @@ fun HomeScreen(
             }
         }
 
-        // Non-overlapping auto-dismissing theme/style toast indicator near top below app bar
+        // Non-overlapping auto-dismissing unified theme toast indicator near top below app bar
         AnimatedVisibility(
-            visible = bannerThemeMode != null || bannerUiStyle != null,
+            visible = bannerTheme != null,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
             modifier = Modifier
@@ -762,24 +924,13 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .padding(top = QuranDimens.TopBarHeight + 8.dp, start = 20.dp, end = 20.dp)
         ) {
-            val bannerText = when {
-                bannerUiStyle != null -> {
-                    val styleLabel = when (bannerUiStyle) {
-                        UiStyle.CLASSIC -> stringResource(R.string.ui_style_classic)
-                        UiStyle.SOFT_NEUMORPHIC, null -> stringResource(R.string.ui_style_soft_neumorphic)
-                    }
-                    stringResource(R.string.ui_style_switched_format, styleLabel)
-                }
-                else -> {
-                    val themeLabel = when (bannerThemeMode) {
-                        ThemeMode.LIGHT -> stringResource(R.string.theme_light)
-                        ThemeMode.DARK -> stringResource(R.string.theme_dark)
-                        ThemeMode.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
-                        ThemeMode.SYSTEM, null -> stringResource(R.string.theme_system)
-                    }
-                    stringResource(R.string.theme_switched_format, themeLabel)
-                }
+            val themeLabel = when (bannerTheme) {
+                UnifiedTheme.OFF_WHITE, null -> stringResource(R.string.theme_off_white)
+                UnifiedTheme.SOFT_NEUMORPHIC -> stringResource(R.string.theme_soft_neumorphic)
+                UnifiedTheme.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
+                UnifiedTheme.DARK -> stringResource(R.string.theme_dark)
             }
+            val bannerText = stringResource(R.string.theme_switched_format, themeLabel)
             val bannerBg = if (colors.isRainGlass) colors.sheetSurface else colors.surface
             val bannerBorder = if (colors.isRainGlass) colors.primary.copy(alpha = 0.72f) else colors.primary.copy(alpha = 0.45f)
             Surface(
@@ -1014,6 +1165,176 @@ private fun QuickAccessTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReflectionAyahCard(
+    ayah: AyahEntity,
+    surah: SurahEntity?,
+    translation: String?,
+    script: com.example.data.prefs.ArabicScript,
+    isArabicUi: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalQuranColors.current
+    val surahLabel = when {
+        surah == null -> "Surah ${ayah.surahId}"
+        isArabicUi -> ArabicDiacriticsHelper.formatForScript(surah.nameArabic, script)
+        else -> surah.nameTransliteration
+    }
+    QuranCard(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .testTag("home_reflection_ayah"),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.reflection_ayah_title),
+                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary
+                    )
+                }
+                Text(
+                    text = "$surahLabel • ${ayah.surahId}:${ayah.number}",
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Text(
+                    text = ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, script),
+                    style = QuranTypographyTokens.quranText(20, script),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Right,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (!translation.isNullOrBlank()) {
+                Text(
+                    text = translation,
+                    style = QuranTypographyTokens.Caption.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                    color = colors.textSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReflectionHadithCard(
+    hadith: HadithEntry,
+    book: HadithBook?,
+    script: com.example.data.prefs.ArabicScript,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalQuranColors.current
+    val bookLabel = book?.titleEnglish ?: hadith.bookId
+    QuranCard(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .testTag("home_reflection_hadith"),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoStories,
+                        contentDescription = null,
+                        tint = colors.gold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.reflection_hadith_title),
+                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary
+                    )
+                }
+                Text(
+                    text = "$bookLabel #${hadith.hadithNumber}",
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (hadith.arabicText.isNotBlank()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Text(
+                        text = ArabicDiacriticsHelper.formatForScript(hadith.arabicText, script),
+                        style = QuranTypographyTokens.quranText(19, script),
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Right,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Text(
+                text = hadith.englishText,
+                style = QuranTypographyTokens.Caption.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                color = colors.textSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (hadith.narrator.isNotBlank()) {
+                Text(
+                    text = "— ${hadith.narrator}",
+                    style = QuranTypographyTokens.Caption.copy(fontSize = 11.5.sp),
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -66,6 +66,7 @@ import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
@@ -82,6 +83,7 @@ fun QuranTabScreen(
     val juzs by container.quranRepository.observeAllJuzs().collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
     val isArabic = settings.language == "ar"
+    val activeScript = LocalArabicScript.current
     val bottomChromePad = LocalBottomChromePadding.current
 
     var selectedSegment by remember { mutableIntStateOf(0) }
@@ -178,7 +180,7 @@ fun QuranTabScreen(
                 ) {
                     itemsIndexed(juzs, key = { _, j -> j.id }) { _, juz ->
                         val surahName = surahMap[juz.startSurahId]?.let {
-                            if (isArabic) ArabicDiacriticsHelper.formatSilkDisplay(it.nameArabic) else it.nameTransliteration
+                            if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript) else it.nameTransliteration
                         } ?: ""
 
                         QuranCard(
@@ -239,8 +241,8 @@ fun QuranTabScreen(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = ArabicDiacriticsHelper.formatSilkDisplay(juz.firstAyahTextArabic),
-                                    style = QuranTypographyTokens.ArabicListName,
+                                    text = ArabicDiacriticsHelper.formatForScript(juz.firstAyahTextArabic, activeScript),
+                                    style = QuranTypographyTokens.arabicListName(activeScript),
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

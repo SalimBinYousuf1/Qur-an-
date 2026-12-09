@@ -6,6 +6,7 @@ import com.example.data.download.Sha256Verifier
 import com.example.data.quran.CityEntity
 import com.example.data.quran.HdPageManager
 import com.example.data.quran.QuranRepository
+import com.example.data.quran.SurahEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
 import com.example.domain.usecase.AsrMethod
@@ -14,16 +15,20 @@ import com.example.domain.usecase.HijriDateFormatter
 import com.example.domain.usecase.PrayerName
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.QiblaCalculator
+import com.example.domain.usecase.QuranSearchEngine
+import com.example.domain.usecase.SuggestionKind
 import com.example.domain.usecase.VerseOfTheDay
-import com.example.data.prefs.ThemeMode
-import com.example.data.prefs.UiStyle
+import com.example.data.hadith.HadithRepository
+import com.example.data.prefs.ArabicScript
+import com.example.data.prefs.UnifiedTheme
+import com.example.data.prefs.UserSettings
 import com.example.feature.reader.PageDialMath
 import com.example.sensors.CompassMath
 import com.example.ui.theme.ClassicDarkExtendedColors
 import com.example.ui.theme.ClassicLightExtendedColors
 import com.example.ui.theme.RainGlassExtendedColors
-import com.example.ui.theme.nextThemeOnSwipeLeft
-import com.example.ui.theme.toggleUiStyleOnSwipeRight
+import com.example.ui.theme.nextUnifiedThemeOnSwipeLeft
+import com.example.ui.theme.prevUnifiedThemeOnSwipeRight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -278,15 +283,23 @@ class QuranLogicUnitTest {
     }
 
     @Test
-    fun `quran com tafsir page url targets v4 tafsirs endpoint without stripping text field`() {
+    fun `quran com tafsir page url targets v4 by_chapter endpoint without stripping text field`() {
         val url = DownloadRepository.buildQuranComTafsirPageUrl(
-            baseUrl = "https://api.quran.com/api/v4/tafsirs/169?chapter_number=2",
+            baseUrl = "https://api.quran.com/api/v4/tafsirs/169",
             surahId = 2,
             page = 3
         )
-        assertEquals("https://api.quran.com/api/v4/tafsirs/169?chapter_number=2&per_page=50&page=3", url)
+        assertEquals("https://api.quran.com/api/v4/tafsirs/169/by_chapter/2?per_page=50&page=3", url)
         assertFalse(url.contains("fields="))
         assertFalse(url.contains("/quran/tafsirs/"))
+    }
+
+    @Test
+    fun `spa5k tafsir fallback url and html stripper work without android runtime`() {
+        val url = DownloadRepository.buildSpa5kTafsirSurahUrl("en-tafisr-ibn-kathir", 2)
+        assertEquals("https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@latest/tafsir/en-tafisr-ibn-kathir/2.json", url)
+        val cleaned = DownloadRepository.stripHtmlCleanly("<p>In the name of <b>Allah</b></p><br/>Mercy &amp; Peace")
+        assertEquals("In the name of Allah\n\nMercy & Peace", cleaned)
     }
 
     @Test
@@ -338,23 +351,30 @@ class QuranLogicUnitTest {
     }
 
     @Test
-    fun `rain glass is exact 3rd theme option and swipe left and right are strictly separated`() {
-        val entries = ThemeMode.entries
-        assertEquals(ThemeMode.LIGHT, entries[0])
-        assertEquals(ThemeMode.DARK, entries[1])
-        assertEquals(ThemeMode.RAIN_GLASS, entries[2])
-        assertEquals(ThemeMode.SYSTEM, entries[3])
+    fun `unified theme defaults to off white and swipes symmetrically left and right`() {
+        val defaultSettings = UserSettings()
+        assertEquals(UnifiedTheme.OFF_WHITE, defaultSettings.resolveUnifiedTheme())
+        assertEquals(
+            listOf(
+                UnifiedTheme.OFF_WHITE,
+                UnifiedTheme.SOFT_NEUMORPHIC,
+                UnifiedTheme.RAIN_GLASS,
+                UnifiedTheme.DARK
+            ),
+            UnifiedTheme.entries
+        )
 
-        // Swipe left cycles ONLY ThemeMode: LIGHT -> DARK -> RAIN_GLASS -> LIGHT
-        assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.LIGHT, isSystemDark = false))
-        assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.DARK, isSystemDark = false))
-        assertEquals(ThemeMode.LIGHT, nextThemeOnSwipeLeft(ThemeMode.RAIN_GLASS, isSystemDark = false))
-        assertEquals(ThemeMode.DARK, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = false))
-        assertEquals(ThemeMode.RAIN_GLASS, nextThemeOnSwipeLeft(ThemeMode.SYSTEM, isSystemDark = true))
+        // Swipe left cycles forward: OFF_WHITE -> SOFT_NEUMORPHIC -> RAIN_GLASS -> DARK -> OFF_WHITE
+        assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.OFF_WHITE))
+        assertEquals(UnifiedTheme.RAIN_GLASS, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.SOFT_NEUMORPHIC))
+        assertEquals(UnifiedTheme.DARK, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.RAIN_GLASS))
+        assertEquals(UnifiedTheme.OFF_WHITE, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.DARK))
 
-        // Swipe right toggles ONLY UiStyle: CLASSIC <-> SOFT_NEUMORPHIC
-        assertEquals(UiStyle.CLASSIC, toggleUiStyleOnSwipeRight(UiStyle.SOFT_NEUMORPHIC))
-        assertEquals(UiStyle.SOFT_NEUMORPHIC, toggleUiStyleOnSwipeRight(UiStyle.CLASSIC))
+        // Swipe right cycles backward through exact same sequence
+        assertEquals(UnifiedTheme.DARK, prevUnifiedThemeOnSwipeRight(UnifiedTheme.OFF_WHITE))
+        assertEquals(UnifiedTheme.RAIN_GLASS, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DARK))
+        assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, prevUnifiedThemeOnSwipeRight(UnifiedTheme.RAIN_GLASS))
+        assertEquals(UnifiedTheme.OFF_WHITE, prevUnifiedThemeOnSwipeRight(UnifiedTheme.SOFT_NEUMORPHIC))
     }
 
     @Test
@@ -388,5 +408,114 @@ class QuranLogicUnitTest {
         assertEquals(1f, classicDarkPopup.paper.alpha, 0.001f)
         assertEquals(1f, classicDarkPopup.primarySoft.alpha, 0.001f)
         assertEquals(1f, classicDarkPopup.chip.alpha, 0.001f)
+    }
+
+    @Test
+    fun `smart search engine understands references, jumps, phonetic typos, famous verses, and topics`() {
+        val sampleSurahs = listOf(
+            SurahEntity(1, "الفاتحة", "The Opening", "Al-Fatiha", 7, "Meccan", 1, 1),
+            SurahEntity(2, "البقرة", "The Cow", "Al-Baqarah", 286, "Medinan", 2, 1),
+            SurahEntity(18, "الكهف", "The Cave", "Al-Kahf", 110, "Meccan", 293, 15),
+            SurahEntity(36, "يس", "Ya-Sin", "Ya-Sin", 83, "Meccan", 440, 22),
+            SurahEntity(55, "الرحمن", "The Most Merciful", "Ar-Rahman", 78, "Medinan", 531, 27),
+            SurahEntity(112, "الإخلاص", "Sincerity", "Al-Ikhlas", 4, "Meccan", 604, 30)
+        )
+
+        // Direct verse reference with Western and Arabic-Indic numerals
+        assertEquals(2 to 255, QuranSearchEngine.analyze("2:255", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("٢:٢٥٥", sampleSurahs).reference)
+        assertEquals(55 to 13, QuranSearchEngine.analyze("rehman 13", sampleSurahs).reference)
+        assertEquals(18 to 10, QuranSearchEngine.analyze("kahaf 10", sampleSurahs).reference)
+
+        // Page & Juz jumps
+        assertEquals(42, QuranSearchEngine.analyze("page 42", sampleSurahs).pageJump)
+        assertEquals(15, QuranSearchEngine.analyze("safha 15", sampleSurahs).pageJump)
+        assertEquals(30, QuranSearchEngine.analyze("Juz Amma", sampleSurahs).juzJump)
+        assertEquals(18, QuranSearchEngine.analyze("para 18", sampleSurahs).juzJump)
+
+        // Fuzzy & phonetic Surah matching
+        val fatihaTypo = QuranSearchEngine.analyze("fatiah", sampleSurahs)
+        assertEquals(1, fatihaTypo.surahMatches.firstOrNull()?.surah?.id)
+        val yaseenPhonetic = QuranSearchEngine.analyze("yaseen", sampleSurahs)
+        assertEquals(36, yaseenPhonetic.surahMatches.firstOrNull()?.surah?.id)
+        val ekhlasFuzzy = QuranSearchEngine.analyze("ekhlas", sampleSurahs)
+        assertEquals(112, ekhlasFuzzy.surahMatches.firstOrNull()?.surah?.id)
+
+        // Famous verses & suggestions
+        val kursi = QuranSearchEngine.analyze("ayatul kursi", sampleSurahs)
+        assertTrue(kursi.curatedVerses.any { it.surahId == 2 && it.ayahNumber == 255 })
+        assertTrue(kursi.suggestions.any { it.kind == SuggestionKind.FAMOUS_VERSE && it.directSurahId == 2 && it.directAyahNumber == 255 })
+
+        val kun = QuranSearchEngine.analyze("kun fayakun", sampleSurahs)
+        assertTrue(kun.curatedVerses.any { it.surahId == 36 && it.ayahNumber == 82 })
+
+        // Topical / phonetic expansion for Sabr & Prophet Musa
+        val sabr = QuranSearchEngine.analyze("sabr", sampleSurahs)
+        assertTrue(sabr.translationSynonyms.contains("patience"))
+        assertTrue(sabr.arabicFallbackTerms.isNotEmpty())
+
+        val musa = QuranSearchEngine.analyze("moosa", sampleSurahs)
+        assertTrue(musa.translationSynonyms.contains("Moses"))
+        assertTrue(musa.arabicFallbackTerms.contains("موسي"))
+    }
+
+    @Test
+    fun `arabic script defaults to indopak and converts accurately across all three scripts`() {
+        val defaultSettings = UserSettings()
+        assertEquals(ArabicScript.INDOPAK, defaultSettings.arabicScript)
+        assertEquals(listOf("indopak", "imlaei", "uthmani"), ArabicScript.entries.map { it.id })
+        assertEquals(ArabicScript.IMLAEI, ArabicScript.valueOf("IMLAEI"))
+        assertEquals(ArabicScript.UTHMANI, ArabicScript.valueOf("UTHMANI"))
+
+        val uthmaniSample = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ"
+        val indoPak = ArabicDiacriticsHelper.toIndoPakScript(uthmaniSample)
+        assertFalse("Indo-Pak should replace Alif Wasla", indoPak.contains('\u0671'))
+        assertTrue("Indo-Pak should use classic jazm U+06E1", indoPak.contains('\u06E1'))
+        assertTrue("Indo-Pak should preserve standing zabar U+0670", indoPak.contains('\u0670'))
+
+        val imlaei = ArabicDiacriticsHelper.toImlaeiScript(uthmaniSample)
+        assertFalse("Imla'i should replace Alif Wasla", imlaei.contains('\u0671'))
+        assertFalse("Imla'i should not contain Indo-Pak jazm", imlaei.contains('\u06E1'))
+        assertTrue("Imla'i should keep standard sukun", imlaei.contains('\u0652'))
+
+        val bismillahIndo = ArabicDiacriticsHelper.bismillahForScript(ArabicScript.INDOPAK)
+        val bismillahIml = ArabicDiacriticsHelper.bismillahForScript(ArabicScript.IMLAEI)
+        val bismillahUth = ArabicDiacriticsHelper.bismillahForScript(ArabicScript.UTHMANI)
+        assertTrue(bismillahIndo.contains('\u06E1'))
+        assertTrue(bismillahIml.contains('\u0652'))
+        assertTrue(bismillahUth.contains('\u0671'))
+    }
+
+    @Test
+    fun `twelve hour reflection indices rotate every 12h and stay in bounds`() {
+        val bucket0 = VerseOfTheDay.bucketFor12Hours(0L)
+        val bucket1 = VerseOfTheDay.bucketFor12Hours(VerseOfTheDay.TWELVE_HOURS_MILLIS)
+        assertEquals(0L, bucket0)
+        assertEquals(1L, bucket1)
+
+        val seenAyahs = (0L..20L).map { VerseOfTheDay.ayahIndexFor12HourBucket(it) }
+        assertTrue(seenAyahs.all { it in 1..6236 })
+        assertEquals(seenAyahs.size, seenAyahs.toSet().size)
+
+        val hIdx0 = VerseOfTheDay.hadithIndexFor12HourBucket(bucket0, poolSize = 20)
+        val hIdx1 = VerseOfTheDay.hadithIndexFor12HourBucket(bucket1, poolSize = 20)
+        assertTrue(hIdx0 in 0 until 20)
+        assertTrue(hIdx1 in 0 until 20)
+        assertTrue(hIdx0 != hIdx1)
+    }
+
+    @Test
+    fun `hd page manager maps all three scripts and hadith urls include fallback slugs`() {
+        assertEquals("hd_mushaf_indopak", HdPageManager.packIdForScript(ArabicScript.INDOPAK))
+        assertEquals("hd_mushaf_imlaei", HdPageManager.packIdForScript(ArabicScript.IMLAEI))
+        assertEquals("hd_mushaf_pages", HdPageManager.packIdForScript(ArabicScript.UTHMANI))
+
+        assertEquals(ArabicScript.INDOPAK, HdPageManager.scriptForPackId("hd_mushaf_indopak"))
+        assertEquals(ArabicScript.IMLAEI, HdPageManager.scriptForPackId("hd_mushaf_imlaei"))
+        assertEquals(ArabicScript.UTHMANI, HdPageManager.scriptForPackId("hd_mushaf_pages"))
+
+        val nawawiUrls = HadithRepository.editionUrls("eng", "nawawi")
+        assertTrue(nawawiUrls.any { it.endsWith("/eng-nawawi.min.json") })
+        assertTrue(nawawiUrls.any { it.endsWith("/eng-nawawi40.min.json") })
     }
 }

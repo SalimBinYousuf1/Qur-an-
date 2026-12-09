@@ -262,16 +262,96 @@ object ArabicDiacriticsHelper {
         return result.toString()
     }
 
-    /**
-     * Display helper for Qur'anic Uthmani text, Surah titles, and Arabic phrases:
-     * - Maps bare unvoweled Surah titles (exact match) to full Mushaf harakat
-     * - Preserves dagger alif (U+0670) and removes redundant U+064E stacked on U+0670
-     * - Leaves shadda/kasra/damma/sukun untouched.
-     */
     fun formatSilkDisplay(text: String): String {
         val trimmed = text.trim()
         val mappedSurah = SURAH_NAMES_WITH_HARAKAT[trimmed]
         if (mappedSurah != null) return mappedSurah
         return correctSilkDiacritics(text)
+    }
+
+    fun bismillahForScript(script: com.example.data.prefs.ArabicScript): String = when (script) {
+        com.example.data.prefs.ArabicScript.INDOPAK -> "بِسۡمِ اللّٰهِ الرَّحۡمٰنِ الرَّحِيۡمِ"
+        com.example.data.prefs.ArabicScript.IMLAEI -> "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ"
+        com.example.data.prefs.ArabicScript.UTHMANI -> "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
+    }
+
+    fun formatForScript(
+        text: String,
+        script: com.example.data.prefs.ArabicScript
+    ): String {
+        val uthmani = formatSilkDisplay(text)
+        return when (script) {
+            com.example.data.prefs.ArabicScript.UTHMANI -> uthmani
+            com.example.data.prefs.ArabicScript.INDOPAK -> toIndoPakScript(uthmani)
+            com.example.data.prefs.ArabicScript.IMLAEI -> toImlaeiScript(uthmani)
+        }
+    }
+
+    /**
+     * Converts Uthmani Quranic Arabic to authentic South Asian Indo-Pak / Nastaliq-influenced conventions:
+     * - Replaces Madani Alif Wasla (U+0671 ٱ) with standard Alif (U+0627 ا)
+     * - Replaces round circle sukun (U+0652 ْ) with classic South Asian Jazm (U+06E1 ۡ)
+     * - Strips U+0640 tatweel spacers before dagger alif (ـٰ -> ٰ) and redundant U+06DF silent zeros
+     * - Preserves standing zabar (U+0670 ٰ) cleanly without duplicate fatha
+     */
+    fun toIndoPakScript(input: String): String {
+        if (input.isEmpty()) return input
+        var s = input
+            .replace("\u0640\u0670", "\u0670")
+            .replace("\u0671", "\u0627")
+            .replace("\u0652", "\u06E1")
+            .replace("\u06DF", "")
+            .replace("\u06E0", "")
+        // Clean redundant fatha before/after standing zabar
+        s = s.replace("\u064E\u0670", "\u0670").replace("\u0670\u064E", "\u0670")
+        return s
+    }
+
+    private val IMLAEI_EXPLICIT_ALIF_ROOTS = listOf(
+        Pair("مَٰلِك", "مَالِك"),
+        Pair("عَٰلَم", "عَالَم"),
+        Pair("صِرَٰط", "صِرَاط"),
+        Pair("كِتَٰب", "كِتَاب"),
+        Pair("سَمَٰو", "سَمَاو"),
+        Pair("عِبَٰد", "عِبَاد"),
+        Pair("ظَٰلِم", "ظَالِم"),
+        Pair("شَٰكِر", "شَاكِر"),
+        Pair("صَٰبِر", "صَابِر"),
+        Pair("صَٰدِق", "صَادِق"),
+        Pair("غَٰفِر", "غَافِر"),
+        Pair("خَٰلِق", "خَالِق"),
+        Pair("أَصْحَٰب", "أَصْحَاب"),
+        Pair("أَنْهَٰر", "أَنْهَار"),
+        Pair("شَيْطَٰن", "شَيْطَان"),
+        Pair("بَٰر", "بَار"),
+        Pair("قَٰل", "قَال"),
+        Pair("وَلَٰكِن", "وَلَكِن"),
+        Pair("ذَٰلِك", "ذَلِك"),
+        Pair("هَٰذَ", "هَذَ"),
+        Pair("الرَّحْمَٰن", "الرَّحْمَن"),
+        Pair("رَحْمَٰن", "رَحْمَن")
+    )
+
+    /**
+     * Converts Uthmani Quranic Arabic to Standard Modern Imla'i Arabic spelling:
+     * - Replaces Alif Wasla (ٱ) -> standard Alif (ا)
+     * - Uses standard sukun (U+0652 ْ)
+     * - Converts classic Rasm Uthmani وٰ -> ا (صَلَوٰة -> صَلَاة) and ىٰ -> ى (عَلَىٰ -> عَلَى)
+     * - Strips Uthmani-specific small glyphs & pause annotations
+     */
+    fun toImlaeiScript(input: String): String {
+        if (input.isEmpty()) return input
+        var s = input
+            .replace("\u0640\u0670", "\u0670")
+            .replace("\u0640", "")
+            .replace("\u0671", "\u0627")
+            .replace("\u06E1", "\u0652")
+            .replace(Regex("[\u06D6-\u06DC\u06DF-\u06E0\u06E2-\u06ED]"), "")
+            .replace("\u0648\u0670", "\u0627")
+            .replace("\u0649\u0670", "\u0649")
+        for ((uth, iml) in IMLAEI_EXPLICIT_ALIF_ROOTS) {
+            s = s.replace(uth, iml)
+        }
+        return s
     }
 }

@@ -5,48 +5,54 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Mosque
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.AppContainer
 import com.example.R
-import com.example.ui.components.neumorphicBevelBorder
-import com.example.ui.components.neumorphicExtruded
-import com.example.ui.theme.GoldAccent
-import com.example.ui.theme.LocalQuranColors
+import com.example.ui.components.GoldFourPointDivider
+import com.example.ui.components.GoldMihrabDivider
+import com.example.ui.components.GoldRosetteDivider
+import com.example.ui.components.IslamicLatticeBackground
+import com.example.ui.components.OrnamentGoldDark
+import com.example.ui.components.ParchmentSpandrelBg
+import com.example.ui.components.SplashArchBackdropCanvas
+import com.example.ui.components.quranOuterShadow
+import com.example.ui.theme.AmiriQuranFamily
+import com.example.ui.theme.InterFamily
+import com.example.ui.theme.NotoSerifFamily
 import com.example.ui.theme.QuranTypographyTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -54,8 +60,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableIntStateOf
+private val SplashEmeraldInk = Color(0xFF132E21)
+private val SplashSubtitleInk = Color(0xFF474E4A)
+private val SplashTaglineInk = Color(0xFF282E2A)
+private val SplashDotGold = Color(0xFFC2953B)
+private val SplashCardMat = Color(0xFFFDFBF6)
+private val SplashCardGoldRim = Color(0xFFC8A45D)
 
 @Composable
 fun SplashScreen(
@@ -63,7 +73,6 @@ fun SplashScreen(
     onNavigateToWelcome: () -> Unit,
     onNavigateToHome: () -> Unit
 ) {
-    val colors = LocalQuranColors.current
     var showPreparingNote by remember { mutableStateOf(false) }
     var integrityError by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
@@ -92,160 +101,203 @@ fun SplashScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(ParchmentSpandrelBg)
             .testTag("splash_screen")
     ) {
-        // Soft sunlit mosque backdrop fading cleanly into alabaster background
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(280.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            Image(
-                painter = painterResource(R.drawable.img_mosque_sky_header),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = if (colors.isDark) 0.14f else 0.24f,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                colors.background.copy(alpha = 0.2f),
-                                colors.background.copy(alpha = 0.75f),
-                                colors.background
-                            )
-                        )
-                    )
-            )
-        }
+        val totalHeight = maxHeight
+        val isCompactHeight = totalHeight < 640.dp
+
+        // Warm geometric Islamic lattice spandrel background
+        IslamicLatticeBackground(
+            modifier = Modifier.fillMaxSize(),
+            cellDp = 52.dp,
+            alphaScale = 0.65f
+        )
+
+        // Mirrored Moorish ogee arches + cool mist + fanous lantern + crescent moon + mosque mist
+        SplashArchBackdropCanvas(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 14.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            // Clearance below hanging golden lantern & moon
+            Spacer(modifier = Modifier.height((totalHeight * 0.145f).coerceIn(72.dp, 138.dp)))
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Title cluster: Arabic calligraphy -> 8-point rosette divider -> Quran -> THE HOLY QURAN
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = stringResource(R.string.splash_calligraphy),
-                    style = QuranTypographyTokens.Calligraphy,
-                    color = colors.primary,
+                    style = QuranTypographyTokens.Calligraphy.copy(
+                        fontFamily = AmiriQuranFamily,
+                        fontSize = if (isCompactHeight) 36.sp else 43.sp,
+                        lineHeight = if (isCompactHeight) 56.sp else 66.sp
+                    ),
+                    color = SplashEmeraldInk,
                     textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                GoldRosetteDivider(
+                    modifier = Modifier.fillMaxWidth(0.72f),
+                    starSize = 18.dp,
+                    goldColor = OrnamentGoldDark
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.splash_title),
-                    style = QuranTypographyTokens.DisplayLatin,
-                    color = colors.primaryDark,
+                    style = QuranTypographyTokens.DisplayLatin.copy(
+                        fontFamily = NotoSerifFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (isCompactHeight) 36.sp else 44.sp,
+                        lineHeight = if (isCompactHeight) 40.sp else 48.sp
+                    ),
+                    color = SplashEmeraldInk,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.splash_subtitle),
-                    style = QuranTypographyTokens.Caption.copy(letterSpacing = 2.sp),
-                    color = colors.textSecondary,
+                    style = QuranTypographyTokens.Caption.copy(
+                        fontFamily = InterFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        letterSpacing = 3.6.sp
+                    ),
+                    color = SplashSubtitleInk,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Realistic Qur'an on carved wooden rehal hero image
+            // Centerpiece Hero Card: Qur'an on carved wooden rehal + tasbih + warm glowing lantern
+            val cardMaxWidth = if (isCompactHeight) 220.dp else 268.dp
             Box(
                 modifier = Modifier
-                    .widthIn(max = 296.dp)
-                    .fillMaxWidth(0.84f)
-                    .height(216.dp)
-                    .then(
-                        if (colors.isRainGlass || colors.isClassic) Modifier
-                        else Modifier.neumorphicExtruded(cornerRadius = 26.dp, isDark = colors.isDark)
-                    )
+                    .padding(vertical = if (isCompactHeight) 8.dp else 14.dp)
+                    .widthIn(max = cardMaxWidth)
+                    .fillMaxWidth(0.74f)
+                    .aspectRatio(608f / 490f)
+                    .quranOuterShadow(cornerRadius = 30.dp, isDark = false, alpha = 0.14f)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = colors.surface,
-                    border = when {
-                        colors.isRainGlass -> BorderStroke(0.9.dp, androidx.compose.ui.graphics.Color(0x528BB8F0))
-                        colors.isClassic -> BorderStroke(0.9.dp, colors.divider)
-                        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-                    },
-                    shadowElevation = if (colors.isClassic) 2.dp else 0.dp,
+                    shape = RoundedCornerShape(percent = 12),
+                    color = SplashCardMat,
+                    border = BorderStroke(1.1.dp, SplashCardGoldRim),
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_quran_rehal_hero),
-                        contentDescription = stringResource(R.string.splash_title),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(3.5.dp)
+                            .clip(RoundedCornerShape(percent = 11))
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.img_splash_quran_rehal),
+                            contentDescription = stringResource(R.string.splash_title),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 
+            // Bottom Ornamental Band: Mihrab divider -> READ • LISTEN • REFLECT -> 4-point star rule
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(0.65f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = colors.divider)
-                    Icon(
-                        imageVector = Icons.Outlined.Mosque,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp)
-                            .size(18.dp)
-                    )
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = colors.divider)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.splash_tagline),
-                    style = QuranTypographyTokens.Caption,
-                    color = colors.textSecondary
+                GoldMihrabDivider(
+                    modifier = Modifier.fillMaxWidth(0.68f),
+                    goldColor = OrnamentGoldDark
                 )
-                Spacer(modifier = Modifier.height(18.dp))
-                when {
-                    integrityError -> {
-                        Text(
-                            text = stringResource(R.string.splash_integrity_error),
-                            style = QuranTypographyTokens.Caption,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(onClick = { retryTick++ }) {
-                            Text(stringResource(R.string.action_retry), color = colors.primary)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val rawTagline = stringResource(R.string.splash_tagline)
+                val parts = rawTagline.split("•").map { it.trim() }.filter { it.isNotEmpty() }
+                if (parts.size == 3) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        parts.forEachIndexed { idx, segment ->
+                            Text(
+                                text = segment.uppercase(),
+                                style = QuranTypographyTokens.Caption.copy(
+                                    fontFamily = InterFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.5.sp,
+                                    letterSpacing = 2.6.sp
+                                ),
+                                color = SplashTaglineInk
+                            )
+                            if (idx < parts.lastIndex) {
+                                Text(
+                                    text = "•",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SplashDotGold
+                                )
+                            }
                         }
                     }
-                    showPreparingNote -> {
+                } else {
+                    Text(
+                        text = rawTagline.uppercase(),
+                        style = QuranTypographyTokens.Caption.copy(
+                            letterSpacing = 2.6.sp,
+                            fontSize = 11.5.sp
+                        ),
+                        color = SplashTaglineInk,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                GoldFourPointDivider(
+                    modifier = Modifier.fillMaxWidth(0.60f),
+                    goldColor = OrnamentGoldDark
+                )
+
+                if (integrityError) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.splash_integrity_error),
+                        style = QuranTypographyTokens.Caption,
+                        color = SplashSubtitleInk,
+                        textAlign = TextAlign.Center
+                    )
+                    TextButton(onClick = { retryTick++ }) {
                         Text(
-                            text = stringResource(R.string.splash_preparing),
-                            style = QuranTypographyTokens.Caption,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
+                            text = stringResource(R.string.action_retry),
+                            color = SplashEmeraldInk,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                    else -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.primary
-                        )
-                    }
+                } else if (showPreparingNote) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.splash_preparing),
+                        style = QuranTypographyTokens.Caption,
+                        color = SplashSubtitleInk,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
         }

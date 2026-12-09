@@ -18,6 +18,12 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, SYSTEM }
 enum class UiStyle { CLASSIC, SOFT_NEUMORPHIC }
+enum class UnifiedTheme(val id: String) {
+    OFF_WHITE("off_white"),
+    SOFT_NEUMORPHIC("soft_neumorphic"),
+    RAIN_GLASS("rain_glass"),
+    DARK("dark")
+}
 enum class QuranFontSize(val arabicSp: Int, val translationSp: Int) {
     SMALL(26, 14),
     MEDIUM(30, 16),
@@ -25,15 +31,17 @@ enum class QuranFontSize(val arabicSp: Int, val translationSp: Int) {
     EXTRA_LARGE(40, 20)
 }
 enum class ReadingMode { MUSHAF, TEXT }
+enum class ArabicScript(val id: String) { INDOPAK("indopak"), IMLAEI("imlaei"), UTHMANI("uthmani") }
 enum class TimeFormatSetting { SYSTEM, H12, H24 }
 
 data class UserSettings(
     val onboardingCompleted: Boolean = false,
     val language: String = "en",
     val themeMode: ThemeMode = ThemeMode.LIGHT,
-    val uiStyle: UiStyle = UiStyle.SOFT_NEUMORPHIC,
+    val uiStyle: UiStyle = UiStyle.CLASSIC,
     val fontSize: QuranFontSize = QuranFontSize.MEDIUM,
     val readingMode: ReadingMode = ReadingMode.MUSHAF,
+    val arabicScript: ArabicScript = ArabicScript.INDOPAK,
     val twoPageLandscape: Boolean = false,
     val nightMode: Boolean = false,
     val keepScreenOn: Boolean = true,
@@ -57,7 +65,14 @@ data class UserSettings(
     val selectedLon: Double = 74.7973,
     val selectedTimezone: String = "Asia/Kolkata",
     val usingDeviceLocation: Boolean = false
-)
+) {
+    fun resolveUnifiedTheme(isSystemDark: Boolean = false): UnifiedTheme = when (themeMode) {
+        ThemeMode.RAIN_GLASS -> UnifiedTheme.RAIN_GLASS
+        ThemeMode.DARK -> UnifiedTheme.DARK
+        ThemeMode.SYSTEM -> if (isSystemDark) UnifiedTheme.DARK else UnifiedTheme.OFF_WHITE
+        ThemeMode.LIGHT -> if (uiStyle == UiStyle.SOFT_NEUMORPHIC) UnifiedTheme.SOFT_NEUMORPHIC else UnifiedTheme.OFF_WHITE
+    }
+}
 
 class AppPreferences(private val context: Context) {
     private object Keys {
@@ -67,6 +82,7 @@ class AppPreferences(private val context: Context) {
         val UI_STYLE = stringPreferencesKey("ui_style")
         val FONT_SIZE = stringPreferencesKey("font_size")
         val READING_MODE = stringPreferencesKey("reading_mode")
+        val ARABIC_SCRIPT = stringPreferencesKey("arabic_script")
         val TWO_PAGE_LANDSCAPE = booleanPreferencesKey("two_page_landscape")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
@@ -99,7 +115,7 @@ class AppPreferences(private val context: Context) {
         } else {
             runCatching { ThemeMode.valueOf(rawTheme) }.getOrDefault(ThemeMode.LIGHT)
         }
-        val defaultStyle = if (rawTheme == "ELAICHI") UiStyle.CLASSIC else UiStyle.SOFT_NEUMORPHIC
+        val defaultStyle = UiStyle.CLASSIC
         val resolvedStyle = runCatching {
             UiStyle.valueOf(prefs[Keys.UI_STYLE] ?: defaultStyle.name)
         }.getOrDefault(defaultStyle)
@@ -110,6 +126,7 @@ class AppPreferences(private val context: Context) {
             uiStyle = resolvedStyle,
             fontSize = runCatching { QuranFontSize.valueOf(prefs[Keys.FONT_SIZE] ?: "MEDIUM") }.getOrDefault(QuranFontSize.MEDIUM),
             readingMode = runCatching { ReadingMode.valueOf(prefs[Keys.READING_MODE] ?: "MUSHAF") }.getOrDefault(ReadingMode.MUSHAF),
+            arabicScript = runCatching { ArabicScript.valueOf(prefs[Keys.ARABIC_SCRIPT] ?: ArabicScript.INDOPAK.name) }.getOrDefault(ArabicScript.INDOPAK),
             twoPageLandscape = prefs[Keys.TWO_PAGE_LANDSCAPE] ?: false,
             nightMode = prefs[Keys.NIGHT_MODE] ?: false,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
@@ -152,12 +169,39 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
     }
 
+    suspend fun setUnifiedTheme(theme: UnifiedTheme) {
+        context.dataStore.edit {
+            when (theme) {
+                UnifiedTheme.OFF_WHITE -> {
+                    it[Keys.THEME_MODE] = ThemeMode.LIGHT.name
+                    it[Keys.UI_STYLE] = UiStyle.CLASSIC.name
+                }
+                UnifiedTheme.SOFT_NEUMORPHIC -> {
+                    it[Keys.THEME_MODE] = ThemeMode.LIGHT.name
+                    it[Keys.UI_STYLE] = UiStyle.SOFT_NEUMORPHIC.name
+                }
+                UnifiedTheme.RAIN_GLASS -> {
+                    it[Keys.THEME_MODE] = ThemeMode.RAIN_GLASS.name
+                    it[Keys.UI_STYLE] = UiStyle.SOFT_NEUMORPHIC.name
+                }
+                UnifiedTheme.DARK -> {
+                    it[Keys.THEME_MODE] = ThemeMode.DARK.name
+                    it[Keys.UI_STYLE] = UiStyle.CLASSIC.name
+                }
+            }
+        }
+    }
+
     suspend fun setFontSize(size: QuranFontSize) {
         context.dataStore.edit { it[Keys.FONT_SIZE] = size.name }
     }
 
     suspend fun setReadingMode(mode: ReadingMode) {
         context.dataStore.edit { it[Keys.READING_MODE] = mode.name }
+    }
+
+    suspend fun setArabicScript(script: ArabicScript) {
+        context.dataStore.edit { it[Keys.ARABIC_SCRIPT] = script.name }
     }
 
     suspend fun setTwoPageLandscape(enabled: Boolean) {

@@ -216,7 +216,7 @@ class AudioController(
             reciterId = reciter.id,
             reciterName = reciter.displayName(settings.language == "ar"),
             surahId = surah.id,
-            surahName = if (settings.language == "ar") ArabicDiacriticsHelper.formatSilkDisplay(surah.nameArabic) else surah.nameTransliteration,
+            surahName = if (settings.language == "ar") ArabicDiacriticsHelper.formatForScript(surah.nameArabic, settings.arabicScript) else surah.nameTransliteration,
             currentAyahNumber = currentSurahAyahNumbers.getOrElse(startIdx) { startIdx + 1 },
             currentAyahGlobalIndex = currentSurahAyahGlobals.getOrElse(startIdx) { 1 },
             currentAyahText = currentSurahAyahTexts.getOrElse(startIdx) { "" },

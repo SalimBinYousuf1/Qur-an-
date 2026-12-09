@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -56,6 +58,7 @@ import com.example.feature.audio.AudioPlayerScreen
 import com.example.feature.audio.DownloadsScreen
 import com.example.feature.audio.ReciterScreen
 import com.example.feature.bookmarks.BookmarksScreen
+import com.example.feature.hadith.HadithScreen
 import com.example.feature.home.HomeScreen
 import com.example.feature.more.MoreScreen
 import com.example.feature.notes.NotesScreen
@@ -98,6 +101,7 @@ object Routes {
     const val WELCOME = "welcome"
     const val HOME = "home"
     const val QURAN = "quran"
+    const val HADITH = "hadith?bookId={bookId}&num={num}"
     const val QIBLA = "qibla"
     const val MORE = "more"
     const val READER = "reader/{surah}/{ayah}/{page}"
@@ -113,6 +117,8 @@ object Routes {
     const val CALCULATION_METHOD = "calculation_method"
     const val ABOUT = "about"
 
+    fun hadith(bookId: String? = null, num: Int? = null) =
+        "hadith?bookId=${android.net.Uri.encode(bookId ?: "")}&num=${num ?: -1}"
     fun reader(surah: Int, ayah: Int, page: Int) = "reader/$surah/$ayah/$page"
     fun search(surah: Int? = null, query: String? = null) =
         "search?surah=${surah ?: -1}&query=${android.net.Uri.encode(query ?: "")}"
@@ -166,7 +172,8 @@ fun QuranRootApp(container: AppContainer) {
     CompositionLocalProvider(*providedValues) {
         QuranAppTheme(
             themeMode = settings.themeMode,
-            uiStyle = settings.uiStyle
+            uiStyle = settings.uiStyle,
+            arabicScript = settings.arabicScript
         ) {
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -176,13 +183,14 @@ fun QuranRootApp(container: AppContainer) {
                 listOf(
                     TabItem(Routes.HOME, R.string.tab_home, Icons.Outlined.Home, Icons.Filled.Home),
                     TabItem(Routes.QURAN, R.string.tab_quran, Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Filled.MenuBook),
+                    TabItem(Routes.HADITH, R.string.tab_hadith, Icons.Outlined.AutoStories, Icons.Filled.AutoStories),
                     TabItem(Routes.QIBLA, R.string.tab_qibla, Icons.Outlined.Explore, Icons.Filled.Explore),
                     TabItem(Routes.MORE, R.string.tab_more, Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
                 )
             }
 
             val showBottomChrome = currentRoute in setOf(
-                Routes.HOME, Routes.QURAN, Routes.QIBLA, Routes.MORE
+                Routes.HOME, Routes.QURAN, Routes.HADITH, Routes.QIBLA, Routes.MORE
             )
 
             val bottomChromePadding = if (showBottomChrome) {
@@ -253,6 +261,12 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenAudio = { navController.navigate(Routes.audioHome()) },
                                 onOpenBookmarks = { navController.navigate(Routes.BOOKMARKS) },
                                 onOpenNotes = { navController.navigate(Routes.NOTES) },
+                                onOpenHadith = { bookId, num ->
+                                    navController.navigate(Routes.hadith(bookId, num)) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                    }
+                                },
                                 onOpenMore = {
                                     navController.navigate(Routes.MORE) {
                                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -273,6 +287,22 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenPage = { page ->
                                     navController.navigate(Routes.reader(-1, 1, page))
                                 }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.HADITH,
+                            arguments = listOf(
+                                navArgument("bookId") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("num") { type = NavType.IntType; defaultValue = -1 }
+                            )
+                        ) { entry ->
+                            val bookId = entry.arguments?.getString("bookId")?.takeIf { it.isNotBlank() }
+                            val num = entry.arguments?.getInt("num")?.takeIf { it > 0 }
+                            HadithScreen(
+                                container = container,
+                                initialBookId = bookId,
+                                initialHadithNumber = num
                             )
                         }
 
@@ -458,7 +488,8 @@ fun QuranRootApp(container: AppContainer) {
                                 tabs = tabs,
                                 selectedRoute = currentRoute ?: Routes.HOME,
                                 onSelect = { tab ->
-                                    navController.navigate(tab.route) {
+                                    val targetRoute = if (tab.route == Routes.HADITH) Routes.hadith() else tab.route
+                                    navController.navigate(targetRoute) {
                                         popUpTo(navController.graph.findStartDestination().id) {
                                             saveState = true
                                         }

@@ -12,8 +12,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.UiStyle
+import com.example.data.prefs.UnifiedTheme
 
 @Immutable
 data class QuranExtendedColors(
@@ -109,25 +111,27 @@ data class QuranExtendedColors(
     }
 }
 
+val LocalArabicScript = staticCompositionLocalOf { ArabicScript.INDOPAK }
+
 val LocalQuranColors = staticCompositionLocalOf {
     QuranExtendedColors(
-        background = BackgroundLight,
-        surface = SurfaceLight,
-        sheetSurface = SheetSurfaceLight,
-        sheetBorder = SheetBorderLight,
-        paper = PaperLight,
-        primary = PrimaryGreen,
-        primaryDark = PrimaryDarkGreen,
-        primarySoft = PrimarySoftLight,
-        gold = GoldAccent,
-        textPrimary = TextPrimaryLight,
-        textSecondary = TextSecondaryLight,
-        textTertiary = TextTertiaryLight,
-        divider = DividerLight,
-        chip = ChipLight,
+        background = BackgroundClassicLight,
+        surface = SurfaceClassicLight,
+        sheetSurface = SheetSurfaceClassicLight,
+        sheetBorder = SheetBorderClassicLight,
+        paper = PaperClassicLight,
+        primary = PrimaryClassicLight,
+        primaryDark = PrimaryDarkClassicLight,
+        primarySoft = PrimarySoftClassicLight,
+        gold = GoldClassicLight,
+        textPrimary = TextPrimaryClassicLight,
+        textSecondary = TextSecondaryClassicLight,
+        textTertiary = TextTertiaryClassicLight,
+        divider = DividerClassicLight,
+        chip = ChipClassicLight,
         isDark = false,
         isRainGlass = false,
-        isClassic = false,
+        isClassic = true,
         isPopup = false
     )
 }
@@ -466,29 +470,32 @@ object QuranDimens {
 }
 
 /**
- * Cycles ONLY through color/lighting modes when swiping left on HomeScreen:
- * Light -> Dark -> Rain Glass -> Light. Never alters UiStyle (Classic vs Soft Neumorphic).
+ * Unified 4-theme forward sequence on Swipe Left:
+ * Off-White Minimalist -> Soft Neumorphic -> Rain Glass -> Dark -> Off-White Minimalist.
  */
-fun nextThemeOnSwipeLeft(current: ThemeMode, isSystemDark: Boolean = false): ThemeMode = when (current) {
-    ThemeMode.LIGHT -> ThemeMode.DARK
-    ThemeMode.DARK -> ThemeMode.RAIN_GLASS
-    ThemeMode.RAIN_GLASS -> ThemeMode.LIGHT
-    ThemeMode.SYSTEM -> if (isSystemDark) ThemeMode.RAIN_GLASS else ThemeMode.DARK
+fun nextUnifiedThemeOnSwipeLeft(current: UnifiedTheme): UnifiedTheme = when (current) {
+    UnifiedTheme.OFF_WHITE -> UnifiedTheme.SOFT_NEUMORPHIC
+    UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.RAIN_GLASS
+    UnifiedTheme.RAIN_GLASS -> UnifiedTheme.DARK
+    UnifiedTheme.DARK -> UnifiedTheme.OFF_WHITE
 }
 
 /**
- * Toggles ONLY between Classic UI (previous UI) and Soft Neumorphic when swiping right on HomeScreen.
- * Never alters ThemeMode (Light / Dark / Rain Glass).
+ * Unified 4-theme reverse sequence on Swipe Right:
+ * Off-White Minimalist -> Dark -> Rain Glass -> Soft Neumorphic -> Off-White Minimalist.
  */
-fun toggleUiStyleOnSwipeRight(current: UiStyle): UiStyle = when (current) {
-    UiStyle.CLASSIC -> UiStyle.SOFT_NEUMORPHIC
-    UiStyle.SOFT_NEUMORPHIC -> UiStyle.CLASSIC
+fun prevUnifiedThemeOnSwipeRight(current: UnifiedTheme): UnifiedTheme = when (current) {
+    UnifiedTheme.OFF_WHITE -> UnifiedTheme.DARK
+    UnifiedTheme.DARK -> UnifiedTheme.RAIN_GLASS
+    UnifiedTheme.RAIN_GLASS -> UnifiedTheme.SOFT_NEUMORPHIC
+    UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.OFF_WHITE
 }
 
 @Composable
 fun QuranAppTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
-    uiStyle: UiStyle = UiStyle.SOFT_NEUMORPHIC,
+    uiStyle: UiStyle = UiStyle.CLASSIC,
+    arabicScript: ArabicScript = ArabicScript.INDOPAK,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -514,7 +521,10 @@ fun QuranAppTheme(
         else -> AppLightColorScheme
     }
 
-    CompositionLocalProvider(LocalQuranColors provides extended) {
+    CompositionLocalProvider(
+        LocalQuranColors provides extended,
+        LocalArabicScript provides arabicScript
+    ) {
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = AppTypography,
