@@ -78,6 +78,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -99,6 +102,7 @@ import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.SurahRow
+import com.example.ui.theme.AmiriFamily
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
@@ -742,7 +746,7 @@ fun TafsirBottomSheet(
                         ) {
                             Text(
                                 text = state.arabicText,
-                                style = QuranTypographyTokens.quranText(24, activeScript),
+                                style = QuranTypographyTokens.tafsirArabicText(24),
                                 color = colors.textPrimary,
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.fillMaxWidth()
@@ -806,13 +810,24 @@ fun TafsirBottomSheet(
                     }
                     tafsirParagraphs.isEmpty() -> {
                         item(key = "tafsir_single") {
-                            Text(
-                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatForScript(state.tafsirBody, activeScript) else state.tafsirBody,
-                                style = if (isArabicTafsir) QuranTypographyTokens.quranText(20, activeScript) else QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
-                                color = colors.textPrimary,
-                                textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            val paraIsArabic = isArabicTafsir || isMostlyArabicText(state.tafsirBody)
+                            if (paraIsArabic) {
+                                Text(
+                                    text = state.tafsirBody,
+                                    style = QuranTypographyTokens.tafsirArabicText(20),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Text(
+                                    text = remember(state.tafsirBody) { formatTafsirMixedScript(state.tafsirBody) },
+                                    style = QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                     else -> {
@@ -820,17 +835,24 @@ fun TafsirBottomSheet(
                             items = tafsirParagraphs,
                             key = { idx, _ -> "para_${state.ayahGlobalIndex}_${state.selectedPack.id}_$idx" }
                         ) { _, paragraph ->
-                            Text(
-                                text = if (isArabicTafsir) ArabicDiacriticsHelper.formatForScript(paragraph, activeScript) else paragraph,
-                                style = if (isArabicTafsir) {
-                                    QuranTypographyTokens.quranText(20, activeScript).copy(lineHeight = 34.sp)
-                                } else {
-                                    QuranTypographyTokens.Body.copy(lineHeight = 25.sp)
-                                },
-                                color = colors.textPrimary,
-                                textAlign = if (isArabicTafsir) TextAlign.End else TextAlign.Start,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            val paraIsArabic = isArabicTafsir || isMostlyArabicText(paragraph)
+                            if (paraIsArabic) {
+                                Text(
+                                    text = paragraph,
+                                    style = QuranTypographyTokens.tafsirArabicText(20),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Text(
+                                    text = remember(paragraph) { formatTafsirMixedScript(paragraph) },
+                                    style = QuranTypographyTokens.Body.copy(lineHeight = 25.sp),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
@@ -1226,3 +1248,40 @@ fun NoteEditorDialog(
         }
     )
 }
+
+private val TAFSIR_ARABIC_RUN_REGEX =
+    Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF][\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\s\\u060C\\u061B\\u061F\\u0640\\u06DD\\u06DE\\u06E9()\\[\\]«»\"'،؛؟]*")
+
+private fun isArabicScriptChar(ch: Char): Boolean =
+    ch in '\u0600'..'\u06FF' ||
+        ch in '\u0750'..'\u077F' ||
+        ch in '\u08A0'..'\u08FF' ||
+        ch in '\uFB50'..'\uFDFF' ||
+        ch in '\uFE70'..'\uFEFF'
+
+private fun isMostlyArabicText(text: String): Boolean {
+    var arabicCount = 0
+    var latinCount = 0
+    for (ch in text) {
+        if (isArabicScriptChar(ch) && ch.isLetter()) {
+            arabicCount++
+        } else if (ch in 'a'..'z' || ch in 'A'..'Z') {
+            latinCount++
+        }
+    }
+    return arabicCount > 0 && arabicCount >= latinCount
+}
+
+private fun formatTafsirMixedScript(text: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (match in TAFSIR_ARABIC_RUN_REGEX.findAll(text)) {
+        if (match.value.any { isArabicScriptChar(it) && it.isLetter() }) {
+            addStyle(
+                style = SpanStyle(fontFamily = AmiriFamily, fontSize = 19.sp),
+                start = match.range.first,
+                end = match.range.last + 1
+            )
+        }
+    }
+}
+

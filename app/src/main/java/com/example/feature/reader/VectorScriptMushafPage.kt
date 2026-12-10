@@ -3,6 +3,7 @@ package com.example.feature.reader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -223,6 +225,8 @@ internal fun VectorScriptMushafPage(
             modifier = modifier
                 .fillMaxSize()
                 .background(paperBg)
+                .padding(6.dp)
+                .border(1.dp, GoldAccent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                 .onGloballyPositioned { hitTester.rootCoords = it }
         ) {
             val density = LocalDensity.current
@@ -427,29 +431,46 @@ internal fun VectorScriptMushafPage(
                                     val startLine = layout.getLineForOffset(safeStart)
                                     val endLine = layout.getLineForOffset(safeEnd)
                                     for (line in startLine..endLine) {
-                                        val left = if (line == startLine && line == endLine) {
-                                            minOf(
-                                                layout.getHorizontalPosition(safeStart, true),
-                                                layout.getHorizontalPosition(safeEnd, true)
-                                            ).coerceAtLeast(0f)
-                                        } else {
-                                            layout.getLineLeft(line)
+                                        val lineStart = layout.getLineStart(line)
+                                        val lineEnd = layout.getLineEnd(line)
+                                        var segStart = maxOf(highlightedRange.start, lineStart)
+                                        var segEnd = minOf(highlightedRange.end, lineEnd)
+                                        while (segStart < segEnd && annotated[segStart].isWhitespace()) segStart++
+                                        while (segEnd > segStart && annotated[segEnd - 1].isWhitespace()) segEnd--
+                                        if (segEnd <= segStart) continue
+
+                                        var minLeft = Float.POSITIVE_INFINITY
+                                        var maxRight = Float.NEGATIVE_INFINITY
+                                        for (chIdx in segStart until segEnd) {
+                                            val box = layout.getBoundingBox(chIdx)
+                                            if (box.right > box.left) {
+                                                if (box.left < minLeft) minLeft = box.left
+                                                if (box.right > maxRight) maxRight = box.right
+                                            }
                                         }
-                                        val right = if (line == startLine && line == endLine) {
-                                            maxOf(
-                                                layout.getHorizontalPosition(safeStart, true),
-                                                layout.getHorizontalPosition(safeEnd, true)
-                                            ).coerceAtMost(size.width)
-                                        } else {
-                                            layout.getLineRight(line)
+                                        if (!minLeft.isFinite() || !maxRight.isFinite() || maxRight <= minLeft) {
+                                            val lastChar = (segEnd - 1).coerceIn(segStart, annotated.length - 1)
+                                            val h0 = layout.getHorizontalPosition(segStart, true)
+                                            val h1 = layout.getHorizontalPosition(lastChar, false)
+                                            minLeft = minOf(h0, h1)
+                                            maxRight = maxOf(h0, h1)
                                         }
-                                        val top = layout.getLineTop(line)
-                                        val bottom = layout.getLineBottom(line)
-                                        if (right > left && bottom > top) {
-                                            drawRect(
+                                        val left = minLeft.coerceIn(layout.getLineLeft(line), size.width)
+                                        val right = maxRight.coerceIn(left, minOf(layout.getLineRight(line), size.width))
+
+                                        val lineTop = layout.getLineTop(line)
+                                        val lineBottom = layout.getLineBottom(line)
+                                        val baseline = layout.getLineBaseline(line)
+                                        val ascentSpan = (baseline - lineTop).coerceAtLeast(8f)
+                                        val inkTop = (baseline - ascentSpan * 0.88f).coerceAtLeast(lineTop)
+                                        val inkBottom = (baseline + ascentSpan * 0.34f).coerceAtMost(lineBottom)
+
+                                        if (right > left && inkBottom > inkTop) {
+                                            drawRoundRect(
                                                 color = AyahHighlightColor,
-                                                topLeft = Offset(left, top),
-                                                size = Size(ceil(right - left), ceil(bottom - top))
+                                                topLeft = Offset(left, inkTop),
+                                                size = Size(ceil(right - left), ceil(inkBottom - inkTop)),
+                                                cornerRadius = CornerRadius(6f, 6f)
                                             )
                                         }
                                     }

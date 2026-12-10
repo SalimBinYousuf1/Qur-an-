@@ -201,9 +201,9 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isRainGlass || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
+                                        .background(if (colors.isAtmospheric || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
                                         .then(
-                                            if (!colors.isRainGlass && !colors.isClassic) {
+                                            if (!colors.isAtmospheric && !colors.isClassic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 20.dp,
                                                     isDark = colors.isDark,
@@ -253,9 +253,9 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(30.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                                        .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                                         .then(
-                                            if (!colors.isRainGlass && !colors.isClassic) {
+                                            if (!colors.isAtmospheric && !colors.isClassic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 15.dp,
                                                     isDark = colors.isDark,
@@ -312,9 +312,9 @@ fun QuranTabScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                                    .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                                     .then(
-                                        if (!colors.isRainGlass && !colors.isClassic) {
+                                        if (!colors.isAtmospheric && !colors.isClassic) {
                                             Modifier.neumorphicInset(
                                                 cornerRadius = 16.dp,
                                                 isDark = colors.isDark,

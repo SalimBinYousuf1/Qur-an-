@@ -71,6 +71,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.AppContainer
 import com.example.R
+import com.example.data.hadith.HadithBook
+import com.example.data.hadith.HadithEntry
 import com.example.data.quran.SearchHit
 import com.example.data.quran.SurahEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -94,12 +96,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-enum class SearchTarget { ARABIC, TRANSLATION, TAFSIR }
+enum class SearchTarget { ARABIC, TRANSLATION, TAFSIR, HADITH }
 
 data class SearchUiState(
     val query: String = "",
     val target: SearchTarget = SearchTarget.ARABIC,
     val results: List<SearchHit> = emptyList(),
+    val hadithResults: List<HadithEntry> = emptyList(),
+    val hadithBooks: Map<String, HadithBook> = emptyMap(),
     val suggestions: List<SearchSuggestion> = emptyList(),
     val didYouMean: SurahEntity? = null,
     val usedSmartMatch: Boolean = false,
@@ -148,12 +152,26 @@ class SearchViewModel(
 
     fun resolveDirectNavigation(
         suggestion: SearchSuggestion,
-        onNavigate: (surahId: Int, ayahNumber: Int, page: Int) -> Unit
+        onNavigate: (surahId: Int, ayahNumber: Int, page: Int) -> Unit,
+        onOpenHadith: (bookId: String, hadithNumber: Int?) -> Unit
     ) {
         viewModelScope.launch {
             val settings = container.preferences.settings.first()
             val transId = settings.selectedTranslationId
             when {
+                suggestion.kind == SuggestionKind.HADITH_REF -> {
+                    val bookId = suggestion.directHadithBookId
+                    val hNum = suggestion.directHadithNumber
+                    if (bookId != null) {
+                        onOpenHadith(bookId, hNum)
+                    } else if (hNum != null) {
+                        _uiState.value = _uiState.value.copy(
+                            target = SearchTarget.HADITH,
+                            query = "hadith $hNum"
+                        )
+                        triggerSearch("hadith $hNum", immediate = true)
+                    }
+                }
                 suggestion.directSurahId != null -> {
                     val surahId = suggestion.directSurahId
                     val ayahNum = suggestion.directAyahNumber ?: 1
@@ -187,6 +205,7 @@ class SearchViewModel(
         if (query.isBlank()) {
             _uiState.value = _uiState.value.copy(
                 results = emptyList(),
+                hadithResults = emptyList(),
                 suggestions = emptyList(),
                 didYouMean = null,
                 usedSmartMatch = false,
@@ -197,9 +216,11 @@ class SearchViewModel(
         }
         searchJob = viewModelScope.launch {
             val quickAnalysis = container.quranRepository.analyzeSearchQuery(query)
+            val booksMap = container.hadithRepository.getBooks().associateBy { it.id }
             _uiState.value = _uiState.value.copy(
                 suggestions = quickAnalysis.suggestions,
-                didYouMean = quickAnalysis.didYouMeanSurah
+                didYouMean = quickAnalysis.didYouMeanSurah,
+                hadithBooks = booksMap
             )
             if (!immediate) delay(190L)
             _uiState.value = _uiState.value.copy(isLoading = true)
@@ -214,11 +235,13 @@ class SearchViewModel(
             )
             _uiState.value = _uiState.value.copy(
                 results = result.hits,
+                hadithResults = result.hadithHits,
+                hadithBooks = booksMap,
                 suggestions = result.suggestions,
                 didYouMean = result.didYouMean,
                 usedSmartMatch = result.usedSmartMatch,
                 hasSearched = true,
-                canLoadMore = result.hits.size >= pageSize,
+                canLoadMore = _uiState.value.target != SearchTarget.HADITH && result.hits.size >= pageSize,
                 isLoading = false,
                 hasDownloadedTafsirs = hasTafsirs
             )
@@ -227,7 +250,7 @@ class SearchViewModel(
 
     fun loadMore() {
         val current = _uiState.value
-        if (current.isLoading || !current.canLoadMore || current.query.isBlank()) return
+        if (current.isLoading || !current.canLoadMore || current.query.isBlank() || current.target == SearchTarget.HADITH) return
         viewModelScope.launch {
             _uiState.value = current.copy(isLoading = true)
             val settings = container.preferences.settings.first()
@@ -248,6 +271,7 @@ class SearchViewModel(
 
     private data class ExecutedSearch(
         val hits: List<SearchHit>,
+        val hadithHits: List<HadithEntry>,
         val suggestions: List<SearchSuggestion>,
         val didYouMean: SurahEntity?,
         val usedSmartMatch: Boolean
@@ -264,17 +288,32 @@ class SearchViewModel(
             SearchTarget.ARABIC -> {
                 val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset)
                 val filtered = applySurahFilter(res.hits)
-                ExecutedSearch(filtered, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
+                val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
+                    container.hadithRepository.searchHadiths(query).take(6)
+                } else {
+                    emptyList()
+                }
+                ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TRANSLATION -> {
                 val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset)
                 val filtered = applySurahFilter(res.hits)
-                ExecutedSearch(filtered, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
+                val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
+                    container.hadithRepository.searchHadiths(query).take(6)
+                } else {
+                    emptyList()
+                }
+                ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TAFSIR -> {
                 val analysis = container.quranRepository.analyzeSearchQuery(query)
                 val raw = container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
-                ExecutedSearch(applySurahFilter(raw), analysis.suggestions, analysis.didYouMeanSurah, false)
+                ExecutedSearch(applySurahFilter(raw), emptyList(), analysis.suggestions, analysis.didYouMeanSurah, false)
+            }
+            SearchTarget.HADITH -> {
+                val analysis = container.quranRepository.analyzeSearchQuery(query)
+                val hadithHits = container.hadithRepository.searchHadiths(query)
+                ExecutedSearch(emptyList(), hadithHits, analysis.suggestions, analysis.didYouMeanSurah, analysis.hadithIntent != null)
             }
         }
     }
@@ -305,7 +344,8 @@ fun SearchScreen(
     filterSurahId: Int? = null,
     initialQuery: String? = null,
     onBack: () -> Unit,
-    onOpenHit: (surahId: Int, ayahNumber: Int, page: Int) -> Unit
+    onOpenHit: (surahId: Int, ayahNumber: Int, page: Int) -> Unit,
+    onOpenHadith: (bookId: String, hadithNumber: Int?) -> Unit = { _, _ -> }
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = SearchViewModel.Factory(container, filterSurahId, initialQuery)
@@ -349,9 +389,9 @@ fun SearchScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(if (colors.isRainGlass || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                    .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
                     .then(
-                        if (colors.isRainGlass || colors.isClassic) {
+                        if (colors.isAtmospheric || colors.isClassic) {
                             Modifier
                         } else {
                             Modifier.neumorphicInset(
@@ -466,6 +506,24 @@ fun SearchScreen(
                 ),
                 modifier = Modifier.testTag("chip_search_tafsir")
             )
+            FilterChip(
+                selected = state.target == SearchTarget.HADITH,
+                onClick = { viewModel.onTargetChange(SearchTarget.HADITH) },
+                label = { Text(stringResource(R.string.search_in_hadith), style = QuranTypographyTokens.Label) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.surface,
+                    labelColor = colors.textPrimary,
+                    selectedContainerColor = colors.primarySoft,
+                    selectedLabelColor = colors.primary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.target == SearchTarget.HADITH,
+                    borderColor = colors.divider,
+                    selectedBorderColor = colors.primary
+                ),
+                modifier = Modifier.testTag("chip_search_hadith")
+            )
         }
 
         // Did-You-Mean fuzzy banner
@@ -531,7 +589,7 @@ fun SearchScreen(
                                 if (suggestion.queryToApply != null) {
                                     viewModel.applyQuickQuery(suggestion.queryToApply)
                                 } else {
-                                    viewModel.resolveDirectNavigation(suggestion, onOpenHit)
+                                    viewModel.resolveDirectNavigation(suggestion, onOpenHit, onOpenHadith)
                                 }
                             }
                         )
@@ -591,6 +649,11 @@ fun SearchScreen(
             }
         } else {
             if (state.hasSearched) {
+                val totalShownCount = if (state.target == SearchTarget.HADITH) {
+                    state.hadithResults.size
+                } else {
+                    state.results.size + state.hadithResults.size
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -599,7 +662,7 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "${state.results.size}${if (state.canLoadMore) "+" else ""} results",
+                        text = "$totalShownCount${if (state.canLoadMore) "+" else ""} results",
                         style = QuranTypographyTokens.Caption,
                         color = colors.textSecondary
                     )
@@ -632,11 +695,15 @@ fun SearchScreen(
                 }
             }
 
-            if (state.hasSearched && state.results.isEmpty() && !state.isLoading) {
-                val emptyMessage = if (state.target == SearchTarget.TAFSIR && !state.hasDownloadedTafsirs) {
-                    stringResource(R.string.search_tafsir_empty_packs)
-                } else {
-                    stringResource(R.string.search_empty, state.query)
+            val noResultsOverall = state.results.isEmpty() && state.hadithResults.isEmpty()
+            if (state.hasSearched && noResultsOverall && !state.isLoading) {
+                val emptyMessage = when {
+                    state.target == SearchTarget.TAFSIR && !state.hasDownloadedTafsirs ->
+                        stringResource(R.string.search_tafsir_empty_packs)
+                    state.target == SearchTarget.HADITH ->
+                        stringResource(R.string.hadith_empty_search)
+                    else ->
+                        stringResource(R.string.search_empty, state.query)
                 }
                 Box(
                     modifier = Modifier
@@ -661,16 +728,42 @@ fun SearchScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(state.results, key = { idx, hit -> "${hit.globalIndex}_$idx" }) { _, hit ->
-                        SearchResultCard(
-                            hit = hit,
-                            query = state.query,
-                            highlightTranslation = state.target == SearchTarget.TRANSLATION ||
-                                state.target == SearchTarget.TAFSIR ||
-                                state.usedSmartMatch,
-                            highlightColor = colors.primarySoft,
-                            onClick = { onOpenHit(hit.surahId, hit.number, hit.page) }
-                        )
+                    if (state.hadithResults.isNotEmpty()) {
+                        if (state.target != SearchTarget.HADITH) {
+                            item(key = "hadith_results_header") {
+                                Text(
+                                    text = stringResource(R.string.search_hadith_results_title),
+                                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = state.hadithResults,
+                            key = { idx, h -> "hadith_${h.bookId}_${h.hadithNumber}_$idx" }
+                        ) { _, entry ->
+                            HadithSearchResultCard(
+                                entry = entry,
+                                bookTitle = state.hadithBooks[entry.bookId]?.titleEnglish ?: entry.bookId,
+                                query = state.query,
+                                highlightColor = colors.primarySoft,
+                                onClick = { onOpenHadith(entry.bookId, entry.hadithNumber) }
+                            )
+                        }
+                    }
+                    if (state.target != SearchTarget.HADITH) {
+                        itemsIndexed(state.results, key = { idx, hit -> "${hit.globalIndex}_$idx" }) { _, hit ->
+                            SearchResultCard(
+                                hit = hit,
+                                query = state.query,
+                                highlightTranslation = state.target == SearchTarget.TRANSLATION ||
+                                    state.target == SearchTarget.TAFSIR ||
+                                    state.usedSmartMatch,
+                                highlightColor = colors.primarySoft,
+                                onClick = { onOpenHit(hit.surahId, hit.number, hit.page) }
+                            )
+                        }
                     }
                 }
             }
@@ -685,7 +778,7 @@ private fun SuggestionChipCard(
 ) {
     val colors = LocalQuranColors.current
     val icon = when (suggestion.kind) {
-        SuggestionKind.SURAH, SuggestionKind.DID_YOU_MEAN -> Icons.AutoMirrored.Outlined.MenuBook
+        SuggestionKind.SURAH, SuggestionKind.DID_YOU_MEAN, SuggestionKind.HADITH_REF -> Icons.AutoMirrored.Outlined.MenuBook
         SuggestionKind.PAGE, SuggestionKind.JUZ, SuggestionKind.AYAH_REF -> Icons.Outlined.Tag
         SuggestionKind.FAMOUS_VERSE -> Icons.Outlined.BookmarkBorder
         SuggestionKind.TOPIC -> Icons.Outlined.AutoAwesome
@@ -815,6 +908,71 @@ private fun SearchResultCard(
                     buildHighlightedText(hit.translationText, query, highlightColor)
                 } else {
                     buildAnnotatedString { append(hit.translationText) }
+                }
+                Text(
+                    text = annotated,
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HadithSearchResultCard(
+    entry: HadithEntry,
+    bookTitle: String,
+    query: String,
+    highlightColor: Color,
+    onClick: () -> Unit
+) {
+    val colors = LocalQuranColors.current
+    val activeScript = LocalArabicScript.current
+    QuranCard(
+        onClick = onClick,
+        cornerRadius = 20.dp,
+        modifier = Modifier.testTag("search_hadith_hit_${entry.bookId}_${entry.hadithNumber}")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$bookTitle #${entry.hadithNumber}",
+                    style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.primary
+                )
+                if (entry.grade.isNotBlank()) {
+                    Text(
+                        text = entry.grade,
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+            if (entry.arabicText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = ArabicDiacriticsHelper.formatForScript(entry.arabicText, activeScript),
+                    style = QuranTypographyTokens.quranText(20, activeScript),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.End,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (entry.englishText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val annotated = if (query.isNotBlank()) {
+                    buildHighlightedText(entry.englishText, query, highlightColor)
+                } else {
+                    buildAnnotatedString { append(entry.englishText) }
                 }
                 Text(
                     text = annotated,

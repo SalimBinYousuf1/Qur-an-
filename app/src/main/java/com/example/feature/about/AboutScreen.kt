@@ -135,6 +135,7 @@ fun AboutScreen(
                             Column {
                                 Text(stringResource(R.string.app_name), style = QuranTypographyTokens.SectionTitle, color = colors.textPrimary)
                                 Text("Version ${BuildConfig.VERSION_NAME}", style = QuranTypographyTokens.Caption, color = colors.textSecondary)
+                                Text(stringResource(R.string.developed_by_text), style = QuranTypographyTokens.Caption, color = colors.primary)
                             }
                         }
                         Text(stringResource(R.string.about_privacy), style = QuranTypographyTokens.Body, color = colors.textPrimary)

@@ -73,11 +73,15 @@ import com.example.feature.splash.SplashScreen
 import com.example.feature.welcome.WelcomeScreen
 import androidx.compose.material3.HorizontalDivider
 import com.example.ui.components.BottomTabBar
+import com.example.ui.components.DayNightAmbienceEffect
+import com.example.ui.components.DayNightTransitionBackdrop
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.RainAmbienceEffect
 import com.example.ui.components.RainGlassBackdrop
 import com.example.ui.components.TabItem
 import com.example.ui.components.appBackdropBrush
+import com.example.ui.components.rememberDayNightPhase
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranAppTheme
 import com.example.ui.theme.QuranDimens
@@ -200,16 +204,25 @@ fun QuranRootApp(container: AppContainer) {
             }
 
             val rootColors = LocalQuranColors.current
+            val dayNightPhase = rememberDayNightPhase(enabled = rootColors.isDayNight)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (rootColors.isRainGlass) Modifier else Modifier.background(appBackdropBrush())
+                        if (rootColors.isAtmospheric) Modifier else Modifier.background(appBackdropBrush())
                     )
             ) {
                 if (rootColors.isRainGlass) {
                     RainGlassBackdrop(modifier = Modifier.fillMaxSize())
                 }
+                if (rootColors.isDayNight) {
+                    DayNightTransitionBackdrop(
+                        phase = dayNightPhase,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                RainAmbienceEffect(enabled = rootColors.isRainGlass)
+                DayNightAmbienceEffect(enabled = rootColors.isDayNight)
                 CompositionLocalProvider(LocalBottomChromePadding provides bottomChromePadding) {
                     NavHost(
                         navController = navController,
@@ -369,6 +382,12 @@ fun QuranRootApp(container: AppContainer) {
                                 onBack = { navController.popBackStack() },
                                 onOpenHit = { surah, ayah, page ->
                                     navController.navigate(Routes.reader(surah, ayah, page))
+                                },
+                                onOpenHadith = { bookId, hadithNum ->
+                                    navController.navigate(Routes.hadith(bookId, hadithNum)) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                    }
                                 }
                             )
                         }

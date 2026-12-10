@@ -261,9 +261,9 @@ private fun BookmarkRowCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (colors.isRainGlass || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
+                    .background(if (colors.isAtmospheric || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
                     .then(
-                        if (colors.isRainGlass || colors.isClassic) {
+                        if (colors.isAtmospheric || colors.isClassic) {
                             Modifier
                         } else {
                             Modifier.neumorphicInset(

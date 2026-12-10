@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -16,6 +19,8 @@ import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.UiStyle
 import com.example.data.prefs.UnifiedTheme
+import com.example.ui.components.DayNightCycleMath
+import com.example.ui.components.rememberDayNightPhase
 
 @Immutable
 data class QuranExtendedColors(
@@ -35,9 +40,13 @@ data class QuranExtendedColors(
     val chip: Color,
     val isDark: Boolean,
     val isRainGlass: Boolean = false,
+    val isDayNight: Boolean = false,
     val isClassic: Boolean = false,
     val isPopup: Boolean = false
 ) {
+    val isAtmospheric: Boolean get() = isRainGlass || isDayNight
+    val isGlassSurface: Boolean get() = (isRainGlass || isDayNight) && !isPopup
+
     /**
      * Forces every container token to a solid 100%-opaque app-themed color
      * and sets [isPopup] = true to disable any translucent/glass fills inside
@@ -55,6 +64,37 @@ data class QuranExtendedColors(
             chip = PopupChipRainGlass,
             isDark = true,
             isRainGlass = true,
+            isDayNight = false,
+            isClassic = false,
+            isPopup = true
+        )
+        isDayNight && isDark -> copy(
+            background = BackgroundRainGlass,
+            surface = PopupSurfaceRainGlass,
+            sheetSurface = SheetSurfaceRainGlass,
+            sheetBorder = SheetBorderRainGlass,
+            paper = PopupPaperRainGlass,
+            primarySoft = PopupPrimarySoftRainGlass,
+            divider = SheetBorderRainGlass,
+            chip = PopupChipRainGlass,
+            isDark = true,
+            isRainGlass = false,
+            isDayNight = true,
+            isClassic = false,
+            isPopup = true
+        )
+        isDayNight -> copy(
+            background = BackgroundClassicLight,
+            surface = PopupSurfaceClassicLight,
+            sheetSurface = SheetSurfaceClassicLight,
+            sheetBorder = SheetBorderClassicLight,
+            paper = PopupPaperClassicLight,
+            primarySoft = PrimarySoftDayGlass.copy(alpha = 1f),
+            divider = SheetBorderClassicLight,
+            chip = PopupChipClassicLight,
+            isDark = false,
+            isRainGlass = false,
+            isDayNight = true,
             isClassic = false,
             isPopup = true
         )
@@ -241,11 +281,57 @@ internal val ClassicDarkExtendedColors = QuranExtendedColors(
     isPopup = false
 )
 
+internal val DayGlassExtendedColors = QuranExtendedColors(
+    background = BackgroundDayGlass,
+    surface = SurfaceDayGlass,
+    sheetSurface = SheetSurfaceClassicLight,
+    sheetBorder = SheetBorderClassicLight,
+    paper = PaperDayGlass,
+    primary = PrimaryDayGlass,
+    primaryDark = PrimaryDarkDayGlass,
+    primarySoft = PrimarySoftDayGlass,
+    gold = GoldDayGlass,
+    textPrimary = TextPrimaryDayGlass,
+    textSecondary = TextSecondaryDayGlass,
+    textTertiary = TextTertiaryDayGlass,
+    divider = DividerDayGlass,
+    chip = ChipDayGlass,
+    isDark = false,
+    isRainGlass = false,
+    isDayNight = true,
+    isClassic = false,
+    isPopup = false
+)
+
+internal val NightGlassExtendedColors = QuranExtendedColors(
+    background = BackgroundNightGlass,
+    surface = SurfaceNightGlass,
+    sheetSurface = SheetSurfaceRainGlass,
+    sheetBorder = SheetBorderRainGlass,
+    paper = PaperNightGlass,
+    primary = PrimaryNightGlass,
+    primaryDark = PrimaryDarkNightGlass,
+    primarySoft = PrimarySoftNightGlass,
+    gold = GoldNightGlass,
+    textPrimary = TextPrimaryNightGlass,
+    textSecondary = TextSecondaryNightGlass,
+    textTertiary = TextTertiaryNightGlass,
+    divider = DividerNightGlass,
+    chip = ChipNightGlass,
+    isDark = true,
+    isRainGlass = false,
+    isDayNight = true,
+    isClassic = false,
+    isPopup = false
+)
+
 internal val PopupLightExtendedColors = LightExtendedColors.asPopup()
 internal val PopupDarkExtendedColors = DarkExtendedColors.asPopup()
 internal val PopupRainGlassExtendedColors = RainGlassExtendedColors.asPopup()
 internal val PopupClassicLightExtendedColors = ClassicLightExtendedColors.asPopup()
 internal val PopupClassicDarkExtendedColors = ClassicDarkExtendedColors.asPopup()
+internal val PopupDayGlassExtendedColors = DayGlassExtendedColors.asPopup()
+internal val PopupNightGlassExtendedColors = NightGlassExtendedColors.asPopup()
 
 internal val AppLightColorScheme = lightColorScheme(
     primary = PrimaryGreen,
@@ -470,23 +556,25 @@ object QuranDimens {
 }
 
 /**
- * Unified 4-theme forward sequence on Swipe Left:
- * Off-White Minimalist -> Soft Neumorphic -> Rain Glass -> Dark -> Off-White Minimalist.
+ * Unified 5-theme forward sequence on Swipe Left:
+ * Off-White Minimalist -> Soft Neumorphic -> Rain Glass -> Day & Night -> Dark -> Off-White Minimalist.
  */
 fun nextUnifiedThemeOnSwipeLeft(current: UnifiedTheme): UnifiedTheme = when (current) {
     UnifiedTheme.OFF_WHITE -> UnifiedTheme.SOFT_NEUMORPHIC
     UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.RAIN_GLASS
-    UnifiedTheme.RAIN_GLASS -> UnifiedTheme.DARK
+    UnifiedTheme.RAIN_GLASS -> UnifiedTheme.DAY_NIGHT
+    UnifiedTheme.DAY_NIGHT -> UnifiedTheme.DARK
     UnifiedTheme.DARK -> UnifiedTheme.OFF_WHITE
 }
 
 /**
- * Unified 4-theme reverse sequence on Swipe Right:
- * Off-White Minimalist -> Dark -> Rain Glass -> Soft Neumorphic -> Off-White Minimalist.
+ * Unified 5-theme reverse sequence on Swipe Right:
+ * Off-White Minimalist -> Dark -> Day & Night -> Rain Glass -> Soft Neumorphic -> Off-White Minimalist.
  */
 fun prevUnifiedThemeOnSwipeRight(current: UnifiedTheme): UnifiedTheme = when (current) {
     UnifiedTheme.OFF_WHITE -> UnifiedTheme.DARK
-    UnifiedTheme.DARK -> UnifiedTheme.RAIN_GLASS
+    UnifiedTheme.DARK -> UnifiedTheme.DAY_NIGHT
+    UnifiedTheme.DAY_NIGHT -> UnifiedTheme.RAIN_GLASS
     UnifiedTheme.RAIN_GLASS -> UnifiedTheme.SOFT_NEUMORPHIC
     UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.OFF_WHITE
 }
@@ -500,21 +588,64 @@ fun QuranAppTheme(
 ) {
     val systemDark = isSystemInDarkTheme()
     val isRainGlass = themeMode == ThemeMode.RAIN_GLASS
-    val isClassic = !isRainGlass && uiStyle == UiStyle.CLASSIC
+    val isDayNight = themeMode == ThemeMode.DAY_NIGHT
+    val isClassic = !isRainGlass && !isDayNight && uiStyle == UiStyle.CLASSIC
+    val dayNightPhase = rememberDayNightPhase(enabled = isDayNight)
+    val isDayPhase = !isDayNight || DayNightCycleMath.daylightMix(dayNightPhase) >= 0.48f
+
     val useDark = when (themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.RAIN_GLASS -> true
+        ThemeMode.DAY_NIGHT -> !isDayPhase
         ThemeMode.SYSTEM -> systemDark
     }
-    val extended = when {
-        isRainGlass -> RainGlassExtendedColors
-        isClassic && useDark -> ClassicDarkExtendedColors
-        isClassic -> ClassicLightExtendedColors
-        useDark -> DarkExtendedColors
-        else -> LightExtendedColors
+
+    val extended = if (isDayNight) {
+        val target = if (isDayPhase) DayGlassExtendedColors else NightGlassExtendedColors
+        val animBg by animateColorAsState(target.background, tween(1100), label = "dn_bg")
+        val animSurface by animateColorAsState(target.surface, tween(1100), label = "dn_surface")
+        val animPaper by animateColorAsState(target.paper, tween(1100), label = "dn_paper")
+        val animPrimary by animateColorAsState(target.primary, tween(1100), label = "dn_primary")
+        val animPrimaryDark by animateColorAsState(target.primaryDark, tween(1100), label = "dn_primary_dark")
+        val animPrimarySoft by animateColorAsState(target.primarySoft, tween(1100), label = "dn_primary_soft")
+        val animGold by animateColorAsState(target.gold, tween(1100), label = "dn_gold")
+        val animTextPrimary by animateColorAsState(target.textPrimary, tween(900), label = "dn_text_p")
+        val animTextSecondary by animateColorAsState(target.textSecondary, tween(900), label = "dn_text_s")
+        val animTextTertiary by animateColorAsState(target.textTertiary, tween(900), label = "dn_text_t")
+        val animDivider by animateColorAsState(target.divider, tween(1100), label = "dn_div")
+        val animChip by animateColorAsState(target.chip, tween(1100), label = "dn_chip")
+        target.copy(
+            background = animBg,
+            surface = animSurface,
+            paper = animPaper,
+            primary = animPrimary,
+            primaryDark = animPrimaryDark,
+            primarySoft = animPrimarySoft,
+            gold = animGold,
+            textPrimary = animTextPrimary,
+            textSecondary = animTextSecondary,
+            textTertiary = animTextTertiary,
+            divider = animDivider,
+            chip = animChip
+        )
+    } else {
+        when {
+            isRainGlass -> RainGlassExtendedColors
+            isClassic && useDark -> ClassicDarkExtendedColors
+            isClassic -> ClassicLightExtendedColors
+            useDark -> DarkExtendedColors
+            else -> LightExtendedColors
+        }
     }
+
     val m3Scheme = when {
-        isRainGlass -> AppRainGlassColorScheme
+        isRainGlass || (isDayNight && useDark) -> AppRainGlassColorScheme
+        isDayNight -> AppClassicLightColorScheme.copy(
+            primary = PrimaryDayGlass,
+            onPrimary = Color.White,
+            primaryContainer = PrimarySoftDayGlass.copy(alpha = 1f),
+            secondary = GoldDayGlass
+        )
         isClassic && useDark -> AppClassicDarkColorScheme
         isClassic -> AppClassicLightColorScheme
         useDark -> AppDarkColorScheme

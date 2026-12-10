@@ -18,24 +18,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.CardSection
+import com.example.ui.components.FormationIconKind
+import com.example.ui.components.FormationMotionIcon
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.theme.LocalQuranColors
@@ -88,28 +83,32 @@ fun MoreScreen(
 
         CardSection {
             MoreMenuRow(
-                icon = Icons.Outlined.Headphones,
+                kind = FormationIconKind.LISTEN,
+                phaseOffsetMs = 0,
                 label = stringResource(R.string.audio_title),
                 onClick = onOpenAudio,
                 modifier = Modifier.testTag("more_audio")
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = colors.divider)
+            HorizontalDivider(modifier = Modifier.padding(start = 62.dp), color = colors.divider)
             MoreMenuRow(
-                icon = Icons.Outlined.BookmarkBorder,
+                kind = FormationIconKind.BOOKMARKS,
+                phaseOffsetMs = 260,
                 label = stringResource(R.string.bookmarks_title),
                 onClick = onOpenBookmarks,
                 modifier = Modifier.testTag("more_bookmarks")
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = colors.divider)
+            HorizontalDivider(modifier = Modifier.padding(start = 62.dp), color = colors.divider)
             MoreMenuRow(
-                icon = Icons.Outlined.EditNote,
+                kind = FormationIconKind.NOTES,
+                phaseOffsetMs = 520,
                 label = stringResource(R.string.notes_title),
                 onClick = onOpenNotes,
                 modifier = Modifier.testTag("more_notes")
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = colors.divider)
+            HorizontalDivider(modifier = Modifier.padding(start = 62.dp), color = colors.divider)
             MoreMenuRow(
-                icon = Icons.Outlined.Search,
+                kind = FormationIconKind.SEARCH,
+                phaseOffsetMs = 780,
                 label = stringResource(R.string.search_title),
                 onClick = onOpenSearch,
                 modifier = Modifier.testTag("more_search")
@@ -120,14 +119,16 @@ fun MoreScreen(
 
         CardSection {
             MoreMenuRow(
-                icon = Icons.Outlined.Settings,
+                kind = FormationIconKind.SETTINGS,
+                phaseOffsetMs = 1040,
                 label = stringResource(R.string.settings_title),
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("more_settings")
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 52.dp), color = colors.divider)
+            HorizontalDivider(modifier = Modifier.padding(start = 62.dp), color = colors.divider)
             MoreMenuRow(
-                icon = Icons.Outlined.Info,
+                kind = FormationIconKind.INFO,
+                phaseOffsetMs = 1300,
                 label = stringResource(R.string.about_title),
                 onClick = onOpenAbout,
                 modifier = Modifier.testTag("more_about")
@@ -139,7 +140,8 @@ fun MoreScreen(
 
 @Composable
 private fun MoreMenuRow(
-    icon: ImageVector,
+    kind: FormationIconKind,
+    phaseOffsetMs: Int,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -153,13 +155,15 @@ private fun MoreMenuRow(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.primary,
-            modifier = Modifier.size(22.dp)
+        FormationMotionIcon(
+            kind = kind,
+            inkColor = colors.textPrimary,
+            accentColor = colors.primary,
+            size = 34.dp,
+            phaseOffsetMs = phaseOffsetMs,
+            showBoundaryRing = true
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,
             style = QuranTypographyTokens.Body,

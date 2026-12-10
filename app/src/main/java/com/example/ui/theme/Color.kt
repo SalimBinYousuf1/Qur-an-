@@ -50,6 +50,33 @@ val TextTertiaryRainGlass = Color(0xFF74849D)
 val DividerRainGlass = Color(0x4D88B4E8)
 val ChipRainGlass = Color(0xCC162030)
 
+// Day & Night Transition palettes (bright sunlit cloud-frosted glass by day -> deep twilight indigo glass by night)
+val BackgroundDayGlass = Color(0xFFDCECFB)
+val SurfaceDayGlass = Color(0xD8FFFFFF)
+val PaperDayGlass = Color(0xEEFCFBF7)
+val PrimaryDayGlass = Color(0xFF1968A6)
+val PrimaryDarkDayGlass = Color(0xFF0E497A)
+val PrimarySoftDayGlass = Color(0xDCE2F1FD)
+val GoldDayGlass = Color(0xFFC98A1F)
+val TextPrimaryDayGlass = Color(0xFF0F2034)
+val TextSecondaryDayGlass = Color(0xFF3E5570)
+val TextTertiaryDayGlass = Color(0xFF698099)
+val DividerDayGlass = Color(0x4A3A77B5)
+val ChipDayGlass = Color(0xDCE9F3FC)
+
+val BackgroundNightGlass = Color(0xFF081022)
+val SurfaceNightGlass = Color(0xCC10192D)
+val PaperNightGlass = Color(0xEB131D32)
+val PrimaryNightGlass = Color(0xFF7CB8FF)
+val PrimaryDarkNightGlass = Color(0xFF4788E0)
+val PrimarySoftNightGlass = Color(0xD91A2B48)
+val GoldNightGlass = Color(0xFFFFCA70)
+val TextPrimaryNightGlass = Color(0xFFF3F7FD)
+val TextSecondaryNightGlass = Color(0xFFB3C3DA)
+val TextTertiaryNightGlass = Color(0xFF7B8FA9)
+val DividerNightGlass = Color(0x4D8FBDF5)
+val ChipNightGlass = Color(0xCC162238)
+
 // Off-White Minimalist palette (default sleek smooth off-white UI & crisp hairline white cards)
 val BackgroundClassicLight = Color(0xFFF7F7F5)
 val SurfaceClassicLight = Color(0xFFFFFFFF)
@@ -110,7 +137,7 @@ val PopupChipClassicLight = Color(0xFFF2F2EE)
 val PopupChipClassicDark = Color(0xFF262B34)
 
 // Reader & Overlay constants
-val AyahHighlightColor = Color(0x284D7CFE) // Accent at ~16% alpha
+val AyahHighlightColor = Color(0x384D7CFE) // Accent at ~22% alpha so highlight covers ayah clearly
 val NightOverlayColor = Color(0x59000000)  // #000000 at 35% alpha
 val ReaderNightNeutral = Color(0xFF1B1E24)
 val ScrimColor = Color(0x9912151E)         // 60% opaque deep slate scrim

@@ -18,14 +18,27 @@ import com.example.domain.usecase.QiblaCalculator
 import com.example.domain.usecase.QuranSearchEngine
 import com.example.domain.usecase.SuggestionKind
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.data.hadith.BundledHadithSeed
 import com.example.data.hadith.HadithRepository
 import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.UnifiedTheme
 import com.example.data.prefs.UserSettings
+import com.example.feature.hadith.hadithBookCoverRes
+import com.example.feature.reader.MeshTurnMath
 import com.example.feature.reader.PageDialMath
+import com.example.feature.reader.computeFittedPageRect
 import com.example.sensors.CompassMath
+import com.example.ui.components.DAY_NIGHT_AMBIENCE_VOLUME
+import com.example.ui.components.DayNightCycleMath
+import com.example.ui.components.FormationMotionMath
+import com.example.ui.components.RAIN_AMBIENCE_VOLUME
+import com.example.ui.theme.AmiriFamily
+import com.example.ui.theme.AmiriQuranFamily
 import com.example.ui.theme.ClassicDarkExtendedColors
 import com.example.ui.theme.ClassicLightExtendedColors
+import com.example.ui.theme.DayGlassExtendedColors
+import com.example.ui.theme.NightGlassExtendedColors
+import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.RainGlassExtendedColors
 import com.example.ui.theme.nextUnifiedThemeOnSwipeLeft
 import com.example.ui.theme.prevUnifiedThemeOnSwipeRight
@@ -332,6 +345,10 @@ class QuranLogicUnitTest {
         assertEquals(1, PageDialMath.snapTargetPage(-5f))
         assertEquals(604, PageDialMath.snapTargetPage(700f))
         assertEquals(302, PageDialMath.snapTargetPage(302.4f))
+
+        // Arabic RTL drag direction: dragging right pulls higher left-side pages into view (+delta)
+        assertEquals(101f, PageDialMath.applyDragDelta(100f, dragDeltaPx = 50f, stepPx = 50f), 0.001f)
+        assertEquals(99f, PageDialMath.applyDragDelta(100f, dragDeltaPx = -50f, stepPx = 50f), 0.001f)
     }
 
     @Test
@@ -359,26 +376,29 @@ class QuranLogicUnitTest {
                 UnifiedTheme.OFF_WHITE,
                 UnifiedTheme.SOFT_NEUMORPHIC,
                 UnifiedTheme.RAIN_GLASS,
+                UnifiedTheme.DAY_NIGHT,
                 UnifiedTheme.DARK
             ),
             UnifiedTheme.entries
         )
 
-        // Swipe left cycles forward: OFF_WHITE -> SOFT_NEUMORPHIC -> RAIN_GLASS -> DARK -> OFF_WHITE
+        // Swipe left cycles forward: OFF_WHITE -> SOFT_NEUMORPHIC -> RAIN_GLASS -> DAY_NIGHT -> DARK -> OFF_WHITE
         assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.OFF_WHITE))
         assertEquals(UnifiedTheme.RAIN_GLASS, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.SOFT_NEUMORPHIC))
-        assertEquals(UnifiedTheme.DARK, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.RAIN_GLASS))
+        assertEquals(UnifiedTheme.DAY_NIGHT, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.RAIN_GLASS))
+        assertEquals(UnifiedTheme.DARK, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.DAY_NIGHT))
         assertEquals(UnifiedTheme.OFF_WHITE, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.DARK))
 
         // Swipe right cycles backward through exact same sequence
         assertEquals(UnifiedTheme.DARK, prevUnifiedThemeOnSwipeRight(UnifiedTheme.OFF_WHITE))
-        assertEquals(UnifiedTheme.RAIN_GLASS, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DARK))
+        assertEquals(UnifiedTheme.DAY_NIGHT, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DARK))
+        assertEquals(UnifiedTheme.RAIN_GLASS, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DAY_NIGHT))
         assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, prevUnifiedThemeOnSwipeRight(UnifiedTheme.RAIN_GLASS))
         assertEquals(UnifiedTheme.OFF_WHITE, prevUnifiedThemeOnSwipeRight(UnifiedTheme.SOFT_NEUMORPHIC))
     }
 
     @Test
-    fun `rain glass and classic popup palettes force 100 percent solid opaque surfaces`() {
+    fun `rain glass, day night, and classic popup palettes force 100 percent solid opaque surfaces`() {
         val popup = RainGlassExtendedColors.asPopup()
         assertTrue(popup.isPopup)
         assertTrue(popup.isRainGlass)
@@ -388,6 +408,21 @@ class QuranLogicUnitTest {
         assertEquals(1f, popup.paper.alpha, 0.001f)
         assertEquals(1f, popup.primarySoft.alpha, 0.001f)
         assertEquals(1f, popup.chip.alpha, 0.001f)
+
+        val dayPopup = DayGlassExtendedColors.asPopup()
+        assertTrue(dayPopup.isPopup)
+        assertTrue(dayPopup.isDayNight)
+        assertFalse(dayPopup.isDark)
+        assertEquals(1f, dayPopup.sheetSurface.alpha, 0.001f)
+        assertEquals(1f, dayPopup.surface.alpha, 0.001f)
+        assertEquals(1f, dayPopup.primarySoft.alpha, 0.001f)
+
+        val nightPopup = NightGlassExtendedColors.asPopup()
+        assertTrue(nightPopup.isPopup)
+        assertTrue(nightPopup.isDayNight)
+        assertTrue(nightPopup.isDark)
+        assertEquals(1f, nightPopup.sheetSurface.alpha, 0.001f)
+        assertEquals(1f, nightPopup.surface.alpha, 0.001f)
 
         val classicLightPopup = ClassicLightExtendedColors.asPopup()
         assertTrue(classicLightPopup.isPopup)
@@ -421,11 +456,35 @@ class QuranLogicUnitTest {
             SurahEntity(112, "الإخلاص", "Sincerity", "Al-Ikhlas", 4, "Meccan", 604, 30)
         )
 
-        // Direct verse reference with Western and Arabic-Indic numerals
+        // Direct verse reference with Western, Arabic-Indic, and natural-language formats
         assertEquals(2 to 255, QuranSearchEngine.analyze("2:255", sampleSurahs).reference)
         assertEquals(2 to 255, QuranSearchEngine.analyze("٢:٢٥٥", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("2-255", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("2,255", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("[2:255]", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("s2:255", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("ayah 255 of baqarah", sampleSurahs).reference)
+        assertEquals(2 to 286, QuranSearchEngine.analyze("last ayah of baqarah", sampleSurahs).reference)
+        assertEquals(2 to 255, QuranSearchEngine.analyze("سورة البقرة 255", sampleSurahs).reference)
+        val rangeAnalysis = QuranSearchEngine.analyze("2:285-286", sampleSurahs)
+        assertEquals(2 to 285, rangeAnalysis.reference)
+        assertEquals(286, rangeAnalysis.referenceRangeEnd)
         assertEquals(55 to 13, QuranSearchEngine.analyze("rehman 13", sampleSurahs).reference)
         assertEquals(18 to 10, QuranSearchEngine.analyze("kahaf 10", sampleSurahs).reference)
+
+        // Hadith natural-language & collection+number regex intents
+        val bukhari1 = QuranSearchEngine.parseHadithReference("bukhari 1")
+        assertEquals("bukhari", bukhari1?.bookId)
+        assertEquals(1, bukhari1?.hadithNumber)
+        val numOnly = QuranSearchEngine.parseHadithReference("hadith #42")
+        assertEquals(null, numOnly?.bookId)
+        assertEquals(42, numOnly?.hadithNumber)
+        val hadeesOfBook = QuranSearchEngine.parseHadithReference("hadith 7 of sahih muslim")
+        assertEquals("muslim", hadeesOfBook?.bookId)
+        assertEquals(7, hadeesOfBook?.hadithNumber)
+        val arHadith = QuranSearchEngine.parseHadithReference("صحيح مسلم 5")
+        assertEquals("muslim", arHadith?.bookId)
+        assertEquals(5, arHadith?.hadithNumber)
 
         // Page & Juz jumps
         assertEquals(42, QuranSearchEngine.analyze("page 42", sampleSurahs).pageJump)
@@ -517,5 +576,147 @@ class QuranLogicUnitTest {
         val nawawiUrls = HadithRepository.editionUrls("eng", "nawawi")
         assertTrue(nawawiUrls.any { it.endsWith("/eng-nawawi.min.json") })
         assertTrue(nawawiUrls.any { it.endsWith("/eng-nawawi40.min.json") })
+
+        assertEquals(AmiriFamily, QuranTypographyTokens.fontFamilyForScript(ArabicScript.INDOPAK))
+        assertEquals(AmiriFamily, QuranTypographyTokens.fontFamilyForScript(ArabicScript.IMLAEI))
+        assertEquals(AmiriQuranFamily, QuranTypographyTokens.fontFamilyForScript(ArabicScript.UTHMANI))
+        assertEquals(AmiriFamily, QuranTypographyTokens.listFontFamilyForScript(ArabicScript.INDOPAK))
+        assertEquals(AmiriFamily, QuranTypographyTokens.listFontFamilyForScript(ArabicScript.IMLAEI))
+    }
+
+    @Test
+    fun `fitted page rect centers letterboxed mushaf image accurately for tap and highlights`() {
+        // Tall zoomed phone viewport (1080 x 2400) with standard 1024 x 1656 Mushaf page
+        val tallRect = computeFittedPageRect(
+            containerWidth = 1080f,
+            containerHeight = 2400f,
+            intrinsicWidth = 1024f,
+            intrinsicHeight = 1656f
+        )
+        assertEquals(0f, tallRect.left, 0.5f)
+        assertEquals(1080f, tallRect.width, 0.5f)
+        val expectedHeight = 1656f * (1080f / 1024f)
+        assertEquals(expectedHeight, tallRect.height, 0.5f)
+        assertEquals((2400f - expectedHeight) / 2f, tallRect.top, 0.5f)
+
+        // Wide landscape viewport (2000 x 1000) with 1440 x 2328 Indo-Pak page
+        val wideRect = computeFittedPageRect(
+            containerWidth = 2000f,
+            containerHeight = 1000f,
+            intrinsicWidth = 1440f,
+            intrinsicHeight = 2328f
+        )
+        assertEquals(0f, wideRect.top, 0.5f)
+        assertEquals(1000f, wideRect.height, 0.5f)
+        val expectedWidth = 1440f * (1000f / 2328f)
+        assertEquals(expectedWidth, wideRect.width, 0.5f)
+        assertEquals((2000f - expectedWidth) / 2f, wideRect.left, 0.5f)
+    }
+
+    @Test
+    fun `every hadith collection maps to its own distinct book cover drawable`() {
+        val coverIds = BundledHadithSeed.books.map { hadithBookCoverRes(it.id) }
+        assertEquals(8, coverIds.size)
+        assertEquals(8, coverIds.toSet().size)
+    }
+
+    @Test
+    fun `mesh turn math models realistic rtl curl and ambient sounds lock at 33 percent`() {
+        assertEquals(0.33f, RAIN_AMBIENCE_VOLUME, 0.0001f)
+        assertEquals(0.33f, DAY_NIGHT_AMBIENCE_VOLUME, 0.0001f)
+
+        // Verify Day/Night daylight curve and birds/crickets crossfade never exceed 33% combined
+        assertEquals(1f, DayNightCycleMath.daylightMix(0.25f), 0.001f)
+        assertEquals(0f, DayNightCycleMath.daylightMix(0.75f), 0.001f)
+        assertEquals(0.33f, DayNightCycleMath.birdsVolume(0.25f), 0.001f)
+        assertEquals(0f, DayNightCycleMath.cricketsVolume(0.25f), 0.001f)
+        assertEquals(0f, DayNightCycleMath.birdsVolume(0.75f), 0.001f)
+        assertEquals(0.33f, DayNightCycleMath.cricketsVolume(0.75f), 0.001f)
+        assertEquals(
+            0.33f,
+            DayNightCycleMath.birdsVolume(0.5f) + DayNightCycleMath.cricketsVolume(0.5f),
+            0.001f
+        )
+
+        val flat = MeshTurnMath.computeRtlSinglePageCurl(
+            progress = 0f,
+            spineX = 1000f,
+            centerY = 900f,
+            pageW = 1000f,
+            pageH = 1800f
+        )
+        assertEquals(1000f, flat.sx[0], 1f)
+        assertEquals(0f, flat.sx[flat.segments], 1f)
+        assertTrue(flat.isFrontFacing.all { it })
+
+        val mid = MeshTurnMath.computeRtlSinglePageCurl(
+            progress = 0.5f,
+            spineX = 1000f,
+            centerY = 900f,
+            pageW = 1000f,
+            pageH = 1800f
+        )
+        assertTrue("Expected positive lift in middle of page turn", mid.z.max() > 0.3f)
+        assertTrue("Expected edge to travel past left margin toward spine", mid.outerEdgeX > 150f)
+
+        val turned = MeshTurnMath.computeRtlSinglePageCurl(
+            progress = 1f,
+            spineX = 1000f,
+            centerY = 900f,
+            pageW = 1000f,
+            pageH = 1800f
+        )
+        assertEquals(2000f, turned.outerEdgeX, 1f)
+
+        val spreadForwardMid = MeshTurnMath.computeRtlSpreadPageCurl(
+            progress = 0.55f,
+            isForwardTurn = true,
+            spineX = 900f,
+            centerY = 500f,
+            pageW = 900f,
+            pageH = 1000f
+        )
+        assertTrue("Spread curl should lift above spine", spreadForwardMid.z.max() > 0.3f)
+        assertEquals(1f, MeshTurnMath.resolveReleaseTarget(0.55f, 0f, 1000f), 0.001f)
+        assertEquals(0f, MeshTurnMath.resolveReleaseTarget(0.2f, 0f, 1000f), 0.001f)
+        assertEquals(1f, MeshTurnMath.resolveReleaseTarget(0.1f, 950f, 1000f), 0.001f)
+    }
+
+    @Test
+    fun `formation motion timeline builds holds and retracts vector strokes cleanly`() {
+        assertEquals(5400, FormationMotionMath.MASTER_DURATION_MS)
+
+        // Rest before 0.04 and after 0.92
+        assertEquals(0f, FormationMotionMath.boundaryRingArc(0.02f).second, 0.001f)
+        assertEquals(0f, FormationMotionMath.boundaryRingArc(0.95f).second, 0.001f)
+
+        // Full ring held through active window 0.24..0.78
+        val (midStart, midSweep) = FormationMotionMath.boundaryRingArc(0.50f)
+        assertEquals(-90f, midStart, 0.001f)
+        assertEquals(360f, midSweep, 0.001f)
+
+        // Retract phase sweeps clockwise off (start advances, sweep shrinks)
+        val (retStart, retSweep) = FormationMotionMath.boundaryRingArc(0.85f)
+        assertTrue(retStart > -90f)
+        assertTrue(retSweep in 1f..359f)
+
+        // Vector stroke construction -> hold -> clean retraction
+        assertEquals(0f, FormationMotionMath.strokeLifecycle(0.05f, 0.08f, 0.24f, 0.76f, 0.89f), 0.001f)
+        assertEquals(1f, FormationMotionMath.strokeLifecycle(0.50f, 0.08f, 0.24f, 0.76f, 0.89f), 0.001f)
+        assertEquals(0f, FormationMotionMath.strokeLifecycle(0.92f, 0.08f, 0.24f, 0.76f, 0.89f), 0.001f)
+
+        // EQ bars rest at 0 before formation & after retraction, active in 0.28..0.76
+        for (bar in 0..3) {
+            assertEquals(0f, FormationMotionMath.eqBarLevel(0.10f, bar), 0.001f)
+            assertEquals(0f, FormationMotionMath.eqBarLevel(0.90f, bar), 0.001f)
+            val activeLevel = FormationMotionMath.eqBarLevel(0.45f, bar)
+            assertTrue("EQ bar $bar should stay within 0..1", activeLevel in 0.1f..1f)
+            assertTrue("EQ bar $bar should rest cleanly at SETTLED_T", FormationMotionMath.eqBarLevel(FormationMotionMath.SETTLED_T, bar) in 0.3f..1f)
+        }
+
+        // Single-play open settles cleanly at SETTLED_T with complete ring & strokes
+        assertEquals(360f, FormationMotionMath.boundaryRingArc(FormationMotionMath.SETTLED_T).second, 0.001f)
+        assertEquals(1f, FormationMotionMath.strokeLifecycle(FormationMotionMath.SETTLED_T, 0.08f, 0.24f, 0.76f, 0.89f), 0.001f)
+        assertEquals(1f, FormationMotionMath.frameEntranceAmount(FormationMotionMath.SETTLED_T), 0.001f)
     }
 }

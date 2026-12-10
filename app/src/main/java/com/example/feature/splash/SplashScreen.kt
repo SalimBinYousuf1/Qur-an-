@@ -273,8 +273,22 @@ fun SplashScreen(
                     goldColor = OrnamentGoldDark
                 )
 
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.developed_by_text),
+                    style = QuranTypographyTokens.Caption.copy(
+                        fontFamily = InterFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = SplashSubtitleInk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("splash_developer_credit")
+                )
+
                 if (integrityError) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.splash_integrity_error),
                         style = QuranTypographyTokens.Caption,
@@ -289,7 +303,7 @@ fun SplashScreen(
                         )
                     }
                 } else if (showPreparingNote) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.splash_preparing),
                         style = QuranTypographyTokens.Caption,
@@ -297,7 +311,7 @@ fun SplashScreen(
                         textAlign = TextAlign.Center
                     )
                 } else {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
         }

@@ -12,6 +12,8 @@ import android.view.WindowManager
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -45,8 +47,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,12 +57,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,7 +91,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -149,7 +151,6 @@ import com.example.ui.theme.PaperLight
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.ReaderNightNeutral
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -248,28 +249,14 @@ fun ReaderScreen(
     val barDivider = if (isNight) Color(0xFF2E3543) else colors.divider
     val isArabic = state.settings.language == "ar"
     val activeScript = state.settings.arabicScript
-
-    val pagerState = rememberPagerState(
-        initialPage = (state.currentPage - 1).coerceIn(0, 603),
-        pageCount = { 604 }
-    )
-
-    // Sync external page jumps into pager
-    LaunchedEffect(state.currentPage) {
-        val target = (state.currentPage - 1).coerceIn(0, 603)
-        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-            pagerState.scrollToPage(target)
-        }
+    val activeHighlightGlobal = if (audioState.isActive) {
+        audioState.currentAyahGlobalIndex
+    } else {
+        state.selectedAyah?.ayah?.globalIndex
     }
+    val hdVersion by container.hdPageManager.cachedVersion.collectAsStateWithLifecycle()
 
-    // Notify ViewModel when pager settles on a new page
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
-            .distinctUntilChanged()
-            .collect { zeroBased ->
-                viewModel.onPageSelected(zeroBased + 1)
-            }
-    }
+    val isAnyZoomed = state.settings.readingMode == ReadingMode.MUSHAF && zoomedPage != null
 
     Scaffold(
         containerColor = if (isNight) ReaderNightNeutral else Color.Transparent,
@@ -282,80 +269,83 @@ fun ReaderScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             // Main Reading Content
             if (state.settings.readingMode == ReadingMode.MUSHAF) {
-                val isAnyZoomed = zoomedPage != null
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = if (isAnyZoomed) 0.dp else 6.dp)
+                        .then(
+                            if (isAnyZoomed) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .padding(
+                                        start = 6.dp,
+                                        end = 6.dp,
+                                        top = if (state.barsVisible) 58.dp else 4.dp,
+                                        bottom = if (state.barsVisible) 114.dp else 46.dp
+                                    )
+                            }
+                        )
                 ) {
                     val isWideViewport = maxWidth > maxHeight
                     val isLandscapeTwoPage = state.settings.twoPageLandscape && isWideViewport
+                    val pageTurnSignature = remember(activeScript, isNight, activeHighlightGlobal, hdVersion) {
+                        listOf(activeScript, isNight, activeHighlightGlobal, hdVersion)
+                    }
                     if (isLandscapeTwoPage) {
-                        val spreadPagerState = rememberPagerState(
-                            initialPage = ((state.currentPage - 1) / 2).coerceIn(0, 301),
-                            pageCount = { 302 }
-                        )
-                        LaunchedEffect(state.currentPage) {
-                            val targetSpread = ((state.currentPage - 1) / 2).coerceIn(0, 301)
-                            if (spreadPagerState.currentPage != targetSpread && !spreadPagerState.isScrollInProgress) {
-                                spreadPagerState.scrollToPage(targetSpread)
+                        val activeSpreadIdx = ((state.currentPage - 1) / 2).coerceIn(0, 301)
+                        RealPageTurnSpreadBook(
+                            currentSpreadIdx = activeSpreadIdx,
+                            maxSpreadIdx = 301,
+                            isZoomed = isAnyZoomed,
+                            isNight = isNight,
+                            refreshSignature = pageTurnSignature,
+                            onSpreadCommitted = { spreadIdx ->
+                                val firstInSpread = (spreadIdx * 2 + 1).coerceIn(1, 604)
+                                viewModel.onPageSelected(firstInSpread)
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("mushaf_spread_pager")
+                        ) { spreadIdx ->
+                            val rightPage = (spreadIdx * 2 + 1).coerceIn(1, 604)
+                            val leftPage = (rightPage + 1).coerceAtMost(604)
+                            val rightBoxes = when (rightPage) {
+                                state.currentPage -> state.pageBoxes
+                                state.companionPage -> state.companionPageBoxes
+                                else -> emptyList()
                             }
-                        }
-                        LaunchedEffect(spreadPagerState) {
-                            snapshotFlow { spreadPagerState.settledPage }
-                                .distinctUntilChanged()
-                                .collect { spreadIdx ->
-                                    val firstInSpread = spreadIdx * 2 + 1
-                                    if ((state.currentPage - 1) / 2 != spreadIdx) {
-                                        viewModel.onPageSelected(firstInSpread)
-                                    }
-                                }
-                        }
-                        // Force RTL on HorizontalPager so Mushaf turns pages right-to-left like Arabic/Urdu books (L-to-R drag advances forward)
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            HorizontalPager(
-                                state = spreadPagerState,
-                                userScrollEnabled = !isAnyZoomed,
-                                beyondViewportPageCount = 1,
-                                modifier = Modifier.fillMaxSize()
-                            ) { spreadIdx ->
-                                val rightPage = (spreadIdx * 2 + 1).coerceIn(1, 604)
-                                val leftPage = (rightPage + 1).coerceAtMost(604)
-                                val rightBoxes = when (rightPage) {
-                                    state.currentPage -> state.pageBoxes
-                                    state.companionPage -> state.companionPageBoxes
-                                    else -> emptyList()
-                                }
-                                val leftBoxes = when (leftPage) {
-                                    state.currentPage -> state.pageBoxes
-                                    state.companionPage -> state.companionPageBoxes
-                                    else -> emptyList()
-                                }
-                                val rightAyahs = when (rightPage) {
-                                    state.currentPage -> state.pageAyahs
-                                    state.companionPage -> state.companionPageAyahs
-                                    else -> emptyList()
-                                }
-                                val leftAyahs = when (leftPage) {
-                                    state.currentPage -> state.pageAyahs
-                                    state.companionPage -> state.companionPageAyahs
-                                    else -> emptyList()
-                                }
-                                val rightScriptTexts = when (rightPage) {
-                                    state.currentPage -> state.pageScriptTexts
-                                    state.companionPage -> state.companionScriptTexts
-                                    else -> emptyMap()
-                                }
-                                val leftScriptTexts = when (leftPage) {
-                                    state.currentPage -> state.pageScriptTexts
-                                    state.companionPage -> state.companionScriptTexts
-                                    else -> emptyMap()
-                                }
-                                val leftIsZoomed = zoomedPage == leftPage
-                                val rightIsZoomed = zoomedPage == rightPage && leftPage != rightPage
-                                val spreadZoomed = leftIsZoomed || rightIsZoomed
-                                val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            val leftBoxes = when (leftPage) {
+                                state.currentPage -> state.pageBoxes
+                                state.companionPage -> state.companionPageBoxes
+                                else -> emptyList()
+                            }
+                            val rightAyahs = when (rightPage) {
+                                state.currentPage -> state.pageAyahs
+                                state.companionPage -> state.companionPageAyahs
+                                else -> emptyList()
+                            }
+                            val leftAyahs = when (leftPage) {
+                                state.currentPage -> state.pageAyahs
+                                state.companionPage -> state.companionPageAyahs
+                                else -> emptyList()
+                            }
+                            val rightScriptTexts = when (rightPage) {
+                                state.currentPage -> state.pageScriptTexts
+                                state.companionPage -> state.companionScriptTexts
+                                else -> emptyMap()
+                            }
+                            val leftScriptTexts = when (leftPage) {
+                                state.currentPage -> state.pageScriptTexts
+                                state.companionPage -> state.companionScriptTexts
+                                else -> emptyMap()
+                            }
+                            val leftIsZoomed = zoomedPage == leftPage
+                            val rightIsZoomed = zoomedPage == rightPage && leftPage != rightPage
+                            val spreadZoomed = leftIsZoomed || rightIsZoomed
+                            val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -435,73 +425,76 @@ fun ReaderScreen(
                                         }
                                     }
                                 }
-                                }
                             }
                         }
                     } else {
-                        // Force RTL on HorizontalPager so dragging Left-to-Right advances to next Mushaf page (Arabic/Urdu reading flow)
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = !isAnyZoomed,
-                                beyondViewportPageCount = 1,
+                        RealPageTurnSingleBook(
+                            currentPage = state.currentPage,
+                            minPage = 1,
+                            maxPage = 604,
+                            isZoomed = isAnyZoomed,
+                            isNight = isNight,
+                            refreshSignature = pageTurnSignature,
+                            onPageCommitted = { committedPage ->
+                                viewModel.onPageSelected(committedPage)
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("mushaf_pager")
+                        ) { pg ->
+                            val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
+                            val initialAyahs = if (pg == state.currentPage) state.pageAyahs else emptyList()
+                            val initialScripts = if (pg == state.currentPage) state.pageScriptTexts else emptyMap()
+                            val highlighted = when {
+                                state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
+                                audioState.isActive -> audioState.currentAyahGlobalIndex
+                                else -> null
+                            }
+                            val pageIsZoomed = zoomedPage == pg
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .testTag("mushaf_pager")
-                            ) { index ->
-                                val pg = index + 1
-                                val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
-                                val initialAyahs = if (pg == state.currentPage) state.pageAyahs else emptyList()
-                                val initialScripts = if (pg == state.currentPage) state.pageScriptTexts else emptyMap()
-                                val highlighted = when {
-                                    state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
-                                    audioState.isActive -> audioState.currentAyahGlobalIndex
-                                    else -> null
+                                    .padding(
+                                        horizontal = if (pageIsZoomed) 0.dp else 2.dp,
+                                        vertical = if (pageIsZoomed) 0.dp else 4.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val pageAspect = 1024f / 1656f
+                                val fitsByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > pageAspect
+                                val pageCardModifier = when {
+                                    pageIsZoomed -> Modifier.fillMaxSize()
+                                    fitsByHeight -> Modifier.fillMaxHeight()
+                                    else -> Modifier.fillMaxWidth()
                                 }
-                                val pageIsZoomed = zoomedPage == pg
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(
-                                            horizontal = if (pageIsZoomed) 0.dp else 2.dp,
-                                            vertical = if (pageIsZoomed) 0.dp else 6.dp
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    val pageCardModifier = when {
-                                        pageIsZoomed -> Modifier.fillMaxSize()
-                                        isWideViewport -> Modifier.fillMaxHeight()
-                                        else -> Modifier.fillMaxWidth()
-                                    }
-                                    MushafPageCard(
-                                        page = pg,
-                                        script = activeScript,
-                                        boxes = boxes,
-                                        allSurahs = state.allSurahs,
-                                        initialAyahs = initialAyahs,
-                                        initialScriptTexts = initialScripts,
-                                        onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                        highlightedAyahGlobal = highlighted,
-                                        isNight = isNight,
-                                        isArabicUi = isArabic,
-                                        hdPageManager = container.hdPageManager,
-                                        onToggleBars = { viewModel.toggleBars() },
-                                        onTapPageNormalized = { nx, ny ->
-                                            if (!viewModel.selectAyahByTap(nx, ny)) {
-                                                viewModel.toggleBars()
-                                            }
-                                        },
-                                        onLongPressNormalized = { nx, ny ->
-                                            viewModel.selectAyahByTap(nx, ny)
-                                        },
-                                        onSelectAyah = { viewModel.selectAyah(it) },
-                                        onZoomStateChanged = { zoomed ->
-                                            if (zoomed) zoomedPage = pg
-                                            else if (zoomedPage == pg) zoomedPage = null
-                                        },
-                                        modifier = pageCardModifier
-                                    )
-                                }
+                                MushafPageCard(
+                                    page = pg,
+                                    script = activeScript,
+                                    boxes = boxes,
+                                    allSurahs = state.allSurahs,
+                                    initialAyahs = initialAyahs,
+                                    initialScriptTexts = initialScripts,
+                                    onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
+                                    highlightedAyahGlobal = highlighted,
+                                    isNight = isNight,
+                                    isArabicUi = isArabic,
+                                    hdPageManager = container.hdPageManager,
+                                    onToggleBars = { viewModel.toggleBars() },
+                                    onTapPageNormalized = { nx, ny ->
+                                        if (!viewModel.selectAyahByTap(nx, ny)) {
+                                            viewModel.toggleBars()
+                                        }
+                                    },
+                                    onLongPressNormalized = { nx, ny ->
+                                        viewModel.selectAyahByTap(nx, ny)
+                                    },
+                                    onSelectAyah = { viewModel.selectAyah(it) },
+                                    onZoomStateChanged = { zoomed ->
+                                        if (zoomed) zoomedPage = pg
+                                        else if (zoomedPage == pg) zoomedPage = null
+                                    },
+                                    modifier = pageCardModifier
+                                )
                             }
                         }
                     }
@@ -541,7 +534,7 @@ fun ReaderScreen(
 
             // Bottom center page trigger + hold-to-open 5-number mini rotary arc dial
             val dialBottomPadding by animateDpAsState(
-                targetValue = if (state.isFocusLocked) 16.dp else 92.dp,
+                targetValue = if (state.isFocusLocked) 2.dp else 74.dp,
                 label = "dial_bottom_pad"
             )
             AnimatedVisibility(
@@ -564,30 +557,6 @@ fun ReaderScreen(
                     },
                     isNight = isNight,
                     isArabic = isArabic
-                )
-            }
-
-            // Floating Unlock button when Focus Lock hides the top header & bottom tabs
-            AnimatedVisibility(
-                visible = state.isFocusLocked,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp, end = 12.dp)
-            ) {
-                val redLockColor = if (isNight || colors.isDark) Color(0xFFFF5252) else Color(0xFFE53935)
-                CircleIconButton(
-                    icon = Icons.Outlined.Lock,
-                    contentDescription = stringResource(R.string.reader_unlock_focus),
-                    onClick = { viewModel.setFocusLocked(false) },
-                    containerColor = barBg.copy(alpha = 0.94f),
-                    iconTint = redLockColor,
-                    borderColor = redLockColor.copy(alpha = 0.72f),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("reader_unlock_button")
                 )
             }
 
@@ -697,13 +666,14 @@ fun ReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
             ) {
                 val dockFill = barBg
-                val isNeuDock = !colors.isRainGlass && !colors.isClassic && !isNight
+                val isNeuDock = !colors.isAtmospheric && !colors.isClassic && !isNight
                 val dockBorderStroke = when {
                     isNight -> BorderStroke(0.85.dp, barDivider)
                     colors.isRainGlass -> BorderStroke(0.85.dp, Color(0x528BB8F0))
+                    colors.isDayNight -> BorderStroke(0.85.dp, colors.divider)
                     colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
                     else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                 }
@@ -712,7 +682,7 @@ fun ReaderScreen(
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .then(
-                            if ((colors.isRainGlass || colors.isClassic) && !isNight) {
+                            if ((colors.isAtmospheric || colors.isClassic) && !isNight) {
                                 Modifier
                             } else {
                                 Modifier.neumorphicExtruded(
@@ -740,11 +710,11 @@ fun ReaderScreen(
                                 .then(
                                     when {
                                         isNeuDock -> Modifier.background(neumorphicFaceBrush(colors, dockFill))
-                                        colors.isRainGlass && !isNight -> Modifier
+                                        colors.isAtmospheric && !isNight -> Modifier
                                         else -> Modifier.background(dockFill)
                                     }
                                 )
-                                .height(70.dp)
+                                .height(64.dp)
                                 .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -767,15 +737,6 @@ fun ReaderScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("reader_rotate_button")
-                            )
-                            ReaderBottomAction(
-                                icon = Icons.Outlined.LockOpen,
-                                label = stringResource(R.string.reader_lock_short),
-                                tint = colors.primary,
-                                onClick = { viewModel.setFocusLocked(true) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("reader_lock_button")
                             )
                             ReaderBottomAction(
                                 icon = Icons.Outlined.Search,
@@ -855,6 +816,79 @@ fun ReaderScreen(
                                     .testTag("reader_bottom_more_button")
                             )
                         }
+                    }
+                }
+            }
+
+            // Floating Reading Mode Eye button matching PageDialTriggerSize (36.dp visual circle inside 48.dp touch box),
+            // sitting strictly above the 70.dp dock pill (top at 70.dp) when unlocked or in the bottom-right margin when locked,
+            // and fading out whenever user zooms so Mushaf text is never obscured underneath.
+            val readingModeBottomPad by animateDpAsState(
+                targetValue = if (state.isFocusLocked) 0.dp else 72.dp,
+                label = "reading_mode_bottom_pad"
+            )
+            val eyeZoomAlpha by animateFloatAsState(
+                targetValue = if (isAnyZoomed) 0f else 1f,
+                animationSpec = tween(durationMillis = 220),
+                label = "reading_mode_eye_zoom_alpha"
+            )
+            AnimatedVisibility(
+                visible = state.barsVisible || state.isFocusLocked,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 8.dp, bottom = readingModeBottomPad)
+            ) {
+                val activeGreenColor = if (isNight || colors.isDark) Color(0xFF34D399) else Color(0xFF1B8E5A)
+                val eyeTint = if (state.isFocusLocked) activeGreenColor else colors.primary
+                val eyeBorder = if (state.isFocusLocked) {
+                    activeGreenColor.copy(alpha = 0.85f)
+                } else {
+                    colors.primary.copy(alpha = 0.55f)
+                }
+                val eyeFill = if (state.isFocusLocked) {
+                    activeGreenColor.copy(alpha = if (isNight || colors.isDark) 0.18f else 0.12f)
+                } else {
+                    barBg.copy(alpha = 0.96f)
+                }
+                val eyeDesc = stringResource(
+                    if (state.isFocusLocked) R.string.reader_unlock_focus else R.string.reader_lock_focus
+                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer { alpha = eyeZoomAlpha }
+                        .clip(CircleShape)
+                        .then(
+                            if (!isAnyZoomed) {
+                                Modifier.clickable(
+                                    onClickLabel = eyeDesc,
+                                    onClick = { viewModel.setFocusLocked(!state.isFocusLocked) }
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag(if (state.isFocusLocked) "reader_unlock_button" else "reader_lock_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(PageDialTriggerSize)
+                            .clip(CircleShape)
+                            .background(if (state.isFocusLocked) barBg.copy(alpha = 0.96f) else eyeFill)
+                            .background(if (state.isFocusLocked) eyeFill else Color.Transparent)
+                            .border(1.dp, eyeBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (state.isFocusLocked) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = eyeDesc,
+                            tint = eyeTint,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -1118,10 +1152,10 @@ private fun MushafPageCard(
         isNight && isZoomed -> ReaderNightNeutral
         else -> PaperLight
     }
-    val frameModifier = if (isZoomed) {
-        Modifier.fillMaxSize()
-    } else {
-        Modifier
+    val frameModifier = when {
+        isZoomed -> Modifier.fillMaxSize()
+        script != ArabicScript.UTHMANI -> Modifier.aspectRatio(1024f / 1656f)
+        else -> Modifier
             .aspectRatio(1024f / 1656f)
             .border(1.2.dp, GoldAccent.copy(alpha = 0.65f))
             .padding(2.dp)
@@ -1139,6 +1173,49 @@ private fun MushafPageCard(
     }
 
     val usingScriptHdPng = script != ArabicScript.UTHMANI && hdFile != null && scriptHdBoxes != null
+    val fallbackAssetReq = if (script == ArabicScript.UTHMANI) {
+        remember(page, retryTick) {
+            ImageRequest.Builder(context)
+                .data(assetUri)
+                .size(coil.size.Size.ORIGINAL)
+                .precision(Precision.EXACT)
+                .allowHardware(false)
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                .crossfade(false)
+                .build()
+        }
+    } else null
+    val hdRequest = remember(hdFile?.absolutePath) {
+        hdFile?.let { file ->
+            ImageRequest.Builder(context)
+                .data(file)
+                .size(coil.size.Size.ORIGINAL)
+                .precision(Precision.EXACT)
+                .allowHardware(false)
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                .crossfade(false)
+                .build()
+        }
+    }
+    val assetPainter = fallbackAssetReq?.let { req ->
+        rememberAsyncImagePainter(
+            model = req,
+            filterQuality = FilterQuality.High
+        )
+    }
+    val hdPainter = hdRequest?.let { req ->
+        rememberAsyncImagePainter(
+            model = req,
+            filterQuality = FilterQuality.High
+        )
+    }
+    val activePainter = if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
+        when {
+            hdPainter != null && (script != ArabicScript.UTHMANI || hdPainter.state is AsyncImagePainter.State.Success) -> hdPainter
+            assetPainter != null -> assetPainter
+            else -> hdPainter
+        }
+    } else null
 
     Box(
         modifier = modifier
@@ -1146,15 +1223,29 @@ private fun MushafPageCard(
             .clipToBounds()
             .background(outerPaperColor)
             .onSizeChanged { boxSize = it }
-            .pointerInput(page, script, usingScriptHdPng) {
+            .pointerInput(page, script, usingScriptHdPng, activePainter) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         if (boxSize.width > 0 && boxSize.height > 0) {
                             val localUnscaled = toUnscaledOffset(tapOffset)
                             if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
-                                val nx = (localUnscaled.x / boxSize.width.toFloat()).coerceIn(0f, 1f)
-                                val ny = (localUnscaled.y / boxSize.height.toFloat()).coerceIn(0f, 1f)
-                                onTapPageNormalized(nx, ny)
+                                val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                                val fitted = computeFittedPageRect(
+                                    containerWidth = boxSize.width.toFloat(),
+                                    containerHeight = boxSize.height.toFloat(),
+                                    intrinsicWidth = intr.width,
+                                    intrinsicHeight = intr.height
+                                )
+                                if (fitted.width > 1f && fitted.height > 1f &&
+                                    localUnscaled.x in fitted.left..fitted.right &&
+                                    localUnscaled.y in fitted.top..fitted.bottom
+                                ) {
+                                    val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
+                                    val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
+                                    onTapPageNormalized(nx, ny)
+                                } else {
+                                    onToggleBars()
+                                }
                             } else {
                                 val hitAyah = hitTester.findAyahAtRootOffset(localUnscaled)
                                 if (hitAyah != null) {
@@ -1179,9 +1270,21 @@ private fun MushafPageCard(
                         if (boxSize.width > 0 && boxSize.height > 0) {
                             val localUnscaled = toUnscaledOffset(tapOffset)
                             if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
-                                val nx = (localUnscaled.x / boxSize.width.toFloat()).coerceIn(0f, 1f)
-                                val ny = (localUnscaled.y / boxSize.height.toFloat()).coerceIn(0f, 1f)
-                                onLongPressNormalized(nx, ny)
+                                val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                                val fitted = computeFittedPageRect(
+                                    containerWidth = boxSize.width.toFloat(),
+                                    containerHeight = boxSize.height.toFloat(),
+                                    intrinsicWidth = intr.width,
+                                    intrinsicHeight = intr.height
+                                )
+                                if (fitted.width > 1f && fitted.height > 1f &&
+                                    localUnscaled.x in fitted.left..fitted.right &&
+                                    localUnscaled.y in fitted.top..fitted.bottom
+                                ) {
+                                    val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
+                                    val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
+                                    onLongPressNormalized(nx, ny)
+                                }
                             } else {
                                 hitTester.findAyahAtRootOffset(localUnscaled)?.let(onSelectAyah)
                             }
@@ -1229,48 +1332,6 @@ private fun MushafPageCard(
                 }
         ) {
             if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
-                val fallbackAssetReq = if (script == ArabicScript.UTHMANI) {
-                    remember(page, retryTick) {
-                        ImageRequest.Builder(context)
-                            .data(assetUri)
-                            .size(coil.size.Size.ORIGINAL)
-                            .precision(Precision.EXACT)
-                            .allowHardware(false)
-                            .bitmapConfig(Bitmap.Config.ARGB_8888)
-                            .crossfade(false)
-                            .build()
-                    }
-                } else null
-                val hdRequest = remember(hdFile?.absolutePath) {
-                    hdFile?.let { file ->
-                        ImageRequest.Builder(context)
-                            .data(file)
-                            .size(coil.size.Size.ORIGINAL)
-                            .precision(Precision.EXACT)
-                            .allowHardware(false)
-                            .bitmapConfig(Bitmap.Config.ARGB_8888)
-                            .crossfade(false)
-                            .build()
-                    }
-                }
-                val assetPainter = fallbackAssetReq?.let { req ->
-                    rememberAsyncImagePainter(
-                        model = req,
-                        filterQuality = FilterQuality.High
-                    )
-                }
-                val hdPainter = hdRequest?.let { req ->
-                    rememberAsyncImagePainter(
-                        model = req,
-                        filterQuality = FilterQuality.High
-                    )
-                }
-                val activePainter = when {
-                    hdPainter != null && (script != ArabicScript.UTHMANI || hdPainter.state is AsyncImagePainter.State.Success) -> hdPainter
-                    assetPainter != null -> assetPainter
-                    else -> hdPainter
-                }
-
                 if (activePainter == null || activePainter.state is AsyncImagePainter.State.Error) {
                     Column(
                         modifier = Modifier
@@ -1306,17 +1367,28 @@ private fun MushafPageCard(
                     )
                 }
 
-                // Ayah highlight overlay from verified or script HD ayah_box coordinates
+                // Ayah highlight overlay mapped to exact ContentScale.Fit page bounds
                 val effectiveBoxes = if (script == ArabicScript.UTHMANI) boxes else (scriptHdBoxes ?: emptyList())
                 if (highlightedAyahGlobal != null && effectiveBoxes.isNotEmpty()) {
                     val activeBoxes = effectiveBoxes.filter { it.ayahGlobalIndex == highlightedAyahGlobal }
                     if (activeBoxes.isNotEmpty()) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                            val fitted = computeFittedPageRect(
+                                containerWidth = size.width,
+                                containerHeight = size.height,
+                                intrinsicWidth = intr.width,
+                                intrinsicHeight = intr.height
+                            )
                             activeBoxes.forEach { box ->
-                                drawRect(
+                                drawRoundRect(
                                     color = AyahHighlightColor,
-                                    topLeft = Offset(box.x * size.width, box.y * size.height),
-                                    size = Size(box.width * size.width, box.height * size.height)
+                                    topLeft = Offset(
+                                        fitted.left + box.x * fitted.width,
+                                        fitted.top + box.y * fitted.height
+                                    ),
+                                    size = Size(box.width * fitted.width, box.height * fitted.height),
+                                    cornerRadius = CornerRadius(6f, 6f)
                                 )
                             }
                         }
@@ -1379,12 +1451,20 @@ private fun TextModeReaderContent(
             colors = listOf(Color(0xC2070B12), Color(0xCC070B12))
         )
     }
+    val dayNightTextBackdrop = remember(colors.isDark) {
+        if (colors.isDark) {
+            Brush.verticalGradient(listOf(Color(0xBC081022), Color(0xCC060C1A)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xDDF7FBFF), Color(0xEAEAF4FD)))
+        }
+    }
     Box(
         modifier = modifier
             .then(
                 when {
                     isNight -> Modifier.background(paperBg)
                     colors.isRainGlass -> Modifier.background(rainTextBackdrop)
+                    colors.isDayNight -> Modifier.background(dayNightTextBackdrop)
                     else -> Modifier.background(appBackdropBrush())
                 }
             ),
@@ -1561,6 +1641,23 @@ private fun TextModeReaderContent(
         }
     }
     }
+}
+
+internal fun computeFittedPageRect(
+    containerWidth: Float,
+    containerHeight: Float,
+    intrinsicWidth: Float,
+    intrinsicHeight: Float
+): Rect {
+    if (containerWidth <= 0f || containerHeight <= 0f) return Rect.Zero
+    val srcW = if (intrinsicWidth.isFinite() && intrinsicWidth > 1f) intrinsicWidth else 1024f
+    val srcH = if (intrinsicHeight.isFinite() && intrinsicHeight > 1f) intrinsicHeight else 1656f
+    val imgScale = minOf(containerWidth / srcW, containerHeight / srcH)
+    val dstW = srcW * imgScale
+    val dstH = srcH * imgScale
+    val left = (containerWidth - dstW) / 2f
+    val top = (containerHeight - dstH) / 2f
+    return Rect(left, top, left + dstW, top + dstH)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

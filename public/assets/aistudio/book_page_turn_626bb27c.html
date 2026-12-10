@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Book — Realistic Page Turn</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0907; font-family: Georgia, "Times New Roman", serif; }
+    canvas#book { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas#book:active { cursor: grabbing; }
+    .hud {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+      color: #d8c7a6; font-size: 13px; letter-spacing: .02em;
+      background: linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,0));
+      pointer-events: none;
+      text-shadow: 0 1px 3px rgba(0,0,0,.8);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="book"></canvas>
+  <div class="hud">
+    <span id="pages">Page —</span>
+    <span>Drag, tap, swipe, or use ← →</span>
+  </div>
+
+  <script>
+    // ================= Content =================
+    // Public-domain text (Thoreau, Walden, 1854). Each page shows a different slice of it.
+    const PASSAGE = "I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived. I did not wish to live what was not life, living is so dear; nor did I wish to practise resignation, unless it was quite necessary. I wanted to live deep and suck out all the marrow of life, to live so sturdily and Spartan-like as to put to rout all that was not life, to cut a broad swath and shave close, to drive life into a corner, and reduce it to its lowest terms, and, if it proved to be mean, why then to get the whole and genuine meanness of it, and publish its meanness to the world; or if it were sublime, to know it by experience, and be able to give a true account of it in my next excursion.";
+    const WORDS = PASSAGE.split(/\s+/);
+    const N = 24;            // number of leaves in the book (48 pages)
+
+    function rng(a) {
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // Paper page as a canvas: paper fibres, gutter shading, real text, page number
+    function pageCanvas(num, recto) {
+      const c = document.createElement("canvas");
+      c.width = 720; c.height = 1000;
+      const x = c.getContext("2d");
+      x.fillStyle = "#f2ebd9";
+      x.fillRect(0, 0, 720, 1000);
+      const R = rng(num * 31 + 7);
+      for (let i = 0; i < 2600; i++) {
+        x.fillStyle = `rgba(90,70,40,${(R() * 0.05).toFixed(3)})`;
+        x.fillRect(R() * 720, R() * 1000, 1 + R() * 2, 1);
+      }
+      const g = x.createLinearGradient(recto ? 0 : 720, 0, recto ? 120 : 600, 0);
+      g.addColorStop(0, "rgba(60,40,20,0.22)");
+      g.addColorStop(1, "rgba(60,40,20,0)");
+      x.fillStyle = g;
+      x.fillRect(0, 0, 720, 1000);
+
+      if (num < 0 || num >= N * 2) return c; // blank leaf
+
+      x.font = "25px Georgia, 'Times New Roman', serif";
+      x.fillStyle = "#2a2118";
+      x.textAlign = "left";
+      const left = recto ? 120 : 80;
+      const right = recto ? 80 : 120;
+      const maxW = 720 - left - right;
+      let wi = (num * 97) % WORDS.length;
+      let y = 130;
+      let line = "";
+      while (y < 900) {
+        const test = line ? line + " " + WORDS[wi] : WORDS[wi];
+        if (x.measureText(test).width > maxW) {
+          x.fillText(line, left, y);
+          y += 39;
+          line = WORDS[wi];
+        } else {
+          line = test;
+        }
+        wi = (wi + 1) % WORDS.length;
+      }
+      x.font = "18px Georgia, serif";
+      x.textAlign = "center";
+      x.fillText(String(num + 1), 360, 960);
+      return c;
+    }
+
+    // ================= WebGL =================
+    const canvas = document.getElementById("book");
+    const gl = canvas.getContext("webgl2", { antialias: true });
+
+    function compile(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    function program(vsSrc, fsSrc) {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    // Base layer: cover, desk, both static pages, gutter and cast shadow from the turning leaf
+    const baseVS = `#version 300 es
+    in vec2 aPos;
+    uniform vec2 uRes;
+    out vec2 vp;
+    void main() {
+      gl_Position = vec4(aPos, 0.0, 1.0);
+      vp = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5) * uRes;
+    }`;
+
+    const baseFS = `#version 300 es
+    precision highp float;
+    in vec2 vp;
+    out vec4 o;
+    uniform vec2 uRes;
+    uniform float uSpine, uCY, uPW, uPH;
+    uniform sampler2D uTL, uTR;
+    uniform float uEdge, uShadow;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+
+    void main() {
+      vec2 p = vp;
+      float top = uCY - uPH * 0.5, bot = uCY + uPH * 0.5;
+      float lx = uSpine - uPW, rx = uSpine + uPW;
+      vec3 col;
+
+      if (p.x > lx && p.x < rx && p.y > top && p.y < bot) {
+        float v = (p.y - top) / uPH;
+        if (p.x < uSpine) {
+          col = texture(uTL, vec2((p.x - lx) / uPW, 1.0 - v)).rgb;
+        } else {
+          col = texture(uTR, vec2((p.x - uSpine) / uPW, 1.0 - v)).rgb;
+        }
+        // Gutter: paper sinks into the binding
+        float dg = (p.x - uSpine) / uPW;
+        col *= 1.0 - 0.30 * exp(-dg * dg * 60.0);
+        // Shadow of the lifted leaf falls on the page beneath it
+        float den = uSpine - uEdge;
+        if (uShadow > 0.0 && abs(den) > 1.0) {
+          float t = (p.x - uEdge) / den;
+          if (t >= 0.0 && t <= 1.0) col *= 1.0 - uShadow * exp(-t * 2.6);
+        }
+        // Page-stack edges at the outer margins
+        float ed = min(p.x - lx, rx - p.x);
+        if (ed < 8.0) col *= mix(0.84, 1.0, step(0.5, fract(ed * 0.5)));
+        col *= 0.97 + 0.04 * (1.0 - v);
+      } else {
+        float cl = lx - 22.0, cr = rx + 22.0, ct = top - 22.0, cb = bot + 22.0;
+        if (p.x > cl && p.x < cr && p.y > ct && p.y < cb) {
+          // Leather cover
+          col = vec3(0.30, 0.16, 0.09) * (0.85 + 0.3 * vnoise(p * 0.35));
+          float e = min(min(p.x - cl, cr - p.x), min(p.y - ct, cb - p.y));
+          col *= 0.7 + 0.3 * smoothstep(0.0, 8.0, e);
+        } else {
+          // Desk surface with soft contact shadow under the book
+          col = vec3(0.20, 0.13, 0.08) * (0.85 + 0.25 * vnoise(vec2(p.x * 0.02, p.y * 0.4)));
+          float dx = max(max(cl - p.x, p.x - cr), 0.0);
+          float dy = max(max(ct - p.y, p.y - cb), 0.0);
+          float d = length(vec2(dx, dy));
+          col *= 1.0 - 0.5 * exp(-d / 26.0);
+        }
+      }
+      col *= 0.985 + 0.03 * vnoise(p * 1.3);
+      o = vec4(col, 1.0);
+    }`;
+
+    // Turning leaf: real two-sided lighting from its bent normals
+    const sheetVS = `#version 300 es
+    in vec2 aPos;
+    in vec2 aUV;
+    in vec2 aN;
+    out vec2 vUV;
+    out vec2 vN;
+    void main() {
+      gl_Position = vec4(aPos, 0.0, 1.0);
+      vUV = aUV;
+      vN = aN;
+    }`;
+
+    const sheetFS = `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    in vec2 vN;
+    out vec4 o;
+    uniform sampler2D uSF, uSB;
+    void main() {
+      float u = vUV.x, v = vUV.y;
+      vec3 N = vec3(vN.x, 0.0, vN.y);
+      vec3 L = normalize(vec3(-0.45, 0.0, 0.9));
+      vec3 col;
+      if (vN.y > 0.0) {
+        // Front (recto): spine on the image's left
+        col = texture(uSF, vec2(u, 1.0 - v)).rgb;
+        float d = max(0.0, dot(normalize(N), L));
+        col *= 0.62 + 0.42 * d;
+      } else {
+        // Back (verso): spine on the image's right, so mirror u
+        col = texture(uSB, vec2(1.0 - u, 1.0 - v)).rgb;
+        float d = max(0.0, dot(normalize(-N), L));
+        col *= (0.62 + 0.42 * d) * 0.96;
+      }
+      // Paper bends into the gutter, so darken near the spine
+      col *= mix(0.74, 1.0, smoothstep(0.0, 0.14, u));
+      o = vec4(col, 1.0);
+    }`;
+
+    const baseProg = program(baseVS, baseFS);
+    const sheetProg = program(sheetVS, sheetFS);
+
+    const uBase = {
+      res: gl.getUniformLocation(baseProg, "uRes"),
+      spine: gl.getUniformLocation(baseProg, "uSpine"),
+      cy: gl.getUniformLocation(baseProg, "uCY"),
+      pw: gl.getUniformLocation(baseProg, "uPW"),
+      ph: gl.getUniformLocation(baseProg, "uPH"),
+      edge: gl.getUniformLocation(baseProg, "uEdge"),
+      shadow: gl.getUniformLocation(baseProg, "uShadow"),
+      tl: gl.getUniformLocation(baseProg, "uTL"),
+      tr: gl.getUniformLocation(baseProg, "uTR")
+    };
+    const uSheet = {
+      sf: gl.getUniformLocation(sheetProg, "uSF"),
+      sb: gl.getUniformLocation(sheetProg, "uSB")
+    };
+    gl.useProgram(baseProg);
+    gl.uniform1i(uBase.tl, 0);
+    gl.uniform1i(uBase.tr, 1);
+    gl.useProgram(sheetProg);
+    gl.uniform1i(uSheet.sf, 2);
+    gl.uniform1i(uSheet.sb, 3);
+
+    const quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+    const SEG = 48;
+    const meshArr = new Float32Array((SEG + 1) * 2 * 6);
+    const meshBuf = gl.createBuffer();
+
+    function makeTex() {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    }
+    const TL = makeTex(), TR = makeTex(), SF = makeTex(), SB = makeTex();
+    const BLANK = pageCanvas(-1, true);
+
+    function upload(tex, src) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    }
+
+    // ================= Layout =================
+    let W = 1, H = 1, DPR = 1, spineX = 0, cy = 0, pageW = 0, pageH = 0;
+
+    function layout() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = Math.round(window.innerWidth * DPR);
+      H = Math.round(window.innerHeight * DPR);
+      canvas.width = W; canvas.height = H;
+      pageH = Math.min(H * 0.74, W * 0.62);
+      pageW = pageH * 0.72;
+      if (2 * pageW > W * 0.9) { pageW = W * 0.45; pageH = pageW / 0.72; }
+      spineX = W / 2;
+      cy = H / 2;
+    }
+    window.addEventListener("resize", layout);
+    layout();
+
+    // ================= Book state =================
+    let c = 0;           // number of leaves turned so far (0..N)
+    let sheet = null;    // { k, dir, p, settle }
+    let drag = null;
+    const hud = document.getElementById("pages");
+
+    function updateHud() {
+      const left = c === 0 ? "—" : String(2 * c);
+      const right = c >= N ? "—" : String(2 * c + 1);
+      hud.textContent = "Pages " + left + " · " + right;
+    }
+
+    function setIdle() {
+      upload(TL, c > 0 ? pageCanvas(2 * (c - 1) + 1, false) : BLANK);
+      upload(TR, c < N ? pageCanvas(2 * c, true) : BLANK);
+      updateHud();
+    }
+
+    function canStart(dir) { return dir > 0 ? c < N : c > 0; }
+
+    function startTurn(dir) {
+      const k = dir > 0 ? c : c - 1;
+      upload(SF, pageCanvas(2 * k, true));       // front of the turning leaf
+      upload(SB, pageCanvas(2 * k + 1, false));  // back of the turning leaf
+      upload(TL, k - 1 >= 0 ? pageCanvas(2 * (k - 1) + 1, false) : BLANK);
+      upload(TR, k + 1 < N ? pageCanvas(2 * (k + 1), true) : BLANK);
+      sheet = { k, dir, p: 0, settle: null };
+    }
+
+    function settle(target) {
+      const dur = Math.max(0.18, Math.abs(target - sheet.p) * 0.9);
+      sheet.settle = { from: sheet.p, to: target, t0: performance.now(), dur: dur * 1000 };
+    }
+
+    function finishTurn(committed) {
+      const dir = sheet.dir;
+      sheet = null;
+      if (committed) c += dir;
+      setIdle();
+    }
+
+    // ================= Paper mesh =================
+    // Leaf is a strip of arc-length s from the spine. The heading angle psi(s) is set by
+    // the turn angle, and the free edge lags behind, which creates the real curl.
+    function buildMesh(a, dir, kappa) {
+      const psi = new Array(SEG + 1);
+      for (let i = 0; i <= SEG; i++) psi[i] = a - dir * kappa * (i / SEG);
+      const X = new Array(SEG + 1), Z = new Array(SEG + 1);
+      X[0] = 0; Z[0] = 0;
+      const ds = 1 / SEG;
+      for (let i = 0; i < SEG; i++) {
+        const pm = (psi[i] + psi[i + 1]) * 0.5;
+        X[i + 1] = X[i] + Math.cos(pm) * ds;
+        Z[i + 1] = Z[i] + Math.sin(pm) * ds;
+      }
+      let edgeX = spineX;
+      for (let i = 0; i <= SEG; i++) {
+        const sc = 1 + Z[i] * 0.10;                 // lifted paper looks slightly closer
+        const sx = spineX + X[i] * pageW * sc;
+        const top = cy - 0.5 * pageH * sc - Z[i] * pageH * 0.18;
+        const bot = cy + 0.5 * pageH * sc - Z[i] * pageH * 0.18;
+        const nx = -Math.sin(psi[i]), nz = Math.cos(psi[i]);
+        const u = i / SEG;
+        let o = i * 12;
+        meshArr[o]     = sx / W * 2 - 1; meshArr[o + 1] = 1 - top / H * 2;
+        meshArr[o + 2] = u;              meshArr[o + 3] = 0;
+        meshArr[o + 4] = nx;             meshArr[o + 5] = nz;
+        o += 6;
+        meshArr[o]     = sx / W * 2 - 1; meshArr[o + 1] = 1 - bot / H * 2;
+        meshArr[o + 2] = u;              meshArr[o + 3] = 1;
+        meshArr[o + 4] = nx;             meshArr[o + 5] = nz;
+        if (i === SEG) edgeX = sx;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, meshArr, gl.DYNAMIC_DRAW);
+      return edgeX;
+    }
+
+    // ================= Drawing =================
+    function drawFrame() {
+      gl.viewport(0, 0, W, H);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      let edge = spineX, shadow = 0;
+      let meshReady = false;
+      if (sheet) {
+        const pe = sheet.p;
+        const a = sheet.dir > 0 ? Math.PI * pe : Math.PI * (1 - pe);
+        const kappa = 0.9 * Math.sin(Math.PI * pe);
+        edge = buildMesh(a, sheet.dir, kappa);
+        shadow = 0.55 * Math.sin(Math.PI * pe);
+        meshReady = true;
+      }
+
+      // Base layer
+      gl.useProgram(baseProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      const aBase = gl.getAttribLocation(baseProg, "aPos");
+      gl.enableVertexAttribArray(aBase);
+      gl.vertexAttribPointer(aBase, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform2f(uBase.res, W, H);
+      gl.uniform1f(uBase.spine, spineX);
+      gl.uniform1f(uBase.cy, cy);
+      gl.uniform1f(uBase.pw, pageW);
+      gl.uniform1f(uBase.ph, pageH);
+      gl.uniform1f(uBase.edge, edge);
+      gl.uniform1f(uBase.shadow, shadow);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TL);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TR);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Turning leaf
+      if (meshReady) {
+        gl.useProgram(sheetProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
+        const aP = gl.getAttribLocation(sheetProg, "aPos");
+        const aU = gl.getAttribLocation(sheetProg, "aUV");
+        const aN = gl.getAttribLocation(sheetProg, "aN");
+        gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(aU); gl.vertexAttribPointer(aU, 2, gl.FLOAT, false, 24, 8);
+        gl.enableVertexAttribArray(aN); gl.vertexAttribPointer(aN, 2, gl.FLOAT, false, 24, 16);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, SF);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, SB);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, (SEG + 1) * 2);
+      }
+    }
+
+    // ================= Animation loop =================
+    function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+    function frame(now) {
+      if (sheet && sheet.settle) {
+        const s = sheet.settle;
+        const t = Math.min(1, (now - s.t0) / s.dur);
+        sheet.p = s.from + (s.to - s.from) * easeInOut(t);
+        if (t >= 1) finishTurn(s.to === 1);
+      }
+      drawFrame();
+      requestAnimationFrame(frame);
+    }
+
+    // ================= Input =================
+    canvas.addEventListener("pointerdown", e => {
+      if (sheet) return;
+      const x = e.clientX * DPR;
+      const dir = x > spineX ? 1 : -1;
+      if (!canStart(dir)) return;
+      startTurn(dir);
+      drag = { dir, sx: x, lx: x, lt: performance.now(), moved: false, vel: 0 };
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener("pointermove", e => {
+      if (!drag || !sheet) return;
+      const x = e.clientX * DPR;
+      const t = performance.now();
+      const dx = x - drag.sx;
+      if (Math.abs(dx) > 6 * DPR) drag.moved = true;
+      const travel = drag.dir > 0 ? -dx : dx;   // positive means the leaf is progressing
+      sheet.p = Math.max(0, Math.min(1, travel / pageW));
+      const sgn = drag.dir > 0 ? -1 : 1;
+      drag.vel = sgn * (x - drag.lx) / Math.max(1, t - drag.lt) * 1000;
+      drag.lx = x; drag.lt = t;
+    });
+
+    function release() {
+      if (!drag || !sheet) { drag = null; return; }
+      const d = drag;
+      drag = null;
+      let target;
+      if (!d.moved) target = 1;                       // tap turns the leaf
+      else if (d.vel > pageW * 0.8) target = 1;      // fast swipe forward
+      else if (d.vel < -pageW * 0.8) target = 0;     // fast swipe back
+      else target = sheet.p > 0.5 ? 1 : 0;
+      settle(target);
+    }
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
+
+    window.addEventListener("keydown", e => {
+      if (sheet) return;
+      if (e.key === "ArrowRight" && canStart(1)) { startTurn(1); settle(1); }
+      if (e.key === "ArrowLeft" && canStart(-1)) { startTurn(-1); settle(1); }
+    });
+
+    setIdle();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -683,9 +683,10 @@ fun AudioPlayerScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Current Ayah Soft Neumorphic card
-            val isNeuCard = !colors.isRainGlass && !colors.isClassic
+            val isNeuCard = !colors.isAtmospheric && !colors.isClassic
             val cardBorder = when {
                 colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+                colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
                 colors.isClassic -> BorderStroke(0.9.dp, colors.divider)
                 else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
             }
@@ -715,7 +716,7 @@ fun AudioPlayerScreen(
                             .then(
                                 when {
                                     isNeuCard -> Modifier.background(neumorphicFaceBrush(colors))
-                                    !colors.isRainGlass -> Modifier.background(colors.surface)
+                                    !colors.isAtmospheric -> Modifier.background(colors.surface)
                                     else -> Modifier
                                 }
                             )

@@ -1,6 +1,7 @@
 package com.example.data.hadith
 
 import android.content.Context
+import com.example.domain.usecase.QuranSearchEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -110,33 +111,46 @@ class HadithRepository(private val context: Context) {
     }
 
     suspend fun searchHadiths(query: String, bookId: String? = null): List<HadithEntry> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        val numQuery = trimmed.toIntOrNull()
-        val targetBooks = if (bookId != null) listOf(bookId) else BundledHadithSeed.books.map { it.id }
-        val results = ArrayList<HadithEntry>()
+        val trimmed = QuranSearchEngine.toLatinDigits(query).trim()
+        val intent = QuranSearchEngine.parseHadithReference(trimmed)
+        val numQuery = intent?.hadithNumber ?: trimmed.toIntOrNull()
+        val effectiveBookId = bookId ?: intent?.bookId
+        val effectiveText = when {
+            intent != null && intent.hadithNumber == null -> intent.textQuery.trim()
+            else -> trimmed
+        }
+        val targetBooks = if (effectiveBookId != null) {
+            listOf(effectiveBookId)
+        } else {
+            BundledHadithSeed.books.map { it.id }
+        }
+
+        val exactMatches = ArrayList<HadithEntry>()
+        val partialMatches = ArrayList<HadithEntry>()
         for (id in targetBooks) {
             val entries = getHadithsForBook(id)
-            if (trimmed.isBlank()) {
-                results.addAll(entries.take(50))
+            if (trimmed.isBlank() || (intent != null && numQuery == null && effectiveText.isBlank())) {
+                exactMatches.addAll(entries.take(50))
             } else {
                 for (h in entries) {
-                    val matched = if (numQuery != null) {
-                        h.hadithNumber == numQuery || h.hadithNumber.toString().contains(trimmed)
-                    } else {
-                        h.englishText.contains(trimmed, ignoreCase = true) ||
-                            h.arabicText.contains(trimmed, ignoreCase = true) ||
-                            h.chapterTitle.contains(trimmed, ignoreCase = true) ||
-                            h.narrator.contains(trimmed, ignoreCase = true)
+                    if (numQuery != null) {
+                        when {
+                            h.hadithNumber == numQuery -> exactMatches.add(h)
+                            h.hadithNumber.toString().contains(numQuery.toString()) -> partialMatches.add(h)
+                        }
+                    } else if (effectiveText.isNotEmpty()) {
+                        val textMatched = h.englishText.contains(effectiveText, ignoreCase = true) ||
+                            h.arabicText.contains(effectiveText, ignoreCase = true) ||
+                            h.chapterTitle.contains(effectiveText, ignoreCase = true) ||
+                            h.narrator.contains(effectiveText, ignoreCase = true)
+                        if (textMatched) partialMatches.add(h)
                     }
-                    if (matched) {
-                        results.add(h)
-                        if (results.size >= 150) break
-                    }
+                    if (exactMatches.size + partialMatches.size >= 160) break
                 }
             }
-            if (results.size >= 150) break
+            if (exactMatches.size + partialMatches.size >= 160) break
         }
-        results
+        (exactMatches + partialMatches).take(150)
     }
 
     suspend fun getHadithFor12HourIndex(index: Int): HadithEntry = withContext(Dispatchers.IO) {

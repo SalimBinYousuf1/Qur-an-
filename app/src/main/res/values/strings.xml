@@ -32,6 +32,7 @@
     <string name="action_undo">Undo</string>
     <string name="action_back">Back</string>
     <string name="action_pause">Pause</string>
+    <string name="action_done">Done</string>
 
     <string name="greeting_title">Assalamu Alaikum</string>
     <string name="greeting_subtitle">May Allah accept our deeds</string>
@@ -174,8 +175,8 @@
     <string name="translations_section_title">Translations</string>
     <string name="tafsirs_section_title">Tafsir Commentaries</string>
     <string name="reader_landscape_active">Landscape</string>
-    <string name="reader_lock_focus">Lock focus mode</string>
-    <string name="reader_unlock_focus">Unlock controls</string>
+    <string name="reader_lock_focus">Reading Mode</string>
+    <string name="reader_unlock_focus">Exit Reading Mode</string>
     <string name="search_in_tafsir">Search in tafsir</string>
     <string name="search_tafsir_empty_packs">No tafsir packs downloaded yet. Download one in Settings → Translation &amp; Text to search tafsir offline.</string>
     <string name="audio_offline_library">Offline Library</string>
@@ -225,7 +226,7 @@
     <string name="setting_notifications">Notifications</string>
     <string name="setting_backup_restore">Backup &amp; Restore</string>
 
-    <string name="reader_lock_short">Lock</string>
+    <string name="reader_lock_short">Reading Mode</string>
     <string name="setting_arabic_script">Mushaf &amp; Arabic Script</string>
     <string name="script_indopak_title">Indo-Pak (Nastaliq Style)</string>
     <string name="script_indopak_desc">South Asian Mushaf &amp; script with full jazm &amp; diacritics</string>
@@ -239,8 +240,8 @@
 
     <string name="reflection_section_title">Daily Reflection</string>
     <string name="reflection_12h_badge">Refreshes every 12h</string>
-    <string name="reflection_ayah_title">Random Ayah</string>
-    <string name="reflection_hadith_title">Random Hadith</string>
+    <string name="reflection_ayah_title">Aayat of the Day</string>
+    <string name="reflection_hadith_title">Hadith of the Day</string>
 
     <string name="hadith_collections_title">Hadith Collections</string>
     <string name="hadith_search_hint">Search all Hadith collections or numbers…</string>
@@ -251,4 +252,10 @@
     <string name="hadith_all_chapters">All Chapters</string>
     <string name="hadith_starter_banner">Showing %1$d starter hadiths of %2$d. Download full collection for offline study.</string>
     <string name="hadith_offline_ready">Offline Ready</string>
+    <string name="theme_day_night">Day &amp; Night Transition</string>
+    <string name="search_in_hadith">Hadith</string>
+    <string name="search_hadith_results_title">Hadith Matches</string>
+    <string name="developed_by_text">Developed by : Salim Bin Yousuf</string>
+    <string name="setting_developer">Developer</string>
+    <string name="developer_name">Salim Bin Yousuf</string>
 </resources>

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -114,7 +115,9 @@ internal object PageDialMath {
         maxPage: Int = MAX_PAGE
     ): Float {
         if (stepPx <= 0f) return currentPos
-        val rawNext = currentPos - (dragDeltaPx / stepPx)
+        // Arabic RTL Mushaf order: higher pages sit left, lower pages right;
+        // dragging finger right brings higher pages from the left into center.
+        val rawNext = currentPos + (dragDeltaPx / stepPx)
         val minF = minPage.toFloat()
         val maxF = maxPage.toFloat()
         return when {
@@ -130,6 +133,8 @@ internal object PageDialMath {
     fun stepForward(currentPage: Int, maxPage: Int = MAX_PAGE): Int =
         if (currentPage < maxPage) currentPage + 1 else maxPage
 }
+
+internal val PageDialTriggerSize = 36.dp
 
 private val DialEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val SpeedoGold = Color(0xFFFFD60A)
@@ -260,7 +265,7 @@ fun PageArcDial(
     val displayedPage = if (arcOpen) PageDialMath.snapTargetPage(smoothPos) else latestCurrentPage
 
     Column(
-        modifier = modifier.width(280.dp),
+        modifier = modifier.widthIn(min = 48.dp, max = 280.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AnimatedVisibility(
@@ -333,16 +338,17 @@ fun PageArcDial(
                                     isDragging = false
                                     val centerX = size.width / 2f
                                     val cur = PageDialMath.snapTargetPage(smoothPos)
+                                    // Arabic RTL order: left side holds higher pages (forward), right side holds lower pages (backward)
                                     when {
-                                        down.position.x < centerX - 20f && cur > PageDialMath.MIN_PAGE ->
-                                            stepToPage(PageDialMath.stepBackward(cur))
-                                        down.position.x > centerX + 20f && cur < PageDialMath.MAX_PAGE ->
+                                        down.position.x < centerX - 20f && cur < PageDialMath.MAX_PAGE ->
                                             stepToPage(PageDialMath.stepForward(cur))
+                                        down.position.x > centerX + 20f && cur > PageDialMath.MIN_PAGE ->
+                                            stepToPage(PageDialMath.stepBackward(cur))
                                         else -> settleToNearest(0f)
                                     }
                                 } else {
                                     val vxPxPerSec = velocityTracker.calculateVelocity().x
-                                    val vxStepsPerSec = -(vxPxPerSec / stepPx).coerceIn(-22f, 22f)
+                                    val vxStepsPerSec = (vxPxPerSec / stepPx).coerceIn(-22f, 22f)
                                     settleToNearest(withVelocityStepsPerSec = vxStepsPerSec)
                                 }
                             }
@@ -392,7 +398,7 @@ fun PageArcDial(
                     scaleX = s
                     scaleY = s
                 }
-                .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+                .defaultMinSize(minWidth = PageDialTriggerSize, minHeight = PageDialTriggerSize)
                 .clip(CircleShape)
                 .background(triggerFill)
                 .border(1.dp, triggerBorder, CircleShape)
@@ -458,7 +464,7 @@ fun PageArcDial(
 
                         if (scrubbed) {
                             val vxPxPerSec = velocityTracker.calculateVelocity().x
-                            val vxStepsPerSec = -(vxPxPerSec / stepPx).coerceIn(-22f, 22f)
+                            val vxStepsPerSec = (vxPxPerSec / stepPx).coerceIn(-22f, 22f)
                             settleToNearest(withVelocityStepsPerSec = vxStepsPerSec)
                         } else if (wasOpenOnDown && !openedByThisHold) {
                             settleToNearest(0f)
@@ -534,10 +540,10 @@ private fun SpeedometerArcDome(
                 size = Size(size.width, size.height)
             )
 
-            // Precision bike speedometer minor intermediate half-step ticks
+            // Precision bike speedometer minor intermediate half-step ticks (RTL: higher left, lower right)
             for (page in startPage until endPage) {
                 val halfPos = page + 0.5f
-                val offsetSteps = halfPos - smoothPos
+                val offsetSteps = smoothPos - halfPos
                 val alpha = PageDialMath.tickAlpha(offsetSteps)
                 if (alpha <= 0.02f) continue
 
@@ -555,9 +561,9 @@ private fun SpeedometerArcDome(
                 )
             }
 
-            // Major speedometer page ticks + scaled tabular digits
+            // Major speedometer page ticks + scaled tabular digits (RTL: higher left, lower right)
             for (page in startPage..endPage) {
-                val offsetSteps = page - smoothPos
+                val offsetSteps = smoothPos - page
                 val alpha = PageDialMath.tickAlpha(offsetSteps)
                 if (alpha <= 0.01f) continue
 

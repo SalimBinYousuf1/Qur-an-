@@ -32,6 +32,7 @@
     <string name="action_undo">تراجع</string>
     <string name="action_back">رجوع</string>
     <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_done">تم</string>
 
     <string name="greeting_title">السلام عليكم</string>
     <string name="greeting_subtitle">تقبل الله منا ومنكم صالح الأعمال</string>
@@ -174,8 +175,8 @@
     <string name="translations_section_title">الترجمات</string>
     <string name="tafsirs_section_title">التفاسير</string>
     <string name="reader_landscape_active">أفقي</string>
-    <string name="reader_lock_focus">قفل وضع التركيز</string>
-    <string name="reader_unlock_focus">فتح أزرار التحكم</string>
+    <string name="reader_lock_focus">وضع القراءة</string>
+    <string name="reader_unlock_focus">إنهاء وضع القراءة</string>
     <string name="search_in_tafsir">البحث في التفسير</string>
     <string name="search_tafsir_empty_packs">لم يتم تنزيل أي تفسير بعد. قم بتنزيل أحدها من الإعدادات ← الترجمة والتفسير للبحث دون اتصال.</string>
     <string name="audio_offline_library">المكتبة الصوتية المحلية</string>
@@ -225,7 +226,7 @@
     <string name="setting_notifications">الإشعارات</string>
     <string name="setting_backup_restore">النسخ الاحتياطي والاستعادة</string>
 
-    <string name="reader_lock_short">قفل</string>
+    <string name="reader_lock_short">وضع القراءة</string>
     <string name="setting_arabic_script">خط المصحف والقرآن</string>
     <string name="script_indopak_title">الخط الهندي الباكستاني (نستعليق)</string>
     <string name="script_indopak_desc">رسم المصحف الهندي الباكستاني مع كامل الحركات</string>
@@ -239,8 +240,8 @@
 
     <string name="reflection_section_title">تأمل اليوم</string>
     <string name="reflection_12h_badge">يتجدد كل 12 ساعة</string>
-    <string name="reflection_ayah_title">آية عشوائية</string>
-    <string name="reflection_hadith_title">حديث شريف</string>
+    <string name="reflection_ayah_title">آية اليوم</string>
+    <string name="reflection_hadith_title">حديث اليوم</string>
 
     <string name="hadith_collections_title">كتب الحديث الشريف</string>
     <string name="hadith_search_hint">ابحث في كتب الحديث أو برقم الحديث…</string>
@@ -251,4 +252,10 @@
     <string name="hadith_all_chapters">جميع الأبواب</string>
     <string name="hadith_starter_banner">يعرض %1$d حديثاً مختاراً من أصل %2$d. نزّل الكتاب كاملاً للقراءة دون اتصال.</string>
     <string name="hadith_offline_ready">جاهز دون اتصال</string>
+    <string name="theme_day_night">انتقال الليل والنهار</string>
+    <string name="search_in_hadith">الحديث</string>
+    <string name="search_hadith_results_title">نتائج الحديث</string>
+    <string name="developed_by_text">تطوير : Salim Bin Yousuf</string>
+    <string name="setting_developer">المطوّر</string>
+    <string name="developer_name">Salim Bin Yousuf</string>
 </resources>

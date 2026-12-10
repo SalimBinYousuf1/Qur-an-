@@ -8,8 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -53,7 +51,6 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -64,7 +61,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,12 +70,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -89,6 +85,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +110,11 @@ import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.VerseOfTheDay
+import com.example.feature.hadith.hadithBookCoverRes
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.FormationIconKind
+import com.example.ui.components.FormationMotionIcon
+import com.example.ui.components.FormationMotionMath
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
 import com.example.ui.components.SurahRow
@@ -123,6 +125,7 @@ import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.neumorphicInset
 import com.example.ui.components.neumorphicRecessedColor
 import com.example.ui.components.quranOuterShadow
+import com.example.ui.components.rememberFormationCycleProgress
 import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
 import com.example.ui.theme.QuranDimens
@@ -228,8 +231,6 @@ fun HomeScreen(
     val listState = rememberLazyListState()
 
     var showOpenTooltip by remember { mutableStateOf(false) }
-    var bannerTheme by remember { mutableStateOf<UnifiedTheme?>(null) }
-    var bannerTriggerCount by remember { mutableIntStateOf(0) }
 
     // Automatic 12-hour rotation for Random Ayah & Random Hadith reflections
     var reflectionBucket by remember { mutableLongStateOf(VerseOfTheDay.bucketFor12Hours()) }
@@ -274,13 +275,6 @@ fun HomeScreen(
         reflectionHadithBook = container.hadithRepository.getBook(hadith.bookId)
     }
 
-    LaunchedEffect(bannerTriggerCount) {
-        if (bannerTriggerCount > 0) {
-            delay(1700L)
-            bannerTheme = null
-        }
-    }
-
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex >= 4 }
     }
@@ -312,17 +306,11 @@ fun HomeScreen(
                             if (cumulativeDragX <= -swipeThresholdPx) {
                                 triggeredForGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.stepUnifiedTheme(forward = true, isSystemDark = systemDark) { next ->
-                                    bannerTheme = next
-                                    bannerTriggerCount += 1
-                                }
+                                viewModel.stepUnifiedTheme(forward = true, isSystemDark = systemDark) { }
                             } else if (cumulativeDragX >= swipeThresholdPx) {
                                 triggeredForGesture = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.stepUnifiedTheme(forward = false, isSystemDark = systemDark) { next ->
-                                    bannerTheme = next
-                                    bannerTriggerCount += 1
-                                }
+                                viewModel.stepUnifiedTheme(forward = false, isSystemDark = systemDark) { }
                             }
                         }
                     }
@@ -346,9 +334,9 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 24.dp + bottomChromePad)
         ) {
             item(key = "home_header") {
-                // Header band (dissolved mosque sky on Light/Dark; clean open Rain Glass on RAIN_GLASS)
+                // Header band (dissolved mosque sky on Light/Dark; clean open atmospheric sky on Rain Glass & Day/Night)
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    if (!colors.isRainGlass) {
+                    if (!colors.isAtmospheric) {
                         Image(
                             painter = painterResource(R.drawable.img_mosque_sky_header),
                             contentDescription = null,
@@ -389,9 +377,10 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val isNeu = !colors.isRainGlass && !colors.isClassic
+                                val isNeu = !colors.isAtmospheric && !colors.isClassic
                                 val rimBorder = when {
                                     colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+                                    colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
                                     colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
                                     else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                                 }
@@ -434,12 +423,16 @@ fun HomeScreen(
                                         icon = Icons.Outlined.Search,
                                         contentDescription = stringResource(R.string.reader_search),
                                         onClick = onOpenSearch,
+                                        formationKind = FormationIconKind.SEARCH,
+                                        phaseOffsetMs = 0,
                                         modifier = Modifier.testTag("home_search_button")
                                     )
                                     CircleIconButton(
                                         icon = Icons.Outlined.Settings,
                                         contentDescription = stringResource(R.string.settings_title),
                                         onClick = onOpenSettings,
+                                        formationKind = FormationIconKind.SETTINGS,
+                                        phaseOffsetMs = 360,
                                         modifier = Modifier.testTag("home_settings_button")
                                     )
                                 }
@@ -477,9 +470,10 @@ fun HomeScreen(
                     "Al-Fatiha"
                 }
 
-                val isNeu = !colors.isRainGlass && !colors.isClassic
+                val isNeu = !colors.isAtmospheric && !colors.isClassic
                 val cardBorder = when {
                     colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+                    colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
                     colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
                     else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                 }
@@ -528,7 +522,7 @@ fun HomeScreen(
                                     .then(
                                         when {
                                             isNeu -> Modifier.background(neumorphicFaceBrush(colors))
-                                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                                            !colors.isAtmospheric -> Modifier.background(colors.surface)
                                             else -> Modifier
                                         }
                                     )
@@ -589,7 +583,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(QuranDimens.PlayButtonSize)
                                         .then(
-                                            if (playEnabled && !colors.isRainGlass && !colors.isClassic) {
+                                            if (playEnabled && !colors.isAtmospheric && !colors.isClassic) {
                                                 Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.12f)
                                             } else {
                                                 Modifier
@@ -699,7 +693,8 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             QuickAccessTile(
-                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                tileIndex = 0,
+                                kind = FormationIconKind.READ_QURAN,
                                 label = stringResource(R.string.tile_read_quran),
                                 onClick = onOpenQuranTab,
                                 modifier = Modifier
@@ -707,7 +702,8 @@ fun HomeScreen(
                                     .testTag("tile_read_quran")
                             )
                             QuickAccessTile(
-                                icon = Icons.Outlined.Headphones,
+                                tileIndex = 1,
+                                kind = FormationIconKind.LISTEN,
                                 label = stringResource(R.string.tile_listen),
                                 onClick = onOpenAudio,
                                 modifier = Modifier
@@ -715,7 +711,8 @@ fun HomeScreen(
                                     .testTag("tile_listen")
                             )
                             QuickAccessTile(
-                                icon = Icons.Outlined.BookmarkBorder,
+                                tileIndex = 2,
+                                kind = FormationIconKind.BOOKMARKS,
                                 label = stringResource(R.string.tile_bookmarks),
                                 onClick = onOpenBookmarks,
                                 modifier = Modifier
@@ -723,7 +720,8 @@ fun HomeScreen(
                                     .testTag("tile_bookmarks")
                             )
                             QuickAccessTile(
-                                icon = Icons.Outlined.EditNote,
+                                tileIndex = 3,
+                                kind = FormationIconKind.NOTES,
                                 label = stringResource(R.string.tile_notes),
                                 onClick = onOpenNotes,
                                 modifier = Modifier
@@ -914,57 +912,6 @@ fun HomeScreen(
             }
         }
 
-        // Non-overlapping auto-dismissing unified theme toast indicator near top below app bar
-        AnimatedVisibility(
-            visible = bannerTheme != null,
-            enter = fadeIn() + slideInVertically { -it / 2 },
-            exit = fadeOut() + slideOutVertically { -it / 2 },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = QuranDimens.TopBarHeight + 8.dp, start = 20.dp, end = 20.dp)
-        ) {
-            val themeLabel = when (bannerTheme) {
-                UnifiedTheme.OFF_WHITE, null -> stringResource(R.string.theme_off_white)
-                UnifiedTheme.SOFT_NEUMORPHIC -> stringResource(R.string.theme_soft_neumorphic)
-                UnifiedTheme.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
-                UnifiedTheme.DARK -> stringResource(R.string.theme_dark)
-            }
-            val bannerText = stringResource(R.string.theme_switched_format, themeLabel)
-            val bannerBg = if (colors.isRainGlass) colors.sheetSurface else colors.surface
-            val bannerBorder = if (colors.isRainGlass) colors.primary.copy(alpha = 0.72f) else colors.primary.copy(alpha = 0.45f)
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = bannerBg.copy(alpha = 1f),
-                border = BorderStroke(1.dp, bannerBorder),
-                shadowElevation = 8.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier.testTag("home_theme_swipe_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .background(bannerBg.copy(alpha = 1f))
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Palette,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = bannerText,
-                        style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
         // Bottom floating Scroll-to-Top button when scrolled a handful of items down on Home
         AnimatedVisibility(
             visible = showScrollToTop,
@@ -975,10 +922,10 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .padding(end = horizontalPad, bottom = bottomChromePad + 14.dp)
         ) {
-            val isNeu = !colors.isRainGlass && !colors.isClassic
-            val fabBg = if (colors.isRainGlass) colors.sheetSurface.copy(alpha = 1f) else colors.surface
+            val isNeu = !colors.isAtmospheric && !colors.isClassic
+            val fabBg = if (colors.isAtmospheric) colors.sheetSurface.copy(alpha = 1f) else colors.surface
             val fabBorder = when {
-                colors.isRainGlass -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
+                colors.isAtmospheric -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
                 colors.isClassic -> BorderStroke(1.dp, colors.divider)
                 else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
             }
@@ -1004,7 +951,7 @@ fun HomeScreen(
                     color = fabBg,
                     contentColor = colors.primary,
                     border = fabBorder,
-                    shadowElevation = if (colors.isRainGlass || colors.isClassic) 6.dp else 0.dp,
+                    shadowElevation = if (colors.isAtmospheric || colors.isClassic) 6.dp else 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxSize()
@@ -1016,7 +963,7 @@ fun HomeScreen(
                             .then(
                                 when {
                                     isNeu -> Modifier.background(neumorphicFaceBrush(colors, fabBg))
-                                    !colors.isRainGlass -> Modifier.background(fabBg)
+                                    !colors.isAtmospheric -> Modifier.background(fabBg)
                                     else -> Modifier
                                 }
                             ),
@@ -1037,31 +984,40 @@ fun HomeScreen(
 
 @Composable
 private fun QuickAccessTile(
-    icon: ImageVector,
+    tileIndex: Int,
+    kind: FormationIconKind,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isRainGlass && !colors.isClassic
+    val isNeu = !colors.isAtmospheric && !colors.isClassic
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "quick_tile_scale"
     )
+
+    val cycleT = rememberFormationCycleProgress(phaseOffsetMs = tileIndex * 340)
+    val frameLift = FormationMotionMath.frameEntranceAmount(cycleT)
+
     val tileBorder = when {
         colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
         colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
     BoxWithConstraints(
         modifier = modifier
-            .heightIn(min = 88.dp)
+            .heightIn(min = 90.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val breathScale = (0.985f + 0.015f * frameLift) * pressScale
+                scaleX = breathScale
+                scaleY = breathScale
+                translationY = -frameLift * with(density) { 1.5.dp.toPx() }
             }
             .then(
                 if (isNeu) {
@@ -1078,8 +1034,7 @@ private fun QuickAccessTile(
             )
     ) {
         val isCompactTile = maxWidth < 80.dp
-        val circleSize = if (isCompactTile) 34.dp else 40.dp
-        val iconSize = if (isCompactTile) 17.dp else 20.dp
+        val iconFrameSize = if (isCompactTile) 38.dp else 44.dp
         val labelFontSize = if (isCompactTile) 10.5.sp else 11.5.sp
 
         Surface(
@@ -1087,7 +1042,7 @@ private fun QuickAccessTile(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 88.dp),
+                .heightIn(min = 90.dp),
             shape = RoundedCornerShape(22.dp),
             color = colors.surface,
             contentColor = colors.textPrimary,
@@ -1095,14 +1050,14 @@ private fun QuickAccessTile(
             shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
                         when {
                             isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
                             isNeu -> Modifier.background(neumorphicFaceBrush(colors))
-                            !colors.isRainGlass -> Modifier.background(colors.surface)
+                            !colors.isAtmospheric -> Modifier.background(colors.surface)
                             else -> Modifier
                         }
                     )
@@ -1118,54 +1073,39 @@ private fun QuickAccessTile(
                             Modifier
                         }
                     )
-                    .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .size(circleSize)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                colors.isRainGlass || colors.isClassic -> colors.primarySoft
-                                else -> neumorphicRecessedColor(colors)
-                            }
-                        )
-                        .then(
-                            if (isNeu) {
-                                Modifier.neumorphicInset(
-                                    cornerRadius = circleSize / 2,
-                                    isDark = colors.isDark,
-                                    offset = 3.dp,
-                                    blurRadius = 5.dp
-                                )
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = colors.primary,
-                        modifier = Modifier.size(iconSize)
+                    FormationMotionIcon(
+                        kind = kind,
+                        inkColor = colors.textPrimary,
+                        accentColor = colors.primary,
+                        size = iconFrameSize,
+                        showBoundaryRing = true,
+                        progressOverride = cycleT,
+                        modifier = Modifier.semantics {
+                            semanticsContentDescription = label
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = label,
+                        style = QuranTypographyTokens.Caption.copy(
+                            fontSize = labelFontSize,
+                            letterSpacing = (-0.2).sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
                 }
-                Spacer(modifier = Modifier.height(7.dp))
-                Text(
-                    text = label,
-                    style = QuranTypographyTokens.Caption.copy(
-                        fontSize = labelFontSize,
-                        letterSpacing = (-0.2).sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
             }
         }
     }
@@ -1283,13 +1223,15 @@ private fun ReflectionHadithCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoStories,
-                        contentDescription = null,
-                        tint = colors.gold,
-                        modifier = Modifier.size(16.dp)
+                    Image(
+                        painter = painterResource(hadithBookCoverRes(hadith.bookId)),
+                        contentDescription = bookLabel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
                     )
                     Text(
                         text = stringResource(R.string.reflection_hadith_title),

@@ -312,7 +312,10 @@ class QuranRepository(
     private suspend fun collectDirectIntentHits(analysis: QueryAnalysis): List<SearchHit> {
         val hits = mutableListOf<SearchHit>()
         analysis.reference?.let { (s, a) ->
-            db.searchDao().findByReference(s, a, "en.sahih")?.let { hits.add(it) }
+            val endA = (analysis.referenceRangeEnd ?: a).coerceIn(a, (a + 10).coerceAtMost(286))
+            for (ayahNum in a..endA) {
+                db.searchDao().findByReference(s, ayahNum, "en.sahih")?.let { hits.add(it) }
+            }
         }
         analysis.pageJump?.let { pg ->
             db.searchDao().findFirstOnPage(pg, "en.sahih")?.let { hits.add(it) }

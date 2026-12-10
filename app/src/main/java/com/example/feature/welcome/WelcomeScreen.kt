@@ -429,14 +429,8 @@ fun WelcomeScreen(
                                     color = WelcomeInkPrimary
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                val activeCityNote = locationStatus ?: settings.selectedCityName.takeIf { it.isNotBlank() }
-                                val subtitle = if (activeCityNote != null && locationStatus != null) {
-                                    "$activeCityNote • ${stringResource(R.string.welcome_location_subtitle)}"
-                                } else {
-                                    stringResource(R.string.welcome_location_subtitle)
-                                }
                                 Text(
-                                    text = subtitle,
+                                    text = stringResource(R.string.welcome_location_subtitle),
                                     fontFamily = InterFamily,
                                     fontWeight = FontWeight.Normal,
                                     fontSize = 13.sp,
@@ -526,7 +520,7 @@ fun WelcomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = locationStatus ?: stringResource(R.string.welcome_location_granted),
+                                        text = stringResource(R.string.action_done),
                                         fontFamily = InterFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.5.sp,

@@ -89,6 +89,7 @@ class HdPageManager(private val context: Context) {
                 bytes[5] == 0x0A.toByte() &&
                 bytes[6] == 0x1A.toByte() &&
                 bytes[7] == 0x0A.toByte()
+        private const val SCRIPT_FONT_MARKER = ".amiri_font_v2"
     }
 
     private val client = OkHttpClient.Builder()
@@ -105,8 +106,19 @@ class HdPageManager(private val context: Context) {
     val hdDir: File
         get() = File(context.filesDir, "hd_pages").apply { mkdirs() }
 
-    fun hdDirFor(script: ArabicScript): File =
-        File(hdDir, script.id).apply { mkdirs() }
+    fun hdDirFor(script: ArabicScript): File {
+        val dir = File(hdDir, script.id).apply { mkdirs() }
+        if (script == ArabicScript.INDOPAK || script == ArabicScript.IMLAEI) {
+            val marker = File(dir, SCRIPT_FONT_MARKER)
+            if (!marker.exists()) {
+                dir.listFiles { f ->
+                    f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".boxes.json"))
+                }?.forEach { it.delete() }
+                runCatching { marker.writeText("amiri", Charsets.UTF_8) }
+            }
+        }
+        return dir
+    }
 
     fun hdPageFile(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File =
         File(hdDirFor(script), hdPageFileName(page))
@@ -290,8 +302,8 @@ class HdPageManager(private val context: Context) {
 
     private fun typefaceForScript(script: ArabicScript): Typeface {
         val fontRes = when (script) {
-            ArabicScript.INDOPAK -> R.font.lateef
-            ArabicScript.IMLAEI -> R.font.noto_naskh_arabic
+            ArabicScript.INDOPAK -> R.font.amiri
+            ArabicScript.IMLAEI -> R.font.amiri
             ArabicScript.UTHMANI -> R.font.amiri_quran
         }
         return runCatching { ResourcesCompat.getFont(context, fontRes) }.getOrNull() ?: Typeface.DEFAULT
@@ -343,21 +355,14 @@ class HdPageManager(private val context: Context) {
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-            // Ornamental Mushaf double frame (subdued gold + fine hairline ink)
-            val outerGold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Single crisp ornamental Mushaf frame (no stacked double borders)
+            val pageFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 4.2f
-                color = Color.argb(200, 174, 134, 44)
+                strokeWidth = 3.0f
+                color = Color.argb(185, 174, 134, 44)
             }
-            val innerGold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2.0f
-                color = Color.argb(145, 22, 92, 66)
-            }
-            val outerRect = RectF(34f, 36f, w - 34f, h - 36f)
-            val innerRect = RectF(46f, 48f, w - 46f, h - 48f)
-            canvas.drawRoundRect(outerRect, 22f, 22f, outerGold)
-            canvas.drawRoundRect(innerRect, 14f, 14f, innerGold)
+            val pageFrameRect = RectF(42f, 44f, w - 42f, h - 44f)
+            canvas.drawRoundRect(pageFrameRect, 18f, 18f, pageFramePaint)
 
             val arabicTf = typefaceForScript(script)
             val latinTf = latinTypeface()
@@ -557,7 +562,7 @@ class HdPageManager(private val context: Context) {
                         lineTo(rightMargin - 46f, cy)
                         close()
                     }
-                    canvas.drawPath(diamondPath, outerGold)
+                    canvas.drawPath(diamondPath, bannerBorderPaint)
 
                     val sName = ArabicDiacriticsHelper.formatForScript(blk.surah.nameArabic, script)
                     val titleStr = "سُورَةُ $sName"
@@ -580,7 +585,10 @@ class HdPageManager(private val context: Context) {
                 layout.draw(canvas)
                 canvas.restore()
 
-                // Record normalized Ayah bounding boxes for interactive ayah tap on the HD PNG
+                // Record tight ink-centered normalized Ayah bounding boxes for interactive tap & follow highlighter
+                val tpFm = layout.paint.fontMetrics
+                val selPath = Path()
+                val selBounds = RectF()
                 for ((start, end, ayah) in blk.ranges) {
                     if (end <= start) continue
                     val safeStart = start.coerceIn(0, (blk.styledText.length - 1).coerceAtLeast(0))
@@ -588,31 +596,45 @@ class HdPageManager(private val context: Context) {
                     val startLine = layout.getLineForOffset(safeStart)
                     val endLine = layout.getLineForOffset(safeEnd)
                     for (line in startLine..endLine) {
-                        val lineLeft = if (line == startLine && line == endLine) {
-                            minOf(
-                                layout.getPrimaryHorizontal(safeStart),
-                                layout.getPrimaryHorizontal(safeEnd)
-                            ).coerceAtLeast(0f)
-                        } else {
-                            layout.getLineLeft(line)
+                        val lineStart = layout.getLineStart(line)
+                        val lineEnd = layout.getLineEnd(line)
+                        var segStart = maxOf(start, lineStart)
+                        var segEnd = minOf(end, lineEnd)
+                        while (segStart < segEnd && blk.styledText[segStart].isWhitespace()) segStart++
+                        while (segEnd > segStart && blk.styledText[segEnd - 1].isWhitespace()) segEnd--
+                        if (segEnd <= segStart) continue
+
+                        selPath.reset()
+                        layout.getSelectionPath(segStart, segEnd, selPath)
+                        selPath.computeBounds(selBounds, true)
+
+                        var segLeft = selBounds.left.coerceIn(0f, contentWidth.toFloat())
+                        var segRight = selBounds.right.coerceIn(0f, contentWidth.toFloat())
+                        if (segRight - segLeft < 12f) {
+                            val lastChar = (segEnd - 1).coerceIn(segStart, blk.styledText.length - 1)
+                            val h0 = layout.getPrimaryHorizontal(segStart)
+                            val h1 = layout.getPrimaryHorizontal(lastChar)
+                            segLeft = minOf(h0, h1).coerceIn(0f, contentWidth.toFloat())
+                            segRight = maxOf(h0, h1).coerceIn(0f, contentWidth.toFloat())
                         }
-                        val lineRight = if (line == startLine && line == endLine) {
-                            maxOf(
-                                layout.getPrimaryHorizontal(safeStart),
-                                layout.getPrimaryHorizontal(safeEnd)
-                            ).coerceAtMost(contentWidth.toFloat())
-                        } else {
-                            layout.getLineRight(line)
-                        }
-                        val topPx = cursorY + layout.getLineTop(line).toFloat()
-                        val bottomPx = cursorY + layout.getLineBottom(line).toFloat()
-                        val boxWidthPx = abs(lineRight - lineLeft).coerceAtLeast(36f)
-                        val boxHeightPx = abs(bottomPx - topPx).coerceAtLeast(24f)
+                        val lineBoundLeft = layout.getLineLeft(line).coerceAtLeast(0f)
+                        val lineBoundRight = layout.getLineRight(line).coerceAtMost(contentWidth.toFloat())
+                        segLeft = maxOf(segLeft, lineBoundLeft)
+                        segRight = minOf(segRight, lineBoundRight)
+
+                        val baseline = cursorY + layout.getLineBaseline(line).toFloat()
+                        val lineTopMax = cursorY + layout.getLineTop(line).toFloat()
+                        val lineBottomMax = cursorY + layout.getLineBottom(line).toFloat()
+                        val inkTop = (baseline + tpFm.ascent * 0.96f - 4f).coerceAtLeast(lineTopMax)
+                        val inkBottom = (baseline + tpFm.descent * 1.05f + 4f).coerceAtMost(lineBottomMax)
+
+                        val boxWidthPx = (segRight - segLeft).coerceAtLeast(36f)
+                        val boxHeightPx = (inkBottom - inkTop).coerceAtLeast(24f)
                         val boxJson = JSONObject()
                             .put("g", ayah.globalIndex)
                             .put("l", line + 1)
-                            .put("x", ((leftMargin + minOf(lineLeft, lineRight)) / w.toFloat()).coerceIn(0f, 1f))
-                            .put("y", (topPx / h.toFloat()).coerceIn(0f, 1f))
+                            .put("x", ((leftMargin + segLeft) / w.toFloat()).coerceIn(0f, 1f))
+                            .put("y", (inkTop / h.toFloat()).coerceIn(0f, 1f))
                             .put("w", (boxWidthPx / w.toFloat()).coerceIn(0.02f, 1f))
                             .put("h", (boxHeightPx / h.toFloat()).coerceIn(0.01f, 0.4f))
                         collectedBoxes.put(boxJson)

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -289,12 +290,12 @@ fun SettingsScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(
                                 when {
-                                    colors.isRainGlass || colors.isClassic -> colors.chip
+                                    colors.isAtmospheric || colors.isClassic -> colors.chip
                                     else -> neumorphicRecessedColor(colors)
                                 }
                             )
                             .then(
-                                if (!colors.isRainGlass && !colors.isClassic) {
+                                if (!colors.isAtmospheric && !colors.isClassic) {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 18.dp,
                                         isDark = colors.isDark,
@@ -362,7 +363,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .then(
-                                    if (!colors.isRainGlass && !colors.isClassic) {
+                                    if (!colors.isAtmospheric && !colors.isClassic) {
                                         Modifier.neumorphicExtruded(
                                             cornerRadius = 28.dp,
                                             isDark = colors.isDark,
@@ -379,6 +380,7 @@ fun SettingsScreen(
                                 color = colors.surface,
                                 border = when {
                                     colors.isRainGlass -> BorderStroke(0.75.dp, Color(0x528BB8F0))
+                                    colors.isDayNight -> BorderStroke(0.75.dp, colors.divider)
                                     colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
                                     else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
                                 },
@@ -425,9 +427,10 @@ fun SettingsScreen(
                     UnifiedTheme.OFF_WHITE -> stringResource(R.string.theme_off_white)
                     UnifiedTheme.SOFT_NEUMORPHIC -> stringResource(R.string.theme_soft_neumorphic)
                     UnifiedTheme.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
+                    UnifiedTheme.DAY_NIGHT -> stringResource(R.string.theme_day_night)
                     UnifiedTheme.DARK -> stringResource(R.string.theme_dark)
                 }
-                if (matchesFilter("Theme Off White Minimalist Soft Neumorphic Rain Glass Dark", themeTitle)) {
+                if (matchesFilter("Theme Off White Minimalist Soft Neumorphic Rain Glass Day Night Transition Dark", themeTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Palette,
                         label = themeTitle,
@@ -743,13 +746,28 @@ fun SettingsScreen(
 
             // About
             SettingsGroup(title = stringResource(R.string.section_about)) {
-                SettingsNavRow(
-                    icon = Icons.Outlined.Info,
-                    label = stringResource(R.string.about_title),
-                    value = "v${BuildConfig.VERSION_NAME}",
-                    onClick = onOpenAbout,
-                    modifier = Modifier.testTag("setting_about")
-                )
+                val developerTitle = stringResource(R.string.setting_developer)
+                val developerName = stringResource(R.string.developer_name)
+                if (matchesFilter("Developer Salim Bin Yousuf", developerTitle, developerName)) {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Person,
+                        label = developerTitle,
+                        value = developerName,
+                        onClick = onOpenAbout,
+                        modifier = Modifier.testTag("setting_developer")
+                    )
+                    SettingsDivider()
+                }
+                val aboutTitle = stringResource(R.string.about_title)
+                if (matchesFilter("About Version", aboutTitle)) {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Info,
+                        label = aboutTitle,
+                        value = "v${BuildConfig.VERSION_NAME}",
+                        onClick = onOpenAbout,
+                        modifier = Modifier.testTag("setting_about")
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -766,6 +784,7 @@ fun SettingsScreen(
                 UnifiedTheme.OFF_WHITE to stringResource(R.string.theme_off_white),
                 UnifiedTheme.SOFT_NEUMORPHIC to stringResource(R.string.theme_soft_neumorphic),
                 UnifiedTheme.RAIN_GLASS to stringResource(R.string.theme_rain_glass),
+                UnifiedTheme.DAY_NIGHT to stringResource(R.string.theme_day_night),
                 UnifiedTheme.DARK to stringResource(R.string.theme_dark)
             ),
             selected = settings.resolveUnifiedTheme(androidx.compose.foundation.isSystemInDarkTheme()),
@@ -1442,7 +1461,7 @@ private fun SettingsNavRow(
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 156.dp)
+                modifier = Modifier.widthIn(max = 188.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
         }

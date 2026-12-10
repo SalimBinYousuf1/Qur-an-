@@ -5,6 +5,7 @@ import kotlin.math.min
 
 enum class SuggestionKind {
     AYAH_REF,
+    HADITH_REF,
     SURAH,
     PAGE,
     JUZ,
@@ -22,7 +23,15 @@ data class SearchSuggestion(
     val directSurahId: Int? = null,
     val directAyahNumber: Int? = null,
     val directPage: Int? = null,
-    val directJuz: Int? = null
+    val directJuz: Int? = null,
+    val directHadithBookId: String? = null,
+    val directHadithNumber: Int? = null
+)
+
+data class HadithSearchIntent(
+    val bookId: String?,
+    val hadithNumber: Int?,
+    val textQuery: String = ""
 )
 
 data class CuratedVerse(
@@ -43,6 +52,8 @@ data class QueryAnalysis(
     val normalizedRaw: String,
     val hasArabicScript: Boolean,
     val reference: Pair<Int, Int>?,
+    val referenceRangeEnd: Int? = null,
+    val hadithIntent: HadithSearchIntent? = null,
     val pageJump: Int?,
     val juzJump: Int?,
     val isSajdahQuery: Boolean,
@@ -523,11 +534,14 @@ object QuranSearchEngine {
 
         val pageJump = parsePageJump(lower)
         val juzJump = parseJuzJump(lower)
-        val reference = parseVerseReference(cleaned, surahs)
+        val referenceWithEnd = parseVerseReferenceWithRange(cleaned, surahs)
+        val reference = referenceWithEnd?.let { it.first to it.second }
+        val referenceRangeEnd = referenceWithEnd?.third
+        val hadithIntent = parseHadithReference(cleaned)
         val isSajdah = lower.contains("sajdah") || lower.contains("sajda") ||
             lower.contains("sujood") || lower.contains("prostration") || cleaned.contains("سجدة")
 
-        val surahMatches = if (cleaned.length >= 2 || cleaned.toIntOrNull() != null) {
+        val surahMatches = if (hadithIntent == null && (cleaned.length >= 2 || cleaned.toIntOrNull() != null)) {
             matchSurahs(cleaned, surahs)
         } else {
             emptyList()
@@ -594,6 +608,7 @@ object QuranSearchEngine {
             cleaned = cleaned,
             surahs = surahs,
             reference = reference,
+            hadithIntent = hadithIntent,
             pageJump = pageJump,
             juzJump = juzJump,
             isSajdah = isSajdah,
@@ -606,6 +621,8 @@ object QuranSearchEngine {
             normalizedRaw = cleaned,
             hasArabicScript = hasArabic,
             reference = reference,
+            referenceRangeEnd = referenceRangeEnd,
+            hadithIntent = hadithIntent,
             pageJump = pageJump,
             juzJump = juzJump,
             isSajdahQuery = isSajdah,
@@ -640,45 +657,188 @@ object QuranSearchEngine {
         return null
     }
 
-    internal fun parseVerseReference(cleaned: String, surahs: List<SurahEntity>): Pair<Int, Int>? {
-        val lower = cleaned.lowercase().trim()
-        // "2:255", "2.255", "2/255", "2 255"
-        val numPair = Regex("^(\\d{1,3})\\s*[:：./\\s]\\s*(\\d{1,3})$").matchEntire(lower)
-        if (numPair != null) {
-            val s = numPair.groupValues[1].toIntOrNull()
-            val a = numPair.groupValues[2].toIntOrNull()
-            if (s != null && a != null && s in 1..114 && a >= 1) {
-                val maxAyah = surahs.firstOrNull { it.id == s }?.ayahCount ?: 286
-                if (a <= maxAyah) return s to a
+    internal fun parseVerseReference(cleaned: String, surahs: List<SurahEntity>): Pair<Int, Int>? =
+        parseVerseReferenceWithRange(cleaned, surahs)?.let { it.first to it.second }
+
+    private fun parseVerseReferenceWithRange(cleaned: String, surahs: List<SurahEntity>): Triple<Int, Int, Int>? {
+        val normalizedInput = toLatinDigits(cleaned).trim()
+        if (normalizedInput.isEmpty()) return null
+        val lower = normalizedInput.lowercase()
+
+        fun validate(surahId: Int, ayahStart: Int, ayahEnd: Int? = null): Triple<Int, Int, Int>? {
+            if (surahId !in 1..114 || ayahStart < 1) return null
+            val maxAyah = surahs.firstOrNull { it.id == surahId }?.ayahCount ?: 286
+            if (ayahStart > maxAyah) return null
+            val endClamped = (ayahEnd ?: ayahStart).coerceIn(ayahStart, maxAyah)
+            return Triple(surahId, ayahStart, endClamped)
+        }
+
+        // 1) Compact & symbolic numeric references:
+        // "2:255", "2.255", "2/255", "2-255", "2,255", "2|255", "2 255",
+        // "[2:255]", "(2:255)", "#2:255", "q2:255", "s2:255", "s2a255", "2:285-286"
+        val compactRegex = Regex(
+            "^(?:[\\[(#]|q(?:uran)?\\.?\\s*|s\\.?\\s*)?(\\d{1,3})\\s*(?:[:：./\\-,|\\s]|a|v)\\s*#?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?[\\])]?$"
+        )
+        compactRegex.matchEntire(lower)?.let { m ->
+            val s = m.groupValues[1].toIntOrNull()
+            val a = m.groupValues[2].toIntOrNull()
+            val end = m.groupValues[3].toIntOrNull()
+            if (s != null && a != null) {
+                validate(s, a, end)?.let { return it }
             }
         }
-        // "surah 2 ayah 255", "s2 a255", "ch 2 v 255"
-        val verbose = Regex("^(?:surah|sura|ch|chapter|s)\\s*(\\d{1,3})\\s*(?:ayah|aya|verse|v|a|:)\\s*(\\d{1,3})$").matchEntire(lower)
-        if (verbose != null) {
-            val s = verbose.groupValues[1].toIntOrNull()
-            val a = verbose.groupValues[2].toIntOrNull()
-            if (s != null && a != null && s in 1..114 && a >= 1) {
-                val maxAyah = surahs.firstOrNull { it.id == s }?.ayahCount ?: 286
-                if (a <= maxAyah) return s to a
+
+        // 2) Verbose numeric forward:
+        // "surah 2 ayah 255", "surah #2 verse #255", "ch 2 v 255", "سورة 2 آية 255"
+        val verboseNumeric = Regex(
+            "^(?:surah|sura|surat|ch|chapter|سورة)\\s*(?:no\\.?\\s*|number\\s*|#)?(\\d{1,3})\\s*(?:ayah|ayat|aya|verse|v|a|آية|اية|[:：./\\-,|\\s])+\\s*(?:no\\.?\\s*|#)?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?$"
+        )
+        verboseNumeric.matchEntire(lower)?.let { m ->
+            val s = m.groupValues[1].toIntOrNull()
+            val a = m.groupValues[2].toIntOrNull()
+            val end = m.groupValues[3].toIntOrNull()
+            if (s != null && a != null) {
+                validate(s, a, end)?.let { return it }
             }
         }
-        // "<surah name> <ayah number>", e.g. "baqarah 255", "rehman 13", "al-kahf 10", "yaseen 58"
-        val nameNum = Regex("^(.+?)\\s+(\\d{1,3})$").matchEntire(cleaned)
-        if (nameNum != null) {
-            val prefix = nameNum.groupValues[1].trim()
-            if (prefix.lowercase() !in setOf("page", "pg", "p", "safha", "juz", "para", "parah", "sipara", "part", "surah", "sura", "chapter")) {
-                val ayahNum = nameNum.groupValues[2].toIntOrNull() ?: return null
+
+        // 3) Reversed ayah-first format:
+        // "ayah 255 of baqarah", "verse 255 surah 2", "ayat 13 in rahman", "آية 255 سورة البقرة"
+        val reversedRegex = Regex(
+            "^(?:ayah|ayat|aya|verse|v|a|آية|اية)\\s*(?:no\\.?\\s*|#)?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?\\s+(?:(?:of|in|from|من)\\s+)?(?:(?:surah|sura|surat|ch|chapter|سورة)\\s*(?:no\\.?\\s*|#)?)?(.+?)$"
+        )
+        reversedRegex.matchEntire(lower)?.let { m ->
+            val ayahNum = m.groupValues[1].toIntOrNull()
+            val ayahEnd = m.groupValues[2].toIntOrNull()
+            val targetSurahRaw = m.groupValues[3].trim()
+            if (ayahNum != null && !NON_SURAH_KEYWORDS.contains(targetSurahRaw)) {
+                val numericSurah = targetSurahRaw.toIntOrNull()
+                if (numericSurah != null) {
+                    validate(numericSurah, ayahNum, ayahEnd)?.let { return it }
+                } else {
+                    val matched = matchSurahs(targetSurahRaw, surahs).firstOrNull()
+                    if (matched != null) {
+                        validate(matched.surah.id, ayahNum, ayahEnd)?.let { return it }
+                    }
+                }
+            }
+        }
+
+        // 4) Positional start/end of surah: "last ayah of baqarah", "first verse of yasin"
+        val ordinalRegex = Regex(
+            "^(last|final|end|first|opening|start)\\s+(?:ayah|ayat|aya|verse|آية|اية)?\\s*(?:(?:of|in|from|من)\\s+)?(.+?)$"
+        )
+        ordinalRegex.matchEntire(lower)?.let { m ->
+            val pos = m.groupValues[1]
+            val surahPart = m.groupValues[2].trim()
+            val matched = matchSurahs(surahPart, surahs).firstOrNull()
+            if (matched != null) {
+                val targetAyah = if (pos in setOf("last", "final", "end")) matched.surah.ayahCount else 1
+                validate(matched.surah.id, targetAyah, targetAyah)?.let { return it }
+            }
+        }
+
+        // 5) Named Surah + separator / ayah keyword + number:
+        // "baqarah 255", "baqarah:255", "surah al-baqarah ayah 255", "البقرة 255", "سورة البقرة:٢٥٥"
+        val namedRegex = Regex(
+            "^(.+?)(?:\\s*(?:[:：./\\-,|]|#|(?:ayah|ayat|aya|verse|v|a|آية|اية)\\s*(?:no\\.?\\s*|#)?)\\s*|\\s+)(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?$"
+        )
+        namedRegex.matchEntire(normalizedInput)?.let { m ->
+            val prefix = m.groupValues[1].trim()
+            val ayahNum = m.groupValues[2].toIntOrNull()
+            val ayahEnd = m.groupValues[3].toIntOrNull()
+            val prefixLow = prefix.lowercase()
+            if (ayahNum != null &&
+                prefix.isNotEmpty() &&
+                prefixLow !in NON_SURAH_KEYWORDS &&
+                !HADITH_BOOK_ALIASES.any { (alias, _) ->
+                    prefixLow == alias || prefixLow.startsWith("$alias ") || prefixLow.endsWith(" $alias")
+                }
+            ) {
                 val matched = matchSurahs(prefix, surahs).firstOrNull()
-                if (matched != null && ayahNum in 1..matched.surah.ayahCount) {
-                    return matched.surah.id to ayahNum
+                if (matched != null) {
+                    validate(matched.surah.id, ayahNum, ayahEnd)?.let { return it }
                 }
             }
         }
         return null
     }
 
+    internal fun parseHadithReference(raw: String): HadithSearchIntent? {
+        val cleaned = toLatinDigits(raw).trim()
+        if (cleaned.isEmpty()) return null
+        val lower = cleaned.lowercase()
+
+        fun resolveBookAlias(text: String): String? {
+            val norm = text.lowercase()
+                .replace(Regex("[\\-_'’.]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            for ((alias, bookId) in HADITH_BOOK_ALIASES_SORTED) {
+                if (norm == alias || norm.contains(alias)) return bookId
+            }
+            return null
+        }
+
+        // 1) Reversed: "hadith 1 of bukhari", "hadees #52 in muslim", "حديث 1 البخاري"
+        val reversedHadith = Regex(
+            "^(?:hadith|hadees|hadis|h|حديث)\\s*(?:no\\.?\\s*|number\\s*|#|:)?\\s*(\\d{1,5})\\s+(?:(?:of|in|from|في|من)\\s+)?(.+?)$"
+        )
+        reversedHadith.matchEntire(lower)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            val bookPart = m.groupValues[2].trim()
+            val bookId = resolveBookAlias(bookPart)
+            if (num != null && num > 0 && bookId != null) {
+                return HadithSearchIntent(bookId = bookId, hadithNumber = num)
+            }
+        }
+
+        // 2) Book + number: "bukhari 1", "sahih bukhari #5027", "muslim:5", "nawawi - 12", "البخاري 1"
+        val bookNumRegex = Regex(
+            "^(.+?)(?:\\s*(?:[:：./\\-,|#]|(?:hadith|hadees|hadis|no\\.?|number|حديث)\\s*#?)\\s*|\\s+)(\\d{1,5})$"
+        )
+        bookNumRegex.matchEntire(cleaned)?.let { m ->
+            val prefix = m.groupValues[1].trim()
+            val num = m.groupValues[2].toIntOrNull()
+            val bookId = resolveBookAlias(prefix)
+            if (bookId != null && num != null && num > 0) {
+                return HadithSearchIntent(bookId = bookId, hadithNumber = num)
+            }
+        }
+
+        // 3) Generic explicit hadith number: "hadith 42", "hadees #12", "hadis 7", "#42", "حديث 5"
+        val genericHadithNum = Regex(
+            "^(?:(?:hadith|hadees|hadis|h|حديث)\\s*(?:no\\.?\\s*|number\\s*|#|:)?|#)\\s*(\\d{1,5})$"
+        )
+        genericHadithNum.matchEntire(lower)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            if (num != null && num > 0) {
+                return HadithSearchIntent(bookId = null, hadithNumber = num)
+            }
+        }
+
+        // 4) Book alias + text keywords OR exact book alias alone (e.g. "bukhari intentions", "sahih muslim")
+        val normLower = lower
+            .replace(Regex("[\\-_'’.]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        for ((alias, bookId) in HADITH_BOOK_ALIASES_SORTED) {
+            if (normLower == alias) {
+                return HadithSearchIntent(bookId = bookId, hadithNumber = null, textQuery = "")
+            }
+            if (normLower.startsWith("$alias ") || normLower.endsWith(" $alias")) {
+                val remainder = normLower.removePrefix(alias).removeSuffix(alias).trim()
+                return HadithSearchIntent(bookId = bookId, hadithNumber = null, textQuery = remainder)
+            }
+        }
+
+        return null
+    }
+
     internal fun matchSurahs(query: String, surahs: List<SurahEntity>): List<SurahMatch> {
         val cleaned = toLatinDigits(query).trim()
+            .replace(Regex("^(?:surah|sura|surat|chapter|ch|سورة|سوره)\\s+", RegexOption.IGNORE_CASE), "")
+            .trim()
         val numeric = cleaned.removePrefix("surah").removePrefix("sura").trim().toIntOrNull()
         if (numeric != null && numeric in 1..114) {
             val exact = surahs.firstOrNull { it.id == numeric }
@@ -753,6 +913,7 @@ object QuranSearchEngine {
         cleaned: String,
         surahs: List<SurahEntity>,
         reference: Pair<Int, Int>?,
+        hadithIntent: HadithSearchIntent?,
         pageJump: Int?,
         juzJump: Int?,
         isSajdah: Boolean,
@@ -775,6 +936,40 @@ object QuranSearchEngine {
             )
         }
 
+        if (hadithIntent != null) {
+            val bookTitle = hadithIntent.bookId?.let { HADITH_BOOK_TITLES[it] }
+            when {
+                hadithIntent.bookId != null && hadithIntent.hadithNumber != null -> {
+                    out += SearchSuggestion(
+                        id = "hadith_${hadithIntent.bookId}_${hadithIntent.hadithNumber}",
+                        title = "Open ${bookTitle ?: hadithIntent.bookId} #${hadithIntent.hadithNumber}",
+                        subtitle = "Direct Hadith Reference",
+                        kind = SuggestionKind.HADITH_REF,
+                        directHadithBookId = hadithIntent.bookId,
+                        directHadithNumber = hadithIntent.hadithNumber
+                    )
+                }
+                hadithIntent.bookId != null -> {
+                    out += SearchSuggestion(
+                        id = "hadith_book_${hadithIntent.bookId}",
+                        title = "Open ${bookTitle ?: hadithIntent.bookId}",
+                        subtitle = if (hadithIntent.textQuery.isNotBlank()) "Search \"${hadithIntent.textQuery}\"" else "Browse Hadith Collection",
+                        kind = SuggestionKind.HADITH_REF,
+                        directHadithBookId = hadithIntent.bookId
+                    )
+                }
+                hadithIntent.hadithNumber != null -> {
+                    out += SearchSuggestion(
+                        id = "hadith_num_${hadithIntent.hadithNumber}",
+                        title = "Find Hadith #${hadithIntent.hadithNumber}",
+                        subtitle = "Search across all Hadith collections",
+                        kind = SuggestionKind.HADITH_REF,
+                        directHadithNumber = hadithIntent.hadithNumber
+                    )
+                }
+            }
+        }
+
         val standaloneInt = cleaned.toIntOrNull()
         if (pageJump != null) {
             out += SearchSuggestion(
@@ -784,14 +979,16 @@ object QuranSearchEngine {
                 kind = SuggestionKind.PAGE,
                 directPage = pageJump
             )
-        } else if (standaloneInt != null && standaloneInt in 1..604) {
-            out += SearchSuggestion(
-                id = "page_$standaloneInt",
-                title = "Page $standaloneInt",
-                subtitle = "Jump to Mushaf page $standaloneInt of 604",
-                kind = SuggestionKind.PAGE,
-                directPage = standaloneInt
-            )
+        } else if (standaloneInt != null && standaloneInt > 0) {
+            if (standaloneInt in 1..604) {
+                out += SearchSuggestion(
+                    id = "page_$standaloneInt",
+                    title = "Page $standaloneInt",
+                    subtitle = "Jump to Mushaf page $standaloneInt of 604",
+                    kind = SuggestionKind.PAGE,
+                    directPage = standaloneInt
+                )
+            }
             if (standaloneInt in 1..30) {
                 out += SearchSuggestion(
                     id = "juz_$standaloneInt",
@@ -799,6 +996,15 @@ object QuranSearchEngine {
                     subtitle = "Open Juz $standaloneInt",
                     kind = SuggestionKind.JUZ,
                     directJuz = standaloneInt
+                )
+            }
+            if (hadithIntent == null) {
+                out += SearchSuggestion(
+                    id = "hadith_num_$standaloneInt",
+                    title = "Hadith #$standaloneInt",
+                    subtitle = "Search Hadith number $standaloneInt",
+                    kind = SuggestionKind.HADITH_REF,
+                    directHadithNumber = standaloneInt
                 )
             }
         }
@@ -861,6 +1067,94 @@ object QuranSearchEngine {
 
         return out.distinctBy { it.id }.take(8)
     }
+
+    private val NON_SURAH_KEYWORDS = setOf(
+        "page", "pg", "p", "safha", "juz", "juzz", "para", "parah", "sipara", "part",
+        "surah", "sura", "surat", "chapter", "ch", "ayah", "ayat", "aya", "verse",
+        "hadith", "hadees", "hadis", "h"
+    )
+
+    private val HADITH_BOOK_TITLES = mapOf(
+        "bukhari" to "Sahih al-Bukhari",
+        "muslim" to "Sahih Muslim",
+        "abudawud" to "Sunan Abu Dawud",
+        "tirmidhi" to "Jami' at-Tirmidhi",
+        "nasai" to "Sunan an-Nasa'i",
+        "ibnmajah" to "Sunan Ibn Majah",
+        "nawawi" to "40 Hadith an-Nawawi",
+        "malik" to "Muwatta Malik"
+    )
+
+    private val HADITH_BOOK_ALIASES: List<Pair<String, String>> = listOf(
+        "sahih al bukhari" to "bukhari",
+        "sahih bukhari" to "bukhari",
+        "al bukhari" to "bukhari",
+        "bukhari" to "bukhari",
+        "صحيح البخاري" to "bukhari",
+        "البخاري" to "bukhari",
+        "بخاري" to "bukhari",
+        "sahih muslim" to "muslim",
+        "imam muslim" to "muslim",
+        "muslim" to "muslim",
+        "صحيح مسلم" to "muslim",
+        "مسلم" to "muslim",
+        "sunan abu dawud" to "abudawud",
+        "sunan abi dawud" to "abudawud",
+        "abu dawud" to "abudawud",
+        "abu dawood" to "abudawud",
+        "abudawud" to "abudawud",
+        "dawud" to "abudawud",
+        "dawood" to "abudawud",
+        "سنن أبي داود" to "abudawud",
+        "أبو داود" to "abudawud",
+        "ابو داود" to "abudawud",
+        "jami at tirmidhi" to "tirmidhi",
+        "jami tirmidhi" to "tirmidhi",
+        "at tirmidhi" to "tirmidhi",
+        "al tirmidhi" to "tirmidhi",
+        "tirmidhi" to "tirmidhi",
+        "tirmizi" to "tirmidhi",
+        "جامع الترمذي" to "tirmidhi",
+        "الترمذي" to "tirmidhi",
+        "ترمذي" to "tirmidhi",
+        "sunan an nasai" to "nasai",
+        "sunan nasai" to "nasai",
+        "an nasai" to "nasai",
+        "nasai" to "nasai",
+        "nisai" to "nasai",
+        "سنن النسائي" to "nasai",
+        "النسائي" to "nasai",
+        "نسائي" to "nasai",
+        "sunan ibn majah" to "ibnmajah",
+        "ibn majah" to "ibnmajah",
+        "ibnmajah" to "ibnmajah",
+        "ibn maja" to "ibnmajah",
+        "majah" to "ibnmajah",
+        "سنن ابن ماجه" to "ibnmajah",
+        "ابن ماجه" to "ibnmajah",
+        "ابن ماجة" to "ibnmajah",
+        "40 hadith an nawawi" to "nawawi",
+        "40 hadith nawawi" to "nawawi",
+        "40 hadith" to "nawawi",
+        "forty hadith" to "nawawi",
+        "an nawawi" to "nawawi",
+        "nawawi" to "nawawi",
+        "arbain" to "nawawi",
+        "arbaeen" to "nawawi",
+        "الأربعون النووية" to "nawawi",
+        "النووية" to "nawawi",
+        "نووي" to "nawawi",
+        "muwatta malik" to "malik",
+        "imam malik" to "malik",
+        "muwatta" to "malik",
+        "malik" to "malik",
+        "موطأ مالك" to "malik",
+        "موطأ" to "malik",
+        "مالك" to "malik"
+    )
+
+    private val HADITH_BOOK_ALIASES_SORTED: List<Pair<String, String>> =
+        HADITH_BOOK_ALIASES.sortedByDescending { it.first.length }
 
     private val STOP_WORDS = setOf(
         "the", "and", "for", "with", "from", "that", "this", "who", "what", "when", "where",

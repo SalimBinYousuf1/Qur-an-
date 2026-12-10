@@ -16,12 +16,13 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "quran_prefs")
 
-enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, SYSTEM }
+enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, DAY_NIGHT, SYSTEM }
 enum class UiStyle { CLASSIC, SOFT_NEUMORPHIC }
 enum class UnifiedTheme(val id: String) {
     OFF_WHITE("off_white"),
     SOFT_NEUMORPHIC("soft_neumorphic"),
     RAIN_GLASS("rain_glass"),
+    DAY_NIGHT("day_night"),
     DARK("dark")
 }
 enum class QuranFontSize(val arabicSp: Int, val translationSp: Int) {
@@ -68,6 +69,7 @@ data class UserSettings(
 ) {
     fun resolveUnifiedTheme(isSystemDark: Boolean = false): UnifiedTheme = when (themeMode) {
         ThemeMode.RAIN_GLASS -> UnifiedTheme.RAIN_GLASS
+        ThemeMode.DAY_NIGHT -> UnifiedTheme.DAY_NIGHT
         ThemeMode.DARK -> UnifiedTheme.DARK
         ThemeMode.SYSTEM -> if (isSystemDark) UnifiedTheme.DARK else UnifiedTheme.OFF_WHITE
         ThemeMode.LIGHT -> if (uiStyle == UiStyle.SOFT_NEUMORPHIC) UnifiedTheme.SOFT_NEUMORPHIC else UnifiedTheme.OFF_WHITE
@@ -183,6 +185,10 @@ class AppPreferences(private val context: Context) {
                 UnifiedTheme.RAIN_GLASS -> {
                     it[Keys.THEME_MODE] = ThemeMode.RAIN_GLASS.name
                     it[Keys.UI_STYLE] = UiStyle.SOFT_NEUMORPHIC.name
+                }
+                UnifiedTheme.DAY_NIGHT -> {
+                    it[Keys.THEME_MODE] = ThemeMode.DAY_NIGHT.name
+                    it[Keys.UI_STYLE] = UiStyle.CLASSIC.name
                 }
                 UnifiedTheme.DARK -> {
                     it[Keys.THEME_MODE] = ThemeMode.DARK.name

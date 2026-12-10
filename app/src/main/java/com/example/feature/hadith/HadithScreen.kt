@@ -2,8 +2,11 @@ package com.example.feature.hadith
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -67,10 +70,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +94,7 @@ import com.example.data.hadith.HadithBookDownloadStatus
 import com.example.data.hadith.HadithEntry
 import com.example.data.prefs.UserSettings
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.domain.usecase.QuranSearchEngine
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.LocalBottomChromePadding
@@ -167,21 +173,32 @@ fun HadithScreen(
 
     val filteredBookEntries by remember(bookEntries, bookSearchQuery, selectedChapter) {
         derivedStateOf {
-            val q = bookSearchQuery.trim()
-            val qNum = q.toIntOrNull()
-            bookEntries.filter { entry ->
+            val q = QuranSearchEngine.toLatinDigits(bookSearchQuery).trim()
+            val intent = QuranSearchEngine.parseHadithReference(q)
+            val qNum = intent?.hadithNumber ?: q.toIntOrNull()
+            val effectiveText = when {
+                intent != null && intent.hadithNumber == null -> intent.textQuery.trim()
+                else -> q
+            }
+            val filtered = bookEntries.filter { entry ->
                 val chapterOk = selectedChapter < 0 || entry.chapterNumber == selectedChapter
-                val queryOk = if (q.isEmpty()) {
-                    true
-                } else if (qNum != null) {
-                    entry.hadithNumber == qNum || entry.hadithNumber.toString().contains(q)
-                } else {
-                    entry.englishText.contains(q, ignoreCase = true) ||
-                        entry.arabicText.contains(q, ignoreCase = true) ||
-                        entry.chapterTitle.contains(q, ignoreCase = true) ||
-                        entry.narrator.contains(q, ignoreCase = true)
+                val queryOk = when {
+                    q.isEmpty() || (intent != null && qNum == null && effectiveText.isEmpty()) -> true
+                    qNum != null -> entry.hadithNumber == qNum || entry.hadithNumber.toString().contains(qNum.toString())
+                    effectiveText.isNotEmpty() -> {
+                        entry.englishText.contains(effectiveText, ignoreCase = true) ||
+                            entry.arabicText.contains(effectiveText, ignoreCase = true) ||
+                            entry.chapterTitle.contains(effectiveText, ignoreCase = true) ||
+                            entry.narrator.contains(effectiveText, ignoreCase = true)
+                    }
+                    else -> true
                 }
                 chapterOk && queryOk
+            }
+            if (qNum != null) {
+                filtered.sortedByDescending { it.hadithNumber == qNum }
+            } else {
+                filtered
             }
         }
     }
@@ -470,6 +487,15 @@ fun HadithScreen(
                                 highlightedHadithNumber = null
                             },
                             modifier = Modifier.testTag("hadith_back_to_books")
+                        )
+                        Image(
+                            painter = painterResource(hadithBookCoverRes(selectedBook.id)),
+                            contentDescription = selectedBook.titleEnglish,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(0.75.dp, colors.gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -825,20 +851,15 @@ private fun HadithBookCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(hadithBookCoverRes(book.id)),
+                        contentDescription = book.titleEnglish,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(54.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(colors.primarySoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoStories,
-                            contentDescription = book.titleEnglish,
-                            tint = colors.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                            .border(0.85.dp, colors.gold.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = book.titleEnglish,
@@ -1142,4 +1163,17 @@ private fun formatBytesShort(bytes: Long): String {
     if (bytes <= 0L) return "Offline"
     val mb = bytes / (1024.0 * 1024.0)
     return if (mb >= 1.0) String.format("%.1f MB", mb) else "${bytes / 1024L} KB"
+}
+
+@DrawableRes
+fun hadithBookCoverRes(bookId: String): Int = when (bookId) {
+    "bukhari" -> R.drawable.img_hadith_bukhari
+    "muslim" -> R.drawable.img_hadith_muslim
+    "abudawud" -> R.drawable.img_hadith_abudawud
+    "tirmidhi" -> R.drawable.img_hadith_tirmidhi
+    "nasai" -> R.drawable.img_hadith_nasai
+    "ibnmajah" -> R.drawable.img_hadith_ibnmajah
+    "nawawi" -> R.drawable.img_hadith_nawawi
+    "malik" -> R.drawable.img_hadith_malik
+    else -> R.drawable.img_hadith_bukhari
 }

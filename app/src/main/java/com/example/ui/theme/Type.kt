@@ -33,20 +33,16 @@ val AmiriQuranFamily = FontFamily(
     Font(R.font.amiri_quran, FontWeight.Normal)
 )
 
-// South Asian Indo-Pak / Nastaliq-influenced font with full Qur'anic diacritic & jazm placement
-val IndoPakFamily = FontFamily(
-    Font(R.font.lateef, FontWeight.Normal)
-)
+// South Asian Indo-Pak script rendered in Amiri (with classic jazm & diacritic support)
+val IndoPakFamily = AmiriFamily
 
 // Classical South Asian / Traditional Naskh secondary display family
 val ScheherazadeNewFamily = FontFamily(
     Font(R.font.scheherazade_new, FontWeight.Normal)
 )
 
-// Modern Standard Arabic Imla'i font
-val ImlaeiFamily = FontFamily(
-    Font(R.font.noto_naskh_arabic, FontWeight.Normal)
-)
+// Modern Standard Arabic Imla'i script rendered in Amiri
+val ImlaeiFamily = AmiriFamily
 
 val CrimsonProItalicFamily = FontFamily(
     Font(R.font.crimson_pro, FontWeight.Normal, FontStyle.Italic)
@@ -161,6 +157,14 @@ object QuranTypographyTokens {
         fontWeight = FontWeight.Normal,
         fontSize = sizeSp.sp,
         lineHeight = (sizeSp * 1.6f).sp
+    )
+    fun tafsirArabicText(sizeSp: Int = 20) = TextStyle(
+        fontFamily = AmiriFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = sizeSp.sp,
+        lineHeight = (sizeSp * 1.72f).sp,
+        textDirection = TextDirection.Rtl,
+        platformStyle = ArabicPlatformStyle
     )
     val QuoteText = TextStyle(
         fontFamily = CrimsonProItalicFamily,

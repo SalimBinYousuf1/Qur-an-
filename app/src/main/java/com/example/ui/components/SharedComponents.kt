@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -119,6 +120,18 @@ fun appBackdropBrush(): Brush {
             colors = listOf(
                 Color(0x28060A10),
                 Color(0x42060A10)
+            )
+        )
+        colors.isDayNight && colors.isDark -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0x1C060B18),
+                Color(0x30060B18)
+            )
+        )
+        colors.isDayNight -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0x0DFFFFFF),
+                Color(0x1AE8F4FD)
             )
         )
         colors.isClassic && colors.isDark -> Brush.verticalGradient(
@@ -176,7 +189,7 @@ fun neumorphicFaceBrush(
     colors: QuranExtendedColors,
     customSurface: Color = colors.surface
 ): Brush {
-    if (colors.isRainGlass || colors.isClassic || colors.isPopup) {
+    if (colors.isAtmospheric || colors.isClassic || colors.isPopup) {
         return Brush.verticalGradient(listOf(customSurface, customSurface))
     }
     return if (customSurface != colors.surface) {
@@ -357,8 +370,8 @@ fun QuranCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isPopup && !colors.isRainGlass && !colors.isClassic
-    val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
+    val isNeu = !colors.isPopup && !colors.isAtmospheric && !colors.isClassic
+    val resolvedContainer = if (colors.isPopup || !colors.isAtmospheric) {
         containerColor.copy(alpha = 1f)
     } else {
         containerColor
@@ -367,9 +380,10 @@ fun QuranCard(
     val resolvedBorder = when {
         useCustomBorder -> BorderStroke(
             width = 1.dp,
-            color = if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
+            color = if (colors.isPopup || !colors.isAtmospheric) borderColor.copy(alpha = 1f) else borderColor
         )
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
         colors.isClassic -> BorderStroke(1.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -389,7 +403,7 @@ fun QuranCard(
         )
     val columnBgMod = when {
         isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedContainer))
-        colors.isPopup || !colors.isRainGlass -> Modifier.background(resolvedContainer)
+        colors.isPopup || !colors.isAtmospheric -> Modifier.background(resolvedContainer)
         else -> Modifier
     }
     val surfaceElev = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp
@@ -448,7 +462,11 @@ fun QuranOpaqueBottomSheet(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass, popupColors.isClassic)
+    val m3Scheme = popupColorScheme(
+        isDark = popupColors.isDark,
+        isRainGlass = popupColors.isRainGlass || (popupColors.isDayNight && popupColors.isDark),
+        isClassic = popupColors.isClassic || (popupColors.isDayNight && !popupColors.isDark)
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -501,7 +519,11 @@ fun QuranOpaqueDialog(
     val popupColors = remember(extendedColors) { extendedColors.asPopup() }
     val opaqueBg = popupColors.sheetSurface.copy(alpha = 1f)
     val opaqueBorder = popupColors.sheetBorder.copy(alpha = 1f)
-    val m3Scheme = popupColorScheme(popupColors.isDark, popupColors.isRainGlass, popupColors.isClassic)
+    val m3Scheme = popupColorScheme(
+        isDark = popupColors.isDark,
+        isRainGlass = popupColors.isRainGlass || (popupColors.isDayNight && popupColors.isDark),
+        isClassic = popupColors.isClassic || (popupColors.isDayNight && !popupColors.isDark)
+    )
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -597,7 +619,8 @@ fun QuranSnackbarHost(
     ) { data ->
         val popupColors = remember(colors) { colors.asPopup() }
         val opaqueBg = when {
-            popupColors.isRainGlass -> popupColors.sheetSurface.copy(alpha = 1f)
+            popupColors.isRainGlass || (popupColors.isDayNight && popupColors.isDark) -> popupColors.sheetSurface.copy(alpha = 1f)
+            popupColors.isDayNight -> Color(0xFF19324D)
             popupColors.isClassic && popupColors.isDark -> Color(0xFF1F2924)
             popupColors.isClassic -> Color(0xFF1A2922)
             popupColors.isDark -> Color(0xFF1A1F29)
@@ -682,7 +705,7 @@ fun NeumorphicBadge(
 ) {
     val colors = LocalQuranColors.current
     val bg = when {
-        colors.isRainGlass && !colors.isPopup -> colors.primarySoft
+        colors.isAtmospheric && !colors.isPopup -> colors.primarySoft
         colors.isClassic && !colors.isPopup -> colors.primarySoft
         !colors.isPopup -> neumorphicRecessedColor(colors)
         else -> colors.surface.copy(alpha = 1f)
@@ -692,7 +715,7 @@ fun NeumorphicBadge(
             .clip(RoundedCornerShape(50))
             .background(bg)
             .then(
-                if (colors.isRainGlass || colors.isClassic || colors.isPopup) {
+                if (colors.isAtmospheric || colors.isClassic || colors.isPopup) {
                     Modifier
                 } else {
                     Modifier.neumorphicInset(
@@ -726,12 +749,12 @@ fun ActiveDownloadsCard(
 ) {
     if (activeDownloads.isEmpty()) return
     val colors = LocalQuranColors.current
-    val resolvedBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val resolvedBg = if (!colors.isAtmospheric) colors.surface.copy(alpha = 1f) else colors.surface
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (!colors.isRainGlass && !colors.isClassic) {
+                if (!colors.isAtmospheric && !colors.isClassic) {
                     Modifier.neumorphicExtruded(cornerRadius = 22.dp, isDark = colors.isDark)
                 } else {
                     Modifier
@@ -751,7 +774,7 @@ fun ActiveDownloadsCard(
         ) {
             Column(
                 modifier = Modifier
-                    .then(if (!colors.isRainGlass) Modifier.background(resolvedBg) else Modifier)
+                    .then(if (!colors.isAtmospheric) Modifier.background(resolvedBg) else Modifier)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -831,7 +854,9 @@ fun CircleIconButton(
     modifier: Modifier = Modifier,
     containerColor: Color = LocalQuranColors.current.surface,
     iconTint: Color = LocalQuranColors.current.textPrimary,
-    borderColor: Color = LocalQuranColors.current.divider
+    borderColor: Color = LocalQuranColors.current.divider,
+    formationKind: FormationIconKind? = null,
+    phaseOffsetMs: Int = 0
 ) {
     val colors = LocalQuranColors.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -841,8 +866,8 @@ fun CircleIconButton(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "circle_btn_scale"
     )
-    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
-    val resolvedContainer = if (colors.isPopup || !colors.isRainGlass) {
+    val isNeu = !colors.isAtmospheric && !colors.isClassic && !colors.isPopup
+    val resolvedContainer = if (colors.isPopup || !colors.isAtmospheric) {
         containerColor.copy(alpha = 1f)
     } else {
         containerColor
@@ -850,9 +875,10 @@ fun CircleIconButton(
     val rimBorder = when {
         borderColor != colors.divider -> BorderStroke(
             width = 1.dp,
-            color = if (colors.isPopup || !colors.isRainGlass) borderColor.copy(alpha = 1f) else borderColor
+            color = if (colors.isPopup || !colors.isAtmospheric) borderColor.copy(alpha = 1f) else borderColor
         )
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
         colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -894,7 +920,7 @@ fun CircleIconButton(
                     .fillMaxSize()
                     .then(
                         when {
-                            colors.isRainGlass -> Modifier
+                            colors.isAtmospheric -> Modifier
                             isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
                             isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedContainer))
                             else -> Modifier.background(resolvedContainer)
@@ -914,12 +940,26 @@ fun CircleIconButton(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = iconTint,
-                    modifier = Modifier.size(21.dp)
-                )
+                if (formationKind != null) {
+                    FormationMotionIcon(
+                        kind = formationKind,
+                        inkColor = iconTint,
+                        accentColor = colors.primary,
+                        size = 32.dp,
+                        phaseOffsetMs = phaseOffsetMs,
+                        showBoundaryRing = true,
+                        modifier = Modifier.semantics {
+                            semanticsContentDescription = contentDescription
+                        }
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = contentDescription,
+                        tint = iconTint,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
             }
         }
     }
@@ -1001,7 +1041,7 @@ fun QuranPrimaryButton(
                 scaleY = scale
             }
             .then(
-            if (enabled && !pressed && !colors.isRainGlass && !colors.isClassic && !colors.isPopup) {
+            if (enabled && !pressed && !colors.isAtmospheric && !colors.isClassic && !colors.isPopup) {
                     Modifier.neumorphicExtruded(cornerRadius = 18.dp, isDark = colors.isDark, offset = 4.dp, blurRadius = 7.dp)
                 } else {
                     Modifier
@@ -1048,7 +1088,7 @@ fun QuranOutlinedButton(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
+    val isNeu = !colors.isAtmospheric && !colors.isClassic && !colors.isPopup
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1056,9 +1096,10 @@ fun QuranOutlinedButton(
         animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "outlined_btn_scale"
     )
-    val opaqueBg = if (colors.isRainGlass && !colors.isPopup) colors.surface else colors.surface.copy(alpha = 1f)
+    val opaqueBg = if (colors.isAtmospheric && !colors.isPopup) colors.surface else colors.surface.copy(alpha = 1f)
     val rimBorder = when {
         colors.isRainGlass && !colors.isPopup -> BorderStroke(0.85.dp, Color(0x528BB8F0))
+        colors.isDayNight && !colors.isPopup -> BorderStroke(0.85.dp, colors.divider)
         colors.isClassic || colors.isPopup -> BorderStroke(0.85.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -1099,7 +1140,7 @@ fun QuranOutlinedButton(
                     .fillMaxSize()
                     .then(
                         when {
-                            colors.isRainGlass && !colors.isPopup -> Modifier
+                            colors.isAtmospheric && !colors.isPopup -> Modifier
                             isNeu && pressed -> Modifier.background(neumorphicRecessedColor(colors))
                             isNeu -> Modifier.background(neumorphicFaceBrush(colors, opaqueBg))
                             else -> Modifier.background(opaqueBg)
@@ -1139,8 +1180,8 @@ fun CardSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isPopup && !colors.isRainGlass && !colors.isClassic
-    val resolvedBg = if (colors.isPopup || !colors.isRainGlass) {
+    val isNeu = !colors.isPopup && !colors.isAtmospheric && !colors.isClassic
+    val resolvedBg = if (colors.isPopup || !colors.isAtmospheric) {
         backgroundColor.copy(alpha = 1f)
     } else {
         backgroundColor
@@ -1148,6 +1189,7 @@ fun CardSection(
     val rimBorder = when {
         colors.isPopup -> BorderStroke(0.95.dp, colors.sheetBorder)
         colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
         colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -1179,7 +1221,7 @@ fun CardSection(
             Column(
                 modifier = when {
                     isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBg))
-                    colors.isPopup || !colors.isRainGlass -> Modifier.background(resolvedBg)
+                    colors.isPopup || !colors.isAtmospheric -> Modifier.background(resolvedBg)
                     else -> Modifier
                 },
                 content = content
@@ -1196,15 +1238,17 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isRainGlass && !colors.isClassic && !colors.isPopup
+    val isNeu = !colors.isAtmospheric && !colors.isClassic && !colors.isPopup
     val trackFill = when {
         isNeu -> neumorphicRecessedColor(colors)
-        colors.isPopup || !colors.isRainGlass -> colors.surface.copy(alpha = 1f)
+        colors.isPopup || !colors.isAtmospheric -> colors.surface.copy(alpha = 1f)
         else -> colors.surface
     }
     val thumbFill = when {
         colors.isPopup -> colors.primarySoft
         colors.isRainGlass -> Color(0x4070B5FF)
+        colors.isDayNight && colors.isDark -> Color(0x4070B5FF)
+        colors.isDayNight -> Color(0xECFFFFFF)
         colors.isClassic -> colors.primarySoft
         colors.isDark -> Color(0xFF282E3A)
         else -> colors.surface
@@ -1265,7 +1309,7 @@ fun SegmentedControl(
                     shape = RoundedCornerShape(50),
                     color = thumbFill,
                     border = when {
-                        colors.isRainGlass -> BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.65f))
+                        colors.isAtmospheric -> BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.65f))
                         colors.isClassic || colors.isPopup -> BorderStroke(0.8.dp, colors.divider)
                         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 0.9.dp)
                     },
@@ -1278,7 +1322,7 @@ fun SegmentedControl(
                             .then(
                                 when {
                                     isNeu -> Modifier.background(neumorphicFaceBrush(colors, thumbFill))
-                                    !colors.isRainGlass -> Modifier.background(thumbFill)
+                                    !colors.isAtmospheric -> Modifier.background(thumbFill)
                                     else -> Modifier
                                 }
                             )
@@ -1351,12 +1395,12 @@ fun SurahRow(
                 .clip(CircleShape)
                 .background(
                     when {
-                        colors.isRainGlass || colors.isClassic -> colors.primarySoft
+                        colors.isAtmospheric || colors.isClassic -> colors.primarySoft
                         else -> neumorphicRecessedColor(colors)
                     }
                 )
                 .then(
-                    if (!colors.isRainGlass && !colors.isClassic) {
+                    if (!colors.isAtmospheric && !colors.isClassic) {
                         Modifier.neumorphicInset(
                             cornerRadius = 20.dp,
                             isDark = colors.isDark,
@@ -1415,12 +1459,12 @@ fun SurahRow(
                     .clip(CircleShape)
                     .background(
                         when {
-                            colors.isRainGlass || colors.isClassic -> colors.chip
+                            colors.isAtmospheric || colors.isClassic -> colors.chip
                             else -> neumorphicRecessedColor(colors)
                         }
                     )
                     .then(
-                        if (!colors.isRainGlass && !colors.isClassic) {
+                        if (!colors.isAtmospheric && !colors.isClassic) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 15.dp,
                                 isDark = colors.isDark,
@@ -1455,10 +1499,11 @@ fun MiniPlayerBar(
 ) {
     if (!state.isActive) return
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isRainGlass && !colors.isClassic
-    val resolvedBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val isNeu = !colors.isAtmospheric && !colors.isClassic
+    val resolvedBg = if (!colors.isAtmospheric) colors.surface.copy(alpha = 1f) else colors.surface
     val rimBorder = when {
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
         colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -1492,7 +1537,7 @@ fun MiniPlayerBar(
                 color = resolvedBg,
                 contentColor = colors.textPrimary,
                 border = rimBorder,
-                shadowElevation = if (isNeu) 0.dp else if (colors.isRainGlass) 10.dp else 6.dp,
+                shadowElevation = if (isNeu) 0.dp else if (colors.isAtmospheric) 10.dp else 6.dp,
                 tonalElevation = 0.dp
             ) {
                 Row(
@@ -1502,7 +1547,7 @@ fun MiniPlayerBar(
                         .then(
                             when {
                                 isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBg))
-                                !colors.isRainGlass -> Modifier.background(resolvedBg)
+                                !colors.isAtmospheric -> Modifier.background(resolvedBg)
                                 else -> Modifier
                             }
                         )
@@ -1603,11 +1648,12 @@ fun BottomTabBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isRainGlass && !colors.isClassic
+    val isNeu = !colors.isAtmospheric && !colors.isClassic
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val resolvedBarBg = if (!colors.isRainGlass) colors.surface.copy(alpha = 1f) else colors.surface
+    val resolvedBarBg = if (!colors.isAtmospheric) colors.surface.copy(alpha = 1f) else colors.surface
     val rimBorder = when {
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
+        colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
         colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
         else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
     }
@@ -1641,7 +1687,7 @@ fun BottomTabBar(
                 color = resolvedBarBg,
                 contentColor = colors.textPrimary,
                 border = rimBorder,
-                shadowElevation = if (isNeu) 0.dp else if (colors.isRainGlass) 10.dp else 6.dp,
+                shadowElevation = if (isNeu) 0.dp else if (colors.isAtmospheric) 10.dp else 6.dp,
                 tonalElevation = 0.dp
             ) {
                 BoxWithConstraints(
@@ -1650,7 +1696,7 @@ fun BottomTabBar(
                         .then(
                             when {
                                 isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBarBg))
-                                !colors.isRainGlass -> Modifier.background(resolvedBarBg)
+                                !colors.isAtmospheric -> Modifier.background(resolvedBarBg)
                                 else -> Modifier
                             }
                         )
@@ -1666,7 +1712,8 @@ fun BottomTabBar(
 
                     // Sliding active capsule (depressed inset slot in Soft Neumorphic)
                     val pillBg = when {
-                        colors.isRainGlass -> Color(0x3670B5FF)
+                        colors.isDayNight && !colors.isDark -> colors.primarySoft
+                        colors.isAtmospheric -> Color(0x3670B5FF)
                         colors.isClassic -> colors.primarySoft
                         else -> neumorphicRecessedColor(colors)
                     }
