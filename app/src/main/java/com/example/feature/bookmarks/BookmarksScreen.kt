@@ -261,17 +261,17 @@ private fun BookmarkRowCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (colors.isAtmospheric || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
+                    .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.primarySoft)
                     .then(
-                        if (colors.isAtmospheric || colors.isClassic) {
-                            Modifier
-                        } else {
+                        if (colors.isNeumorphic) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 20.dp,
                                 isDark = colors.isDark,
                                 offset = 3.dp,
                                 blurRadius = 5.dp
                             )
+                        } else {
+                            Modifier
                         }
                     ),
                 contentAlignment = Alignment.Center

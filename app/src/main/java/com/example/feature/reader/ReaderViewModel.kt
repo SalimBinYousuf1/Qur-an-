@@ -11,6 +11,7 @@ import com.example.data.prefs.UserSettings
 import com.example.data.quran.AyahBoxEntity
 import com.example.data.quran.AyahEntity
 import com.example.data.quran.AyahWithTranslation
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.TranslationPack
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class SelectedAyahInfo(
@@ -40,6 +42,7 @@ data class TafsirSheetState(
     val translationText: String?,
     val selectedPack: TranslationPack,
     val availableTafsirs: List<TranslationPack>,
+    val pageAyahs: List<AyahEntity> = emptyList(),
     val tafsirBody: String = "",
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
@@ -51,6 +54,7 @@ data class TafsirSheetState(
 
 data class ReaderUiState(
     val currentPage: Int = 1,
+    val totalPages: Int = IndoPakPageCatalog.TOTAL_PAGES,
     val currentJuz: Int = 1,
     val currentSurah: SurahEntity? = null,
     val allSurahs: List<SurahEntity> = emptyList(),
@@ -70,6 +74,10 @@ data class ReaderUiState(
     val showReaderSheet: Boolean = false,
     val showJumpToSurah: Boolean = false,
     val showGoToPage: Boolean = false,
+    val showLiveTranslation: Boolean = false,
+    val pageTranslations: List<AyahWithTranslation> = emptyList(),
+    val availableTranslations: List<TranslationPack> = emptyList(),
+    val isLoadingTranslations: Boolean = false,
     val editingNoteAyah: SelectedAyahInfo? = null,
     val tafsirSheet: TafsirSheetState? = null,
     val isTafsirInstalled: Boolean = false,
@@ -95,14 +103,41 @@ class ReaderViewModel(
     private var lastLoadedTextSurahId: Int = -1
     private var tafsirLoadJob: Job? = null
     private var scriptPrefetchJob: Job? = null
+    private var liveTranslationJob: Job? = null
 
     init {
         viewModelScope.launch {
             if (modeOverride != null) {
                 container.preferences.setReadingMode(modeOverride)
             }
+            val initialSettings = container.preferences.settings.first()
+            currentTranslationId = initialSettings.selectedTranslationId
+            currentScript = initialSettings.arabicScript
+            val initialTotal = IndoPakPageCatalog.totalPagesFor(currentScript)
             val surahs = container.quranRepository.getAllSurahs()
             val resolvedPage = when {
+                initialSurahId == -1 && initialPage in 1..initialTotal -> initialPage
+                currentScript == ArabicScript.INDOPAK -> {
+                    when {
+                        initialSurahId in 1..114 && initialAyahNumber > 1 -> {
+                            val ayah = container.quranRepository.getAyahBySurahAndNumber(initialSurahId, initialAyahNumber)
+                            val uPage = ayah?.page ?: surahs.firstOrNull { it.id == initialSurahId }?.startPage ?: 1
+                            IndoPakPageCatalog.uthmaniToIndoPakPage(uPage, initialSurahId, ayah?.juz)
+                        }
+                        initialSurahId in 1..114 -> {
+                            val surahStart = surahs.firstOrNull { it.id == initialSurahId }?.startPage
+                            if (initialPage <= 0 || initialPage == surahStart) {
+                                IndoPakPageCatalog.surahStartPage(initialSurahId)
+                            } else {
+                                val uPage = initialPage.coerceIn(1, 604)
+                                val pageInfo = container.quranRepository.getPage(uPage)
+                                IndoPakPageCatalog.uthmaniToIndoPakPage(uPage, initialSurahId, pageInfo?.juz)
+                            }
+                        }
+                        initialPage in 1..initialTotal -> initialPage
+                        else -> 1
+                    }
+                }
                 initialPage in 1..604 -> initialPage
                 initialSurahId in 1..114 -> {
                     val ayah = container.quranRepository.getAyahBySurahAndNumber(initialSurahId, initialAyahNumber)
@@ -110,30 +145,52 @@ class ReaderViewModel(
                 }
                 else -> 1
             }
-            _uiState.value = _uiState.value.copy(allSurahs = surahs)
+            _uiState.value = _uiState.value.copy(
+                allSurahs = surahs,
+                totalPages = initialTotal,
+                settings = initialSettings
+            )
             loadPage(resolvedPage, initialSurahId.takeIf { it in 1..114 })
         }
 
         viewModelScope.launch {
             container.preferences.settings.collectLatest { settings ->
                 val transChanged = settings.selectedTranslationId != currentTranslationId
-                val scriptChanged = settings.arabicScript != currentScript
+                val prevScript = currentScript
+                val scriptChanged = settings.arabicScript != prevScript
                 currentTranslationId = settings.selectedTranslationId
                 currentScript = settings.arabicScript
+                val nextTotal = IndoPakPageCatalog.totalPagesFor(currentScript)
                 val tafsirPack = container.catalogRepository.getTafsir(settings.selectedTafsirId)
                     ?: container.catalogRepository.getTafsirs().firstOrNull()
                 val tafsirInstalled = tafsirPack?.let { container.downloadRepository.isPackInstalled(it) } ?: false
                 _uiState.value = _uiState.value.copy(
                     settings = settings,
+                    totalPages = nextTotal,
                     isTafsirInstalled = tafsirInstalled
                 )
                 if (scriptChanged) {
-                    refreshActivePageScriptTexts()
+                    val curPage = _uiState.value.currentPage
+                    val convertedPage = when {
+                        currentScript == ArabicScript.INDOPAK && prevScript != ArabicScript.INDOPAK ->
+                            IndoPakPageCatalog.uthmaniToIndoPakPage(
+                                uthmaniPage = curPage,
+                                surahIdHint = _uiState.value.currentSurah?.id,
+                                juzHint = _uiState.value.currentJuz
+                            )
+                        currentScript != ArabicScript.INDOPAK && prevScript == ArabicScript.INDOPAK ->
+                            IndoPakPageCatalog.indoPakToUthmaniPage(curPage)
+                        else -> curPage.coerceIn(1, nextTotal)
+                    }
+                    loadPage(convertedPage)
                 }
                 if (settings.readingMode == ReadingMode.TEXT &&
                     (transChanged || scriptChanged || lastLoadedTextSurahId != _uiState.value.currentSurah?.id)
                 ) {
                     _uiState.value.currentSurah?.id?.let { loadTextModeSurah(it, settings.selectedTranslationId) }
+                }
+                if (transChanged && _uiState.value.showLiveTranslation) {
+                    reloadLivePageTranslations()
                 }
             }
         }
@@ -178,8 +235,15 @@ class ReaderViewModel(
             container.audioController.state.collectLatest { audioState ->
                 if (audioState.isActive && audioState.isPlaying && _uiState.value.settings.followAudioInReader) {
                     val ayah = container.quranRepository.getAyah(audioState.currentAyahGlobalIndex)
-                    if (ayah != null && ayah.page != _uiState.value.currentPage) {
-                        loadPage(ayah.page)
+                    if (ayah != null) {
+                        val targetPage = if (_uiState.value.settings.arabicScript == ArabicScript.INDOPAK) {
+                            IndoPakPageCatalog.uthmaniToIndoPakPage(ayah.page, ayah.surahId, ayah.juz)
+                        } else {
+                            ayah.page
+                        }
+                        if (targetPage != _uiState.value.currentPage) {
+                            loadPage(targetPage)
+                        }
                     }
                 }
             }
@@ -187,34 +251,51 @@ class ReaderViewModel(
     }
 
     fun onPageSelected(page: Int) {
-        if (page !in 1..604 || page == _uiState.value.currentPage) return
+        val maxPage = _uiState.value.totalPages
+        if (page !in 1..maxPage || page == _uiState.value.currentPage) return
         viewModelScope.launch {
             loadPage(page)
         }
     }
 
     private suspend fun loadPage(page: Int, preferredSurahId: Int? = null) {
-        val pageEntity = container.quranRepository.getPage(page)
-        val ayahsOnPage = container.quranRepository.getAyahsOnPage(page)
-        val boxes = container.quranRepository.getBoxesForPage(page)
-        val isBookmarked = container.userRepository.isPageBookmarked(page)
+        val activeScript = _uiState.value.settings.arabicScript
+        val totalPages = IndoPakPageCatalog.totalPagesFor(activeScript)
+        val safePage = page.coerceIn(1, totalPages)
+        val isIndoPak = activeScript == ArabicScript.INDOPAK
+        val uthmaniPage = if (isIndoPak) IndoPakPageCatalog.indoPakToUthmaniPage(safePage) else safePage
+
+        val pageEntity = container.quranRepository.getPage(uthmaniPage)
+        val ayahsOnPage = container.quranRepository.getAyahsOnPage(uthmaniPage)
+        val boxes = if (isIndoPak) emptyList() else container.quranRepository.getBoxesForPage(uthmaniPage)
+        val isBookmarked = container.userRepository.isPageBookmarked(safePage)
         val surahs = _uiState.value.allSurahs.ifEmpty { container.quranRepository.getAllSurahs() }
-        val oddRight = if (page % 2 == 1) page else (page - 1).coerceAtLeast(1)
-        val evenLeft = (oddRight + 1).coerceAtMost(604)
-        val companion = if (page == oddRight) evenLeft else oddRight
-        val compAyahs = if (companion != page) container.quranRepository.getAyahsOnPage(companion) else emptyList()
-        val compBoxes = if (companion != page) container.quranRepository.getBoxesForPage(companion) else emptyList()
+
+        val oddRight = if (safePage % 2 == 1) safePage else (safePage - 1).coerceAtLeast(1)
+        val evenLeft = (oddRight + 1).coerceAtMost(totalPages)
+        val companion = if (safePage == oddRight) evenLeft else oddRight
+        val compUthmani = if (isIndoPak) IndoPakPageCatalog.indoPakToUthmaniPage(companion) else companion
+        val compAyahs = if (companion != safePage) container.quranRepository.getAyahsOnPage(compUthmani) else emptyList()
+        val compBoxes = if (companion != safePage && !isIndoPak) container.quranRepository.getBoxesForPage(compUthmani) else emptyList()
 
         val firstAyah = ayahsOnPage.firstOrNull()
-        val surahId = preferredSurahId ?: firstAyah?.surahId ?: 1
+        val surahId = preferredSurahId ?: if (isIndoPak) {
+            IndoPakPageCatalog.surahForPage(safePage)
+        } else {
+            firstAyah?.surahId ?: 1
+        }
         val surah = surahs.firstOrNull { it.id == surahId } ?: surahs.firstOrNull()
-        val juz = pageEntity?.juz ?: firstAyah?.juz ?: 1
-        val activeScript = _uiState.value.settings.arabicScript
+        val juz = if (isIndoPak) {
+            IndoPakPageCatalog.juzForPage(safePage)
+        } else {
+            pageEntity?.juz ?: firstAyah?.juz ?: 1
+        }
         val pageScripts = resolveScriptMap(ayahsOnPage, activeScript)
         val compScripts = resolveScriptMap(compAyahs, activeScript)
 
         _uiState.value = _uiState.value.copy(
-            currentPage = page,
+            currentPage = safePage,
+            totalPages = totalPages,
             currentJuz = juz,
             currentSurah = surah,
             allSurahs = surahs,
@@ -228,13 +309,20 @@ class ReaderViewModel(
             isPageBookmarked = isBookmarked
         )
 
-        scheduleScriptPrefetch(listOf(page, companion, (page + 1).coerceAtMost(604), (page - 1).coerceAtLeast(1)))
+        if (!isIndoPak) {
+            scheduleScriptPrefetch(
+                listOf(uthmaniPage, compUthmani, (uthmaniPage + 1).coerceAtMost(604), (uthmaniPage - 1).coerceAtLeast(1))
+            )
+        }
 
         if (firstAyah != null) {
-            container.userRepository.saveProgress(firstAyah.globalIndex, page, firstAyah.surahId)
+            container.userRepository.saveProgress(firstAyah.globalIndex, uthmaniPage, firstAyah.surahId)
         }
         if (_uiState.value.settings.readingMode == ReadingMode.TEXT) {
             loadTextModeSurah(surahId, currentTranslationId)
+        }
+        if (_uiState.value.showLiveTranslation) {
+            reloadLivePageTranslations()
         }
     }
 
@@ -258,14 +346,16 @@ class ReaderViewModel(
             pageScriptTexts = pageScripts,
             companionScriptTexts = compScripts
         )
-        scheduleScriptPrefetch(
-            listOf(
-                state.currentPage,
-                state.companionPage,
-                (state.currentPage + 1).coerceAtMost(604),
-                (state.currentPage - 1).coerceAtLeast(1)
-            ).filter { it in 1..604 }
-        )
+        if (script == ArabicScript.IMLAEI) {
+            scheduleScriptPrefetch(
+                listOf(
+                    state.currentPage,
+                    state.companionPage,
+                    (state.currentPage + 1).coerceAtMost(604),
+                    (state.currentPage - 1).coerceAtLeast(1)
+                ).filter { it in 1..604 }
+            )
+        }
     }
 
     private fun scheduleScriptPrefetch(pages: List<Int>) {
@@ -285,15 +375,31 @@ class ReaderViewModel(
     }
 
     suspend fun loadScriptPageData(page: Int, script: ArabicScript): Pair<List<AyahEntity>, Map<Int, String>> {
-        val ayahs = container.quranRepository.getAyahsOnPage(page)
+        val queryPage = if (script == ArabicScript.INDOPAK) {
+            IndoPakPageCatalog.indoPakToUthmaniPage(page)
+        } else {
+            page.coerceIn(1, 604)
+        }
+        val ayahs = container.quranRepository.getAyahsOnPage(queryPage)
         val map = resolveScriptMap(ayahs, script)
         return ayahs to map
     }
 
     fun openSurah(surahId: Int, ayahNumber: Int = 1) {
         viewModelScope.launch {
-            val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNumber)
-            val targetPage = ayah?.page ?: _uiState.value.allSurahs.firstOrNull { it.id == surahId }?.startPage ?: 1
+            val activeScript = _uiState.value.settings.arabicScript
+            val targetPage = if (activeScript == ArabicScript.INDOPAK) {
+                if (ayahNumber <= 1) {
+                    IndoPakPageCatalog.surahStartPage(surahId)
+                } else {
+                    val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNumber)
+                    val uPage = ayah?.page ?: _uiState.value.allSurahs.firstOrNull { it.id == surahId }?.startPage ?: 1
+                    IndoPakPageCatalog.uthmaniToIndoPakPage(uPage, surahId, ayah?.juz)
+                }
+            } else {
+                val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNumber)
+                ayah?.page ?: _uiState.value.allSurahs.firstOrNull { it.id == surahId }?.startPage ?: 1
+            }
             loadPage(targetPage, surahId)
             _uiState.value = _uiState.value.copy(showJumpToSurah = false)
         }
@@ -443,7 +549,9 @@ class ReaderViewModel(
     }
 
     fun playFromPageTop(onNeedsDownload: (Int) -> Unit) {
-        val ayah = _uiState.value.pageAyahs.firstOrNull() ?: return
+        val preferredSurahId = _uiState.value.currentSurah?.id
+        val ayahs = _uiState.value.pageAyahs
+        val ayah = ayahs.firstOrNull { it.surahId == preferredSurahId } ?: ayahs.firstOrNull() ?: return
         playFromAyah(ayah, onNeedsDownload)
     }
 
@@ -471,6 +579,68 @@ class ReaderViewModel(
 
     fun setShowGoToPage(show: Boolean) {
         _uiState.value = _uiState.value.copy(showGoToPage = show)
+    }
+
+    fun setShowLiveTranslation(show: Boolean) {
+        _uiState.value = _uiState.value.copy(showLiveTranslation = show)
+        if (show) {
+            reloadLivePageTranslations()
+        }
+    }
+
+    fun switchTranslationEdition(packId: String) {
+        viewModelScope.launch {
+            currentTranslationId = packId
+            container.preferences.setSelectedTranslationId(packId)
+            reloadLivePageTranslations(packId)
+        }
+    }
+
+    private fun reloadLivePageTranslations(translationIdOverride: String? = null) {
+        liveTranslationJob?.cancel()
+        liveTranslationJob = viewModelScope.launch {
+            val state = _uiState.value
+            val ayahs = state.pageAyahs
+            val requestedId = translationIdOverride ?: state.settings.selectedTranslationId
+            val effectiveId = if (requestedId == "none") "en.sahih" else requestedId
+            if (ayahs.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    pageTranslations = emptyList(),
+                    isLoadingTranslations = false
+                )
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(isLoadingTranslations = true)
+            val transMap = container.quranRepository.getTranslationsForIndices(
+                translationId = effectiveId,
+                globalIndices = ayahs.map { it.globalIndex }
+            )
+            val list = ayahs.map { ayah ->
+                AyahWithTranslation(
+                    globalIndex = ayah.globalIndex,
+                    surahId = ayah.surahId,
+                    number = ayah.number,
+                    page = ayah.page,
+                    juz = ayah.juz,
+                    hizb = ayah.hizb,
+                    textUthmani = state.pageScriptTexts[ayah.globalIndex]
+                        ?: ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, state.settings.arabicScript),
+                    textNormalized = ayah.textNormalized,
+                    isSajdah = ayah.isSajdah,
+                    sajdahType = ayah.sajdahType,
+                    translationText = transMap[ayah.globalIndex]
+                )
+            }
+            val allPacks = container.catalogRepository.getTranslations()
+            val available = allPacks.filter {
+                it.id == "en.sahih" || it.id == effectiveId || container.downloadRepository.isPackInstalled(it)
+            }.ifEmpty { allPacks.take(4) }
+            _uiState.value = _uiState.value.copy(
+                pageTranslations = list,
+                availableTranslations = available,
+                isLoadingTranslations = false
+            )
+        }
     }
 
     fun toggleNightMode() {
@@ -536,25 +706,30 @@ class ReaderViewModel(
     }
 
     fun openTafsir(targetAyah: AyahEntity? = null) {
-        val ayah = targetAyah ?: _uiState.value.selectedAyah?.ayah ?: _uiState.value.pageAyahs.firstOrNull() ?: return
+        val state = _uiState.value
+        val ayah = targetAyah
+            ?: state.selectedAyah?.ayah
+            ?: state.pageAyahs.firstOrNull { it.surahId == state.currentSurah?.id }
+            ?: state.pageAyahs.firstOrNull()
+            ?: return
         val allTafsirs = container.catalogRepository.getTafsirs()
-        val pack = container.catalogRepository.getTafsir(_uiState.value.settings.selectedTafsirId)
+        val pack = container.catalogRepository.getTafsir(state.settings.selectedTafsirId)
             ?: allTafsirs.firstOrNull()
         if (pack == null) {
             _events.tryEmit(ReaderEvent.ShowTafsirMissing)
             return
         }
-        val surah = _uiState.value.allSurahs.firstOrNull { it.id == ayah.surahId }
-        val script = _uiState.value.settings.arabicScript
-        val surahName = if (_uiState.value.settings.language == "ar") {
+        val surah = state.allSurahs.firstOrNull { it.id == ayah.surahId }
+        val script = state.settings.arabicScript
+        val surahName = if (state.settings.language == "ar") {
             surah?.nameArabic?.let { ArabicDiacriticsHelper.formatForScript(it, script) } ?: ""
         } else {
             surah?.nameTransliteration ?: ""
         }
-        val ayahArabic = _uiState.value.pageScriptTexts[ayah.globalIndex]
-            ?: _uiState.value.companionScriptTexts[ayah.globalIndex]
+        val ayahArabic = state.pageScriptTexts[ayah.globalIndex]
+            ?: state.companionScriptTexts[ayah.globalIndex]
             ?: ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, script)
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = state.copy(
             showReaderSheet = false,
             selectedAyah = null,
             tafsirSheet = TafsirSheetState(
@@ -566,10 +741,17 @@ class ReaderViewModel(
                 translationText = null,
                 selectedPack = pack,
                 availableTafsirs = allTafsirs,
+                pageAyahs = state.pageAyahs,
                 isLoading = true
             )
         )
         loadTafsirContent(ayah, pack)
+    }
+
+    fun selectTafsirAyah(ayah: AyahEntity) {
+        val current = _uiState.value.tafsirSheet ?: return
+        if (ayah.globalIndex == current.ayahGlobalIndex) return
+        loadTafsirContent(ayah, current.selectedPack)
     }
 
     fun switchTafsirEdition(packId: String) {
@@ -689,6 +871,7 @@ class ReaderViewModel(
                     translationText = translation,
                     selectedPack = pack,
                     availableTafsirs = allTafsirs,
+                    pageAyahs = _uiState.value.pageAyahs,
                     isLoading = true,
                     errorMessage = null,
                     isOfflinePackInstalled = installed,

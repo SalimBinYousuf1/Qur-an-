@@ -73,6 +73,7 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.hadith.HadithBook
 import com.example.data.hadith.HadithEntry
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SearchHit
 import com.example.data.quran.SurahEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -180,12 +181,9 @@ class SearchViewModel(
                     onNavigate(surahId, ayahNum, page)
                 }
                 suggestion.directPage != null -> {
-                    val hit = container.quranRepository.findPageStartHit(suggestion.directPage, transId)
-                    if (hit != null) {
-                        onNavigate(hit.surahId, hit.number, hit.page)
-                    } else {
-                        onNavigate(1, 1, suggestion.directPage)
-                    }
+                    val maxPage = IndoPakPageCatalog.totalPagesFor(settings.arabicScript)
+                    val targetPage = suggestion.directPage.coerceIn(1, maxPage)
+                    onNavigate(-1, 1, targetPage)
                 }
                 suggestion.directJuz != null -> {
                     val hit = container.quranRepository.findJuzStartHit(suggestion.directJuz, transId)
@@ -215,7 +213,9 @@ class SearchViewModel(
             return
         }
         searchJob = viewModelScope.launch {
-            val quickAnalysis = container.quranRepository.analyzeSearchQuery(query)
+            val initialSettings = container.preferences.settings.first()
+            val maxPage = IndoPakPageCatalog.totalPagesFor(initialSettings.arabicScript)
+            val quickAnalysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
             val booksMap = container.hadithRepository.getBooks().associateBy { it.id }
             _uiState.value = _uiState.value.copy(
                 suggestions = quickAnalysis.suggestions,
@@ -225,13 +225,15 @@ class SearchViewModel(
             if (!immediate) delay(190L)
             _uiState.value = _uiState.value.copy(isLoading = true)
             val settings = container.preferences.settings.first()
+            val activeMaxPage = IndoPakPageCatalog.totalPagesFor(settings.arabicScript)
             val hasTafsirs = container.quranRepository.hasCompletedTafsirDownloads()
             val result = executeQuery(
                 query = query,
                 target = _uiState.value.target,
                 translationId = settings.selectedTranslationId,
                 tafsirId = settings.selectedTafsirId,
-                offset = 0
+                offset = 0,
+                maxPage = activeMaxPage
             )
             _uiState.value = _uiState.value.copy(
                 results = result.hits,
@@ -254,12 +256,14 @@ class SearchViewModel(
         viewModelScope.launch {
             _uiState.value = current.copy(isLoading = true)
             val settings = container.preferences.settings.first()
+            val activeMaxPage = IndoPakPageCatalog.totalPagesFor(settings.arabicScript)
             val more = executeQuery(
                 query = current.query,
                 target = current.target,
                 translationId = settings.selectedTranslationId,
                 tafsirId = settings.selectedTafsirId,
-                offset = current.results.size
+                offset = current.results.size,
+                maxPage = activeMaxPage
             )
             _uiState.value = _uiState.value.copy(
                 results = (current.results + more.hits).distinctBy { it.globalIndex },
@@ -282,11 +286,12 @@ class SearchViewModel(
         target: SearchTarget,
         translationId: String,
         tafsirId: String,
-        offset: Int
+        offset: Int,
+        maxPage: Int = 604
     ): ExecutedSearch {
         return when (target) {
             SearchTarget.ARABIC -> {
-                val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset)
+                val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset, maxPage)
                 val filtered = applySurahFilter(res.hits)
                 val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
                     container.hadithRepository.searchHadiths(query).take(6)
@@ -296,7 +301,7 @@ class SearchViewModel(
                 ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TRANSLATION -> {
-                val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset)
+                val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset, maxPage)
                 val filtered = applySurahFilter(res.hits)
                 val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
                     container.hadithRepository.searchHadiths(query).take(6)
@@ -306,12 +311,12 @@ class SearchViewModel(
                 ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TAFSIR -> {
-                val analysis = container.quranRepository.analyzeSearchQuery(query)
+                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
                 val raw = container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
                 ExecutedSearch(applySurahFilter(raw), emptyList(), analysis.suggestions, analysis.didYouMeanSurah, false)
             }
             SearchTarget.HADITH -> {
-                val analysis = container.quranRepository.analyzeSearchQuery(query)
+                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
                 val hadithHits = container.hadithRepository.searchHadiths(query)
                 ExecutedSearch(emptyList(), hadithHits, analysis.suggestions, analysis.didYouMeanSurah, analysis.hadithIntent != null)
             }
@@ -389,17 +394,17 @@ fun SearchScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                    .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
                     .then(
-                        if (colors.isAtmospheric || colors.isClassic) {
-                            Modifier
-                        } else {
+                        if (colors.isNeumorphic) {
                             Modifier.neumorphicInset(
                                 cornerRadius = 28.dp,
                                 isDark = colors.isDark,
                                 offset = 3.5.dp,
                                 blurRadius = 6.dp
                             )
+                        } else {
+                            Modifier
                         }
                     )
             ) {

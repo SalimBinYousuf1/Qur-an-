@@ -5,6 +5,7 @@ import com.example.data.download.DownloadRepository
 import com.example.data.download.Sha256Verifier
 import com.example.data.quran.CityEntity
 import com.example.data.quran.HdPageManager
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.QuranRepository
 import com.example.data.quran.SurahEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -29,14 +30,18 @@ import com.example.feature.reader.PageDialMath
 import com.example.feature.reader.computeFittedPageRect
 import com.example.sensors.CompassMath
 import com.example.ui.components.DAY_NIGHT_AMBIENCE_VOLUME
+import com.example.ui.components.DayNightAtmosphericPhysics
 import com.example.ui.components.DayNightCycleMath
+import com.example.ui.components.FormationAnimationSession
 import com.example.ui.components.FormationMotionMath
 import com.example.ui.components.RAIN_AMBIENCE_VOLUME
 import com.example.ui.theme.AmiriFamily
 import com.example.ui.theme.AmiriQuranFamily
 import com.example.ui.theme.ClassicDarkExtendedColors
 import com.example.ui.theme.ClassicLightExtendedColors
+import com.example.ui.theme.DarkExtendedColors
 import com.example.ui.theme.DayGlassExtendedColors
+import com.example.ui.theme.LightExtendedColors
 import com.example.ui.theme.NightGlassExtendedColors
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.RainGlassExtendedColors
@@ -718,5 +723,197 @@ class QuranLogicUnitTest {
         assertEquals(360f, FormationMotionMath.boundaryRingArc(FormationMotionMath.SETTLED_T).second, 0.001f)
         assertEquals(1f, FormationMotionMath.strokeLifecycle(FormationMotionMath.SETTLED_T, 0.08f, 0.24f, 0.76f, 0.89f), 0.001f)
         assertEquals(1f, FormationMotionMath.frameEntranceAmount(FormationMotionMath.SETTLED_T), 0.001f)
+    }
+
+    @Test
+    fun `indopak 13-line catalog maps 847 pages across 30 juz and 114 surahs accurately`() {
+        assertEquals(847, IndoPakPageCatalog.TOTAL_PAGES)
+        assertEquals(847, IndoPakPageCatalog.JUZ_PAGE_COUNTS.sum())
+        assertEquals(30, IndoPakPageCatalog.JUZ_PAGE_COUNTS.size)
+        assertEquals(30, IndoPakPageCatalog.juzPageCount(30))
+        assertEquals(114, IndoPakPageCatalog.SURAH_START_PAGES.size)
+        assertEquals(847, IndoPakPageCatalog.totalPagesFor(ArabicScript.INDOPAK))
+        assertEquals(604, IndoPakPageCatalog.totalPagesFor(ArabicScript.UTHMANI))
+        assertEquals(604, IndoPakPageCatalog.totalPagesFor(ArabicScript.IMLAEI))
+
+        // Surah start pages stay monotonically non-decreasing in 1..847
+        for (i in 1 until IndoPakPageCatalog.SURAH_START_PAGES.size) {
+            assertTrue(
+                "Surah ${i + 1} start must be >= Surah $i start",
+                IndoPakPageCatalog.SURAH_START_PAGES[i] >= IndoPakPageCatalog.SURAH_START_PAGES[i - 1]
+            )
+        }
+        assertEquals(1, IndoPakPageCatalog.surahStartPage(1))
+        assertEquals(847, IndoPakPageCatalog.surahStartPage(114))
+
+        // Last Qur'an page (847) belongs to Juz 30 index 29 (excluding 13 non-Quran appendix pages)
+        val lastLoc = IndoPakPageCatalog.locationForGlobalPage(847)
+        assertEquals(30, lastLoc.juz)
+        assertEquals(29, lastLoc.pageIndexInJuz)
+        assertEquals(30, lastLoc.juzPageCount)
+
+        // Juz URLs and bi-directional page conversions stay in bounds
+        assertEquals("https://islamicstudies.info/quran/juz/1.pdf", IndoPakPageCatalog.juzPdfUrl(1))
+        assertEquals("https://islamicstudies.info/quran/juz/30.pdf", IndoPakPageCatalog.juzPdfUrl(30))
+        assertEquals(818, IndoPakPageCatalog.uthmaniToIndoPakPage(582, 78, 30))
+        assertEquals(582, IndoPakPageCatalog.indoPakToUthmaniPage(818))
+        assertEquals(847, HdPageManager.totalPagesFor(ArabicScript.INDOPAK))
+        assertTrue(HdPageManager.hasPdfMagicHeader("%PDF-1.4\n".encodeToByteArray()))
+        assertFalse(HdPageManager.hasPdfMagicHeader("<html>406</html>".encodeToByteArray()))
+
+        // PageArcDial and search engine support 847 maxPage for Indo-Pak
+        assertEquals(847, PageDialMath.stepForward(847, maxPage = 847))
+        assertEquals(750, PageDialMath.snapTargetPage(750.2f, maxPage = 847))
+        assertEquals(750, QuranSearchEngine.analyze("page 750", emptyList(), maxPage = 847).pageJump)
+        assertEquals(null, QuranSearchEngine.analyze("page 750", emptyList(), maxPage = 604).pageJump)
+    }
+
+    @Test
+    fun `formation session plays strictly once per key and sky optics obey physical bounds`() {
+        FormationAnimationSession.resetForTests()
+        val key = "test_read_quran_tile"
+        assertFalse(FormationAnimationSession.hasPlayed(key))
+        FormationAnimationSession.markPlayed(key)
+        assertTrue(FormationAnimationSession.hasPlayed(key))
+        FormationAnimationSession.resetForTests()
+
+        // Kasten-Young airmass increases near horizon & blue scatters faster than red at sunset
+        val zenithAirmass = DayNightAtmosphericPhysics.opticalAirmass(1.0f)
+        val horizonAirmass = DayNightAtmosphericPhysics.opticalAirmass(0.05f)
+        assertEquals(1.0f, zenithAirmass, 0.05f)
+        assertTrue(horizonAirmass > 9f)
+
+        val (rLow, gLow, bLow) = DayNightAtmosphericPhysics.solarTransmittanceRgb(0.05f)
+        assertTrue(rLow > gLow && gLow > bLow)
+        assertTrue(rLow in 0f..1f && bLow in 0f..1f)
+
+        val forwardMie = DayNightAtmosphericPhysics.henyeyGreenstein(1.0f, 0.78f)
+        val backMie = DayNightAtmosphericPhysics.henyeyGreenstein(-1.0f, 0.78f)
+        assertTrue(forwardMie > backMie * 10f)
+    }
+
+    @Test
+    fun `landscape open book defaults on, pcm paper rustle is valid, and progressive double tap cycles zoom`() {
+        // Default two-page mode in landscape
+        assertTrue(UserSettings().twoPageLandscape)
+
+        // Arabic RTL spread mapping: odd page on right, even page on left
+        val (r0, l0) = com.example.feature.reader.LandscapeBookMath.spreadPages(0, 847)
+        assertEquals(1, r0)
+        assertEquals(2, l0)
+        assertEquals(424, com.example.feature.reader.LandscapeBookMath.spreadCount(847))
+        val (rLast, lLast) = com.example.feature.reader.LandscapeBookMath.spreadPages(423, 847)
+        assertEquals(847, rLast)
+        assertTrue(lLast > 847) // archival endpaper slot
+
+        // Drag progress and release resolution for RTL turns
+        assertEquals(
+            0f,
+            com.example.feature.reader.LandscapeBookMath.computeDragProgress(
+                com.example.feature.reader.BookTurnDir.NEXT,
+                pointerX = 100f, spineX = 500f, pageW = 400f
+            ),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            com.example.feature.reader.LandscapeBookMath.computeDragProgress(
+                com.example.feature.reader.BookTurnDir.NEXT,
+                pointerX = 900f, spineX = 500f, pageW = 400f
+            ),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            com.example.feature.reader.LandscapeBookMath.resolveReleaseTarget(
+                0.45f, 0f, com.example.feature.reader.BookTurnDir.NEXT
+            ),
+            0.001f
+        )
+        assertEquals(
+            0f,
+            com.example.feature.reader.LandscapeBookMath.resolveReleaseTarget(
+                0.2f, 0f, com.example.feature.reader.BookTurnDir.NEXT
+            ),
+            0.001f
+        )
+
+        // Synthesized paper rustle sound PCM stays bounded and non-silent
+        val pcm = com.example.feature.reader.PaperTurnSoundPlayer.generatePaperRustlePcm(
+            durationSec = 0.25f,
+            intensity = 0.55f,
+            sampleRate = 22_050,
+            seed = 42L
+        )
+        assertTrue(pcm.size > 4000)
+        assertTrue(pcm.any { it.toInt() != 0 })
+
+        // Progressive double-tap zoom steps up to max (4.0f) then resets to fit (1.0f)
+        val z1 = com.example.feature.reader.nextProgressiveDoubleTapScale(1.0f)
+        val z2 = com.example.feature.reader.nextProgressiveDoubleTapScale(z1)
+        val z3 = com.example.feature.reader.nextProgressiveDoubleTapScale(z2)
+        val z4 = com.example.feature.reader.nextProgressiveDoubleTapScale(z3)
+        assertTrue(z1 > 1.0f && z2 > z1 && z3 > z2)
+        assertEquals(4.0f, z3, 0.001f)
+        assertEquals(1.0f, z4, 0.001f)
+
+        // Smooth day-night curve matches endpoints and stays strictly in [0, 1]
+        assertEquals(1f, DayNightCycleMath.smoothDaylightMix(0.25f), 0.001f)
+        assertEquals(0f, DayNightCycleMath.smoothDaylightMix(0.75f), 0.001f)
+        assertEquals(0.5f, DayNightCycleMath.smoothDaylightMix(0.0f), 0.001f)
+    }
+
+    @Test
+    fun `neumorphic styling and reader overlays strictly follow active theme and 3d physics stay bounded`() {
+        // Soft neumorphic styling is strictly restricted to the Soft Neumorphic Light base theme
+        assertTrue(LightExtendedColors.isNeumorphic)
+        assertFalse(ClassicLightExtendedColors.isNeumorphic)
+        assertFalse(ClassicDarkExtendedColors.isNeumorphic)
+        assertFalse(DarkExtendedColors.isNeumorphic)
+        assertFalse(RainGlassExtendedColors.isNeumorphic)
+        assertFalse(DayGlassExtendedColors.isNeumorphic)
+        assertFalse(NightGlassExtendedColors.isNeumorphic)
+        assertFalse(LightExtendedColors.asPopup().isNeumorphic)
+
+        // Reader overlays keep exact active theme in day mode and switch light themes to Classic Dark (never Neumorphic) in night mode
+        val classicLightOverlay = ClassicLightExtendedColors.forReaderOverlay(isNightMode = false)
+        assertTrue(classicLightOverlay.isClassic && !classicLightOverlay.isDark && classicLightOverlay.isPopup)
+        val classicLightNightOverlay = ClassicLightExtendedColors.forReaderOverlay(isNightMode = true)
+        assertTrue(classicLightNightOverlay.isClassic && classicLightNightOverlay.isDark && classicLightNightOverlay.isPopup)
+        val rainOverlay = RainGlassExtendedColors.forReaderOverlay(isNightMode = true)
+        assertTrue(rainOverlay.isRainGlass && rainOverlay.isDark && rainOverlay.isPopup)
+        val dayOverlay = DayGlassExtendedColors.forReaderOverlay(isNightMode = false)
+        assertTrue(dayOverlay.isDayNight && !dayOverlay.isDark && dayOverlay.isPopup)
+        val nightOverlay = NightGlassExtendedColors.forReaderOverlay(isNightMode = true)
+        assertTrue(nightOverlay.isDayNight && nightOverlay.isDark && nightOverlay.isPopup)
+
+        // 3D physical spring & flutter helpers stay cleanly bounded and settle smoothly
+        assertEquals(0f, FormationMotionMath.springSettle(0f), 0.001f)
+        assertEquals(1f, FormationMotionMath.springSettle(1f), 0.001f)
+        assertTrue(FormationMotionMath.springSettle(0.30f) > 0.5f)
+        assertTrue(FormationMotionMath.paperFlutter(0.02f, 0) == 0f)
+        assertTrue(FormationMotionMath.paperFlutter(FormationMotionMath.SETTLED_T, 0) in 0.2f..1.1f)
+        assertTrue(FormationMotionMath.tiltAngleY(FormationMotionMath.SETTLED_T, restAngle = -10f) in -14f..-6f)
+        assertTrue(FormationMotionMath.tiltAngleX(FormationMotionMath.SETTLED_T, restAngle = 7f) in 4f..11f)
+    }
+
+    @Test
+    fun `exact splash and welcome hotspot math maps crop and fit coordinates accurately`() {
+        val btn = com.example.ui.components.ExactImageHotspotMath.RectF(0.25f, 0.50f, 0.75f, 0.60f)
+        // Exact same aspect ratio as 852x1846 artwork -> exact linear scaling
+        val exact = com.example.ui.components.ExactImageHotspotMath.mapNormalizedRect(btn, 852f, 1846f, fitCenter = false)
+        assertEquals(213f, exact.left, 0.5f)
+        assertEquals(923f, exact.top, 0.5f)
+        assertEquals(639f, exact.right, 0.5f)
+        assertEquals(1107.6f, exact.bottom, 0.5f)
+
+        // Wide landscape tablet selects fit layout so bottom pills never get cropped off
+        assertTrue(com.example.ui.components.ExactImageHotspotMath.shouldUseFitLayout(1600f, 900f))
+        assertFalse(com.example.ui.components.ExactImageHotspotMath.shouldUseFitLayout(1080f, 2400f))
+
+        val fit = com.example.ui.components.ExactImageHotspotMath.mapNormalizedRect(btn, 1600f, 900f, fitCenter = true)
+        assertTrue("Fit layout centers hitbox horizontally", fit.left > 600f && fit.right < 1000f)
+        assertEquals(450f, fit.top, 0.5f)
+        assertEquals(540f, fit.bottom, 0.5f)
     }
 }

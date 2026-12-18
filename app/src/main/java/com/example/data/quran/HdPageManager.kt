@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -44,21 +47,29 @@ import kotlin.math.abs
 /**
  * Manages Ultra HD Mushaf PNG pages for ALL 3 Arabic scripts:
  * - UTHMANI: 1920x3106 Madani calligraphy PNGs from files.quran.app (bundled assets fallback)
- * - INDOPAK: 1440x2328 high-DPI Nastaliq/South Asian Mushaf PNG pages + tap hitboxes
+ * - INDOPAK: 847-page authentic 13-line Indo-Pak Mushaf PDFs from islamicstudies.info/quran/juz/{1..30}.pdf rendered via PdfRenderer
  * - IMLAEI: 1440x2328 high-DPI Standard Modern Arabic Mushaf PNG pages + tap hitboxes
  */
 class HdPageManager(private val context: Context) {
 
     companion object {
         const val TOTAL_PAGES = 604
+        const val INDOPAK_TOTAL_PAGES = IndoPakPageCatalog.TOTAL_PAGES
         const val HD_PACK_ID = "hd_mushaf_pages"
         const val HD_PACK_ID_UTHMANI = "hd_mushaf_pages"
         const val HD_PACK_ID_INDOPAK = "hd_mushaf_indopak"
         const val HD_PACK_ID_IMLAEI = "hd_mushaf_imlaei"
 
         private const val MIN_VALID_PNG_BYTES = 4096L
+        private const val MIN_VALID_PDF_BYTES = 32L * 1024L
+        private const val MAX_CACHED_INDOPAK_PNGS = 160
         private const val PAGE_WIDTH_PX = 1440
         private const val PAGE_HEIGHT_PX = 2328
+        private const val INDOPAK_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        fun totalPagesFor(script: ArabicScript): Int =
+            IndoPakPageCatalog.totalPagesFor(script)
 
         fun packIdForScript(script: ArabicScript): String = when (script) {
             ArabicScript.INDOPAK -> HD_PACK_ID_INDOPAK
@@ -77,7 +88,7 @@ class HdPageManager(private val context: Context) {
             "https://files.quran.app/hafs/madani/width_1920/page${page.coerceIn(1, TOTAL_PAGES).toString().padStart(3, '0')}.png"
 
         fun hdPageFileName(page: Int): String =
-            "page${page.coerceIn(1, TOTAL_PAGES).toString().padStart(3, '0')}.png"
+            "page${page.coerceIn(1, INDOPAK_TOTAL_PAGES).toString().padStart(3, '0')}.png"
 
         fun hasPngMagicHeader(bytes: ByteArray): Boolean =
             bytes.size >= 8 &&
@@ -89,16 +100,27 @@ class HdPageManager(private val context: Context) {
                 bytes[5] == 0x0A.toByte() &&
                 bytes[6] == 0x1A.toByte() &&
                 bytes[7] == 0x0A.toByte()
+
+        fun hasPdfMagicHeader(bytes: ByteArray): Boolean =
+            bytes.size >= 5 &&
+                bytes[0] == '%'.code.toByte() &&
+                bytes[1] == 'P'.code.toByte() &&
+                bytes[2] == 'D'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte() &&
+                bytes[4] == '-'.code.toByte()
+
         private const val SCRIPT_FONT_MARKER = ".amiri_font_v2"
+        private const val INDOPAK_13LINE_MARKER = ".indopak_13line_v1"
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightKeys = ConcurrentHashMap.newKeySet<String>()
+    private val pdfRenderLock = Any()
 
     private val _cachedVersion = MutableStateFlow(0)
     val cachedVersion: StateFlow<Int> = _cachedVersion.asStateFlow()
@@ -108,7 +130,15 @@ class HdPageManager(private val context: Context) {
 
     fun hdDirFor(script: ArabicScript): File {
         val dir = File(hdDir, script.id).apply { mkdirs() }
-        if (script == ArabicScript.INDOPAK || script == ArabicScript.IMLAEI) {
+        if (script == ArabicScript.INDOPAK) {
+            val marker = File(dir, INDOPAK_13LINE_MARKER)
+            if (!marker.exists()) {
+                dir.listFiles { f ->
+                    f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".boxes.json") || f.name == SCRIPT_FONT_MARKER)
+                }?.forEach { it.delete() }
+                runCatching { marker.writeText("indopak_13line_847", Charsets.UTF_8) }
+            }
+        } else if (script == ArabicScript.IMLAEI) {
             val marker = File(dir, SCRIPT_FONT_MARKER)
             if (!marker.exists()) {
                 dir.listFiles { f ->
@@ -120,17 +150,31 @@ class HdPageManager(private val context: Context) {
         return dir
     }
 
+    fun indoPakJuzDir(): File =
+        File(hdDirFor(ArabicScript.INDOPAK), "juz").apply { mkdirs() }
+
+    fun indoPakJuzPdfFile(juz: Int): File =
+        File(indoPakJuzDir(), "juz_${juz.coerceIn(1, 30).toString().padStart(2, '0')}.pdf")
+
+    fun isIndoPakJuzCached(juz: Int): Boolean {
+        val file = indoPakJuzPdfFile(juz)
+        return file.exists() && file.length() >= MIN_VALID_PDF_BYTES
+    }
+
     fun hdPageFile(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File =
-        File(hdDirFor(script), hdPageFileName(page))
+        File(hdDirFor(script), hdPageFileName(page.coerceIn(1, totalPagesFor(script))))
 
     fun hdBoxFile(page: Int, script: ArabicScript): File =
-        File(hdDirFor(script), "page${page.coerceIn(1, TOTAL_PAGES).toString().padStart(3, '0')}.boxes.json")
+        File(
+            hdDirFor(script),
+            "page${page.coerceIn(1, totalPagesFor(script)).toString().padStart(3, '0')}.boxes.json"
+        )
 
     private fun legacyUthmaniFile(page: Int): File =
         File(hdDir, hdPageFileName(page))
 
     fun cachedFileOrNull(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File? {
-        if (page !in 1..TOTAL_PAGES) return null
+        if (page !in 1..totalPagesFor(script)) return null
         val file = hdPageFile(page, script)
         if (file.exists() && file.length() >= MIN_VALID_PNG_BYTES) return file
         if (script == ArabicScript.UTHMANI) {
@@ -141,7 +185,7 @@ class HdPageManager(private val context: Context) {
     }
 
     fun cachedBoxesOrNull(page: Int, script: ArabicScript): List<AyahBoxEntity>? {
-        if (script == ArabicScript.UTHMANI || page !in 1..TOTAL_PAGES) return null
+        if (script != ArabicScript.IMLAEI || page !in 1..TOTAL_PAGES) return null
         val boxFile = hdBoxFile(page, script)
         if (!boxFile.exists() || boxFile.length() == 0L) return null
         return runCatching {
@@ -166,6 +210,15 @@ class HdPageManager(private val context: Context) {
     }
 
     fun cachedCount(script: ArabicScript = ArabicScript.UTHMANI): Int {
+        if (script == ArabicScript.INDOPAK) {
+            var count = 0
+            for (juz in 1..30) {
+                if (isIndoPakJuzCached(juz)) {
+                    count += IndoPakPageCatalog.juzPageCount(juz)
+                }
+            }
+            return count.coerceIn(0, INDOPAK_TOTAL_PAGES)
+        }
         val primaryCount = hdDirFor(script).listFiles { f ->
             f.isFile && f.name.endsWith(".png") && f.length() >= MIN_VALID_PNG_BYTES
         }?.size ?: 0
@@ -180,6 +233,12 @@ class HdPageManager(private val context: Context) {
         val dirBytes = hdDirFor(script).listFiles { f ->
             f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".json"))
         }?.sumOf { it.length() } ?: 0L
+        if (script == ArabicScript.INDOPAK) {
+            val pdfBytes = indoPakJuzDir().listFiles { f ->
+                f.isFile && f.name.endsWith(".pdf")
+            }?.sumOf { it.length() } ?: 0L
+            return dirBytes + pdfBytes
+        }
         if (script != ArabicScript.UTHMANI) return dirBytes
         val legacyBytes = hdDir.listFiles { f ->
             f.isFile && f.name.endsWith(".png")
@@ -214,30 +273,214 @@ class HdPageManager(private val context: Context) {
         surahMap: Map<Int, SurahEntity>,
         fetchPageData: suspend (Int, ArabicScript) -> Pair<List<AyahEntity>, Map<Int, String>>
     ) {
-        if (page !in 1..TOTAL_PAGES) return
-        if (script == ArabicScript.UTHMANI) {
-            ensurePageAndPrefetch(page)
-            return
-        }
-        scope.launch {
-            val targets = listOf(page, page + 1, page - 1)
-                .distinct()
-                .filter { it in 1..TOTAL_PAGES }
-            for (pg in targets) {
-                if (cachedFileOrNull(pg, script) == null) {
-                    val (ayahs, scriptTexts) = runCatching { fetchPageData(pg, script) }.getOrNull() ?: continue
-                    if (ayahs.isNotEmpty()) {
-                        renderAndCacheScriptPageBlocking(
-                            page = pg,
-                            script = script,
-                            ayahs = ayahs,
-                            scriptTexts = scriptTexts,
-                            surahMap = surahMap
-                        )
+        when (script) {
+            ArabicScript.UTHMANI -> {
+                ensurePageAndPrefetch(page)
+                return
+            }
+            ArabicScript.INDOPAK -> {
+                ensureIndoPakPageAndPrefetch(page)
+                return
+            }
+            ArabicScript.IMLAEI -> {
+                if (page !in 1..TOTAL_PAGES) return
+                scope.launch {
+                    val targets = listOf(page, page + 1, page - 1)
+                        .distinct()
+                        .filter { it in 1..TOTAL_PAGES }
+                    for (pg in targets) {
+                        if (cachedFileOrNull(pg, script) == null) {
+                            val (ayahs, scriptTexts) = runCatching { fetchPageData(pg, script) }.getOrNull() ?: continue
+                            if (ayahs.isNotEmpty()) {
+                                renderAndCacheScriptPageBlocking(
+                                    page = pg,
+                                    script = script,
+                                    ayahs = ayahs,
+                                    scriptTexts = scriptTexts,
+                                    surahMap = surahMap
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    suspend fun ensureIndoPakPageReady(page: Int): Boolean = withContext(Dispatchers.IO) {
+        if (page !in 1..INDOPAK_TOTAL_PAGES) return@withContext false
+        if (cachedFileOrNull(page, ArabicScript.INDOPAK) != null) return@withContext true
+        val loc = IndoPakPageCatalog.locationForGlobalPage(page)
+        if (!isIndoPakJuzCached(loc.juz)) {
+            if (!downloadIndoPakJuzBlocking(loc.juz)) return@withContext false
+        }
+        renderIndoPakPageFromPdfBlocking(page)
+    }
+
+    fun ensureIndoPakPageAndPrefetch(page: Int) {
+        if (page !in 1..INDOPAK_TOTAL_PAGES) return
+        scope.launch {
+            val targets = listOf(page, page + 1, page - 1, page + 2)
+                .distinct()
+                .filter { it in 1..INDOPAK_TOTAL_PAGES }
+            for (pg in targets) {
+                if (cachedFileOrNull(pg, ArabicScript.INDOPAK) == null) {
+                    val loc = IndoPakPageCatalog.locationForGlobalPage(pg)
+                    if (!isIndoPakJuzCached(loc.juz)) {
+                        downloadIndoPakJuzBlocking(loc.juz)
+                    }
+                    if (isIndoPakJuzCached(loc.juz)) {
+                        renderIndoPakPageFromPdfBlocking(pg)
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadIndoPakJuzBlocking(
+        juz: Int,
+        registerCall: ((Call) -> Unit)? = null,
+        unregisterCall: ((Call) -> Unit)? = null
+    ): Boolean {
+        if (juz !in 1..30) return false
+        if (isIndoPakJuzCached(juz)) return true
+        val flightKey = "indopak_juz:$juz"
+        if (!inFlightKeys.add(flightKey)) return isIndoPakJuzCached(juz)
+
+        val destDir = indoPakJuzDir()
+        val dest = indoPakJuzPdfFile(juz)
+        val tmp = File(destDir, "${dest.name}.part")
+        var call: Call? = null
+        return try {
+            destDir.mkdirs()
+            val req = Request.Builder()
+                .url(IndoPakPageCatalog.juzPdfUrl(juz))
+                .header("User-Agent", INDOPAK_USER_AGENT)
+                .header("Accept", "application/pdf,*/*")
+                .build()
+            call = client.newCall(req)
+            registerCall?.invoke(call)
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) return false
+                val body = resp.body ?: return false
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    val firstRead = input.read(buffer)
+                    if (firstRead < 5 || !hasPdfMagicHeader(buffer)) {
+                        return false
+                    }
+                    FileOutputStream(tmp).use { out ->
+                        out.write(buffer, 0, firstRead)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            out.write(buffer, 0, read)
+                        }
+                        out.flush()
+                    }
+                }
+            }
+            if (tmp.length() < MIN_VALID_PDF_BYTES) {
+                tmp.delete()
+                return false
+            }
+            val expectedMinPages = IndoPakPageCatalog.juzPageCount(juz)
+            val verifiedPageCount = synchronized(pdfRenderLock) {
+                runCatching {
+                    ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                        PdfRenderer(pfd).use { renderer -> renderer.pageCount }
+                    }
+                }.getOrDefault(0)
+            }
+            if (verifiedPageCount < expectedMinPages) {
+                tmp.delete()
+                return false
+            }
+            if (dest.exists()) dest.delete()
+            val renamed = tmp.renameTo(dest)
+            if (renamed) {
+                notifyCacheUpdated()
+            }
+            renamed
+        } catch (_: Throwable) {
+            tmp.delete()
+            false
+        } finally {
+            call?.let { unregisterCall?.invoke(it) }
+            inFlightKeys.remove(flightKey)
+        }
+    }
+
+    fun renderIndoPakPageFromPdfBlocking(page: Int): Boolean {
+        if (page !in 1..INDOPAK_TOTAL_PAGES) return false
+        if (cachedFileOrNull(page, ArabicScript.INDOPAK) != null) return true
+        val loc = IndoPakPageCatalog.locationForGlobalPage(page)
+        val pdfFile = indoPakJuzPdfFile(loc.juz)
+        if (!pdfFile.exists() || pdfFile.length() < MIN_VALID_PDF_BYTES) return false
+
+        val flightKey = "indopak_render:$page"
+        if (!inFlightKeys.add(flightKey)) return cachedFileOrNull(page, ArabicScript.INDOPAK) != null
+
+        val destDir = hdDirFor(ArabicScript.INDOPAK)
+        val destPng = hdPageFile(page, ArabicScript.INDOPAK)
+        val tmpPng = File(destDir, "${destPng.name}.part")
+        return try {
+            destDir.mkdirs()
+            val bitmap: Bitmap = synchronized(pdfRenderLock) {
+                ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        if (loc.pageIndexInJuz !in 0 until renderer.pageCount) {
+                            throw IllegalStateException("PDF page ${loc.pageIndexInJuz} out of ${renderer.pageCount}")
+                        }
+                        renderer.openPage(loc.pageIndexInJuz).use { pdfPage ->
+                            val targetW = PAGE_WIDTH_PX
+                            val targetH = ((targetW.toFloat() * pdfPage.height) / pdfPage.width.coerceAtLeast(1))
+                                .toInt()
+                                .coerceAtLeast(1)
+                            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.rgb(251, 249, 243))
+                            pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            bmp
+                        }
+                    }
+                }
+            }
+            try {
+                FileOutputStream(tmpPng).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    out.flush()
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            if (tmpPng.length() < MIN_VALID_PNG_BYTES) {
+                tmpPng.delete()
+                return false
+            }
+            if (destPng.exists()) destPng.delete()
+            val renamed = tmpPng.renameTo(destPng)
+            if (renamed) {
+                pruneOldIndoPakRenderedPngsIfNeeded(keepFileName = destPng.name)
+                notifyCacheUpdated()
+            }
+            renamed
+        } catch (_: Throwable) {
+            tmpPng.delete()
+            false
+        } finally {
+            inFlightKeys.remove(flightKey)
+        }
+    }
+
+    private fun pruneOldIndoPakRenderedPngsIfNeeded(keepFileName: String) {
+        val dir = hdDirFor(ArabicScript.INDOPAK)
+        val pngs = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: return
+        if (pngs.size <= MAX_CACHED_INDOPAK_PNGS) return
+        val excess = pngs.size - MAX_CACHED_INDOPAK_PNGS
+        pngs.asSequence()
+            .filter { it.name != keepFileName }
+            .sortedBy { it.lastModified() }
+            .take(excess)
+            .forEach { it.delete() }
     }
 
     fun downloadPageBlocking(

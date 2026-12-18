@@ -1,6 +1,8 @@
 package com.example.feature.reader
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -10,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +80,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.formatNumber
-import com.example.ui.components.quranOuterShadow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -145,6 +151,9 @@ private val SpeedoRim = Color(0xFF39404B)
 private val SpeedoRimHighlight = Color(0xFF6E7785)
 private val SpeedoTickWhite = Color(0xFFEFF3F8)
 private val SpeedoLabelMuted = Color(0xFFC5CCD6)
+private val DialCloseRed = Color(0xFFEF4444)
+private val DialCloseFill = Color(0xFF331418)
+private val DialCloseFillPressed = Color(0xFF471C22)
 
 /**
  * Sleek motorcycle/bike speedometer-inspired 5-number mini rotary arc page dial (1..604).
@@ -161,14 +170,16 @@ fun PageArcDial(
     onPageSelected: (Int) -> Unit,
     isNight: Boolean,
     isArabic: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxPage: Int = PageDialMath.MAX_PAGE
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
 
-    val latestCurrentPage by rememberUpdatedState(currentPage.coerceIn(PageDialMath.MIN_PAGE, PageDialMath.MAX_PAGE))
+    val latestMaxPage by rememberUpdatedState(maxPage.coerceAtLeast(PageDialMath.MIN_PAGE))
+    val latestCurrentPage by rememberUpdatedState(currentPage.coerceIn(PageDialMath.MIN_PAGE, latestMaxPage))
     val latestArcOpen by rememberUpdatedState(arcOpen)
     val latestOnPageSelected by rememberUpdatedState(onPageSelected)
     val latestOnArcOpenChange by rememberUpdatedState(onArcOpenChange)
@@ -217,16 +228,16 @@ fun PageArcDial(
                         smoothPos = PageDialMath.MIN_PAGE.toFloat()
                         break
                     }
-                    if (next > PageDialMath.MAX_PAGE.toFloat()) {
-                        smoothPos = PageDialMath.MAX_PAGE.toFloat()
+                    if (next > latestMaxPage.toFloat()) {
+                        smoothPos = latestMaxPage.toFloat()
                         break
                     }
                     smoothPos = next
-                    emitHapticIfChanged(PageDialMath.snapTargetPage(next))
+                    emitHapticIfChanged(PageDialMath.snapTargetPage(next, maxPage = latestMaxPage))
                     velSteps *= 0.89f
                 }
             }
-            val targetPage = PageDialMath.snapTargetPage(smoothPos)
+            val targetPage = PageDialMath.snapTargetPage(smoothPos, maxPage = latestMaxPage)
             snapAnim.snapTo(smoothPos)
             snapAnim.animateTo(
                 targetValue = targetPage.toFloat(),
@@ -243,8 +254,8 @@ fun PageArcDial(
     }
 
     fun stepToPage(target: Int) {
-        val clamped = target.coerceIn(PageDialMath.MIN_PAGE, PageDialMath.MAX_PAGE)
-        if (clamped == PageDialMath.snapTargetPage(smoothPos) && clamped == latestCurrentPage) return
+        val clamped = target.coerceIn(PageDialMath.MIN_PAGE, latestMaxPage)
+        if (clamped == PageDialMath.snapTargetPage(smoothPos, maxPage = latestMaxPage) && clamped == latestCurrentPage) return
         momentumJob?.cancel()
         momentumJob = scope.launch {
             snapAnim.snapTo(smoothPos)
@@ -262,7 +273,7 @@ fun PageArcDial(
         }
     }
 
-    val displayedPage = if (arcOpen) PageDialMath.snapTargetPage(smoothPos) else latestCurrentPage
+    val displayedPage = if (arcOpen) PageDialMath.snapTargetPage(smoothPos, maxPage = latestMaxPage) else latestCurrentPage
 
     Column(
         modifier = modifier.widthIn(min = 48.dp, max = 280.dp),
@@ -296,13 +307,13 @@ fun PageArcDial(
                     smoothPos = smoothPos,
                     activeInt = displayedPage,
                     minPage = PageDialMath.MIN_PAGE,
-                    maxPage = PageDialMath.MAX_PAGE,
+                    maxPage = latestMaxPage,
                     isArabic = isArabic,
                     modifier = Modifier
                         .width(276.dp)
                         .height(74.dp)
                         .testTag("page_dial_dome")
-                        .pointerInput(Unit) {
+                        .pointerInput(latestMaxPage) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 down.consume()
@@ -327,21 +338,22 @@ fun PageArcDial(
                                         val next = PageDialMath.applyDragDelta(
                                             currentPos = smoothPos,
                                             dragDeltaPx = delta.x,
-                                            stepPx = stepPx
+                                            stepPx = stepPx,
+                                            maxPage = latestMaxPage
                                         )
                                         smoothPos = next
-                                        emitHapticIfChanged(PageDialMath.snapTargetPage(next))
+                                        emitHapticIfChanged(PageDialMath.snapTargetPage(next, maxPage = latestMaxPage))
                                     }
                                 }
 
                                 if (totalDrag < viewConfig.touchSlop) {
                                     isDragging = false
                                     val centerX = size.width / 2f
-                                    val cur = PageDialMath.snapTargetPage(smoothPos)
+                                    val cur = PageDialMath.snapTargetPage(smoothPos, maxPage = latestMaxPage)
                                     // Arabic RTL order: left side holds higher pages (forward), right side holds lower pages (backward)
                                     when {
-                                        down.position.x < centerX - 20f && cur < PageDialMath.MAX_PAGE ->
-                                            stepToPage(PageDialMath.stepForward(cur))
+                                        down.position.x < centerX - 20f && cur < latestMaxPage ->
+                                            stepToPage(PageDialMath.stepForward(cur, maxPage = latestMaxPage))
                                         down.position.x > centerX + 20f && cur > PageDialMath.MIN_PAGE ->
                                             stepToPage(PageDialMath.stepBackward(cur))
                                         else -> settleToNearest(0f)
@@ -386,25 +398,30 @@ fun PageArcDial(
             }
         }
 
-        // Sleek compact circular trigger digit matching HTML `.single-digit-btn`
-        val triggerFill = if (isHoldingTrigger) Color(0xFF242830) else SpeedoTriggerDark
-        val triggerBorder = if (arcOpen) SpeedoGold.copy(alpha = 0.85f) else Color(0xFF333942)
+        // Sleek compact 36dp circular trigger digit inside an accessible 48dp touch target;
+        // smoothly turns into a crisp red X when open so users know tapping closes the dial.
+        val triggerFill by animateColorAsState(
+            targetValue = when {
+                arcOpen && isHoldingTrigger -> DialCloseFillPressed
+                arcOpen -> DialCloseFill
+                isHoldingTrigger -> Color(0xFF242830)
+                else -> SpeedoTriggerDark
+            },
+            animationSpec = tween(durationMillis = 180, easing = DialEaseOut),
+            label = "dial_trigger_fill"
+        )
+        val triggerBorder by animateColorAsState(
+            targetValue = if (arcOpen) DialCloseRed.copy(alpha = 0.92f) else Color(0xFF333942),
+            animationSpec = tween(durationMillis = 180, easing = DialEaseOut),
+            label = "dial_trigger_border"
+        )
+        val triggerContentDesc = if (arcOpen) "Close page dial" else "Page $displayedPage"
         Box(
             modifier = Modifier
-                .padding(top = 4.dp)
-                .quranOuterShadow(cornerRadius = 18.dp, isDark = isNight, alpha = 0.34f)
-                .graphicsLayer {
-                    val s = if (isHoldingTrigger) 0.90f else 1f
-                    scaleX = s
-                    scaleY = s
-                }
-                .defaultMinSize(minWidth = PageDialTriggerSize, minHeight = PageDialTriggerSize)
-                .clip(CircleShape)
-                .background(triggerFill)
-                .border(1.dp, triggerBorder, CircleShape)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .semantics {
                     role = Role.Button
-                    contentDescription = "Page $displayedPage"
+                    contentDescription = triggerContentDesc
                 }
                 .testTag("page_dial_trigger")
                 .pointerInput(Unit) {
@@ -450,10 +467,11 @@ fun PageArcDial(
                                         val next = PageDialMath.applyDragDelta(
                                             currentPos = smoothPos,
                                             dragDeltaPx = delta.x,
-                                            stepPx = stepPx
+                                            stepPx = stepPx,
+                                            maxPage = latestMaxPage
                                         )
                                         smoothPos = next
-                                        emitHapticIfChanged(PageDialMath.snapTargetPage(next))
+                                        emitHapticIfChanged(PageDialMath.snapTargetPage(next, maxPage = latestMaxPage))
                                     }
                                 }
                             }
@@ -469,21 +487,62 @@ fun PageArcDial(
                         } else if (wasOpenOnDown && !openedByThisHold) {
                             settleToNearest(0f)
                             latestOnArcOpenChange(false)
+                        } else if (!wasOpenOnDown && !openedByThisHold) {
+                            smoothPos = latestCurrentPage.toFloat()
+                            latestOnArcOpenChange(true)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = formatNumber(displayedPage, isArabic),
-                style = TextStyle(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = SpeedoGold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .shadow(elevation = if (isNight) 6.dp else 4.dp, shape = CircleShape, clip = false)
+                    .graphicsLayer {
+                        val s = if (isHoldingTrigger) 0.90f else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .defaultMinSize(minWidth = PageDialTriggerSize, minHeight = PageDialTriggerSize)
+                    .clip(CircleShape)
+                    .background(triggerFill)
+                    .border(if (arcOpen) 1.4.dp else 1.dp, triggerBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = arcOpen,
+                    transitionSpec = {
+                        (fadeIn(tween(170, easing = DialEaseOut)) + scaleIn(tween(190, easing = DialEaseOut), initialScale = 0.65f)) togetherWith
+                            (fadeOut(tween(120, easing = DialEaseOut)) + scaleOut(tween(120, easing = DialEaseOut), targetScale = 0.65f))
+                    },
+                    label = "dial_trigger_glyph"
+                ) { isOpen ->
+                    if (isOpen) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = DialCloseRed,
+                            modifier = Modifier
+                                .padding(7.dp)
+                                .width(20.dp)
+                                .height(20.dp)
+                                .testTag("page_dial_close_icon")
+                        )
+                    } else {
+                        Text(
+                            text = formatNumber(displayedPage, isArabic),
+                            style = TextStyle(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SpeedoGold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

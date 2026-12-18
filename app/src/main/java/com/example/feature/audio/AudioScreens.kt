@@ -683,12 +683,12 @@ fun AudioPlayerScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Current Ayah Soft Neumorphic card
-            val isNeuCard = !colors.isAtmospheric && !colors.isClassic
+            val isNeuCard = colors.isNeumorphic
             val cardBorder = when {
                 colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
                 colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
-                colors.isClassic -> BorderStroke(0.9.dp, colors.divider)
-                else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                isNeuCard -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                else -> BorderStroke(0.9.dp, colors.divider)
             }
             Box(
                 modifier = Modifier
@@ -817,7 +817,13 @@ fun AudioPlayerScreen(
                 Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .quranOuterShadow(cornerRadius = 32.dp, isDark = colors.isDark, alpha = 0.16f)
+                        .then(
+                            if (isNeuCard) {
+                                Modifier.quranOuterShadow(cornerRadius = 32.dp, isDark = false, alpha = 0.16f)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     Surface(
                         onClick = { container.audioController.togglePlayPause() },
@@ -1150,16 +1156,17 @@ fun DownloadsScreen(
                     val hdItem = allDownloads.firstOrNull {
                         it.kind == DownloadKind.HD_PAGES.name && it.packId == packId
                     }
+                    val totalForScript = com.example.data.quran.HdPageManager.totalPagesFor(script)
                     val hdDownloading = hdItem?.status == DownloadStatus.DOWNLOADING.name
                     val hdComplete = hdItem?.status == DownloadStatus.COMPLETED.name ||
-                        hdCachedCount >= com.example.data.quran.HdPageManager.TOTAL_PAGES
+                        hdCachedCount >= totalForScript
                     val scriptTitle = when (script) {
-                        com.example.data.prefs.ArabicScript.INDOPAK -> "Indo-Pak 15-Line HD Pages"
+                        com.example.data.prefs.ArabicScript.INDOPAK -> "Indo-Pak 13-Line Mushaf (847 Pages)"
                         com.example.data.prefs.ArabicScript.IMLAEI -> "Imla'i Standard HD Pages"
                         com.example.data.prefs.ArabicScript.UTHMANI -> "Rasm Uthmani HD Pages (1920px)"
                     }
                     val scriptSubDefault = when (script) {
-                        com.example.data.prefs.ArabicScript.INDOPAK -> "Pre-render 604 South Asian Nastaliq HD pages offline"
+                        com.example.data.prefs.ArabicScript.INDOPAK -> "Authentic 30-Juz 13-line Mushaf PDFs (~48 MB offline)"
                         com.example.data.prefs.ArabicScript.IMLAEI -> "Pre-render 604 Standard Modern Arabic HD pages offline"
                         com.example.data.prefs.ArabicScript.UTHMANI -> "Crystal-clear 1920px Madani calligraphy (~95 MB)"
                     }
@@ -1177,9 +1184,9 @@ fun DownloadsScreen(
                                     )
                                     Text(
                                         text = when {
-                                            hdDownloading -> "Preparing HD pages (${hdItem?.progressPercent ?: 0}%)"
-                                            hdComplete -> "All 604 HD pages ready offline (${formatBytesReadable(hdSizeBytes)})"
-                                            hdCachedCount > 0 -> "$hdCachedCount / 604 pages cached (${formatBytesReadable(hdSizeBytes)})"
+                                            hdDownloading -> "Downloading $totalForScript-page Mushaf (${hdItem?.progressPercent ?: 0}%)"
+                                            hdComplete -> "All $totalForScript pages ready offline (${formatBytesReadable(hdSizeBytes)})"
+                                            hdCachedCount > 0 -> "$hdCachedCount / $totalForScript pages cached (${formatBytesReadable(hdSizeBytes)})"
                                             else -> scriptSubDefault
                                         },
                                         style = QuranTypographyTokens.Caption,

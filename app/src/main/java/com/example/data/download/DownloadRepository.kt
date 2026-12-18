@@ -315,12 +315,13 @@ class DownloadRepository(
 
     private suspend fun downloadAllHdPages(script: com.example.data.prefs.ArabicScript): Result<Unit> = withContext(Dispatchers.IO) {
         val packId = HdPageManager.packIdForScript(script)
+        val totalPages = com.example.data.quran.HdPageManager.totalPagesFor(script)
         val scriptLabel = when (script) {
-            com.example.data.prefs.ArabicScript.INDOPAK -> "Indo-Pak HD Pages"
+            com.example.data.prefs.ArabicScript.INDOPAK -> "Indo-Pak 13-Line Mushaf"
             com.example.data.prefs.ArabicScript.IMLAEI -> "Imla'i HD Pages"
             com.example.data.prefs.ArabicScript.UTHMANI -> "Rasm Uthmani HD Pages (1920px)"
         }
-        val title = "$scriptLabel (604 Pages)"
+        val title = "$scriptLabel ($totalPages Pages)"
         val destDir = hdPageManager.hdDirFor(script)
         try {
             val initialCount = hdPageManager.cachedCount(script)
@@ -333,28 +334,17 @@ class DownloadRepository(
                     sizeBytes = hdPageManager.cachedSizeBytes(script),
                     sha256 = "",
                     status = DownloadStatus.DOWNLOADING.name,
-                    progressPercent = ((initialCount * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                    progressPercent = ((initialCount * 100) / totalPages).coerceIn(0, 99)
                 )
             )
-            val surahMap = if (script != com.example.data.prefs.ArabicScript.UTHMANI) {
-                quranRepo.getAllSurahs().associateBy { it.id }
-            } else {
-                emptyMap()
-            }
             var failed = 0
-            if (script != com.example.data.prefs.ArabicScript.UTHMANI) {
-                // Best-effort prefetch script texts when online (1..604 in small chunks)
-                if (checkNetworkPermission() == NetworkCheckResult.OK) {
-                    runCatching { prefetchScriptTextsForPages((1..24).toList()) }
-                }
-            }
-            for (pg in 1..HdPageManager.TOTAL_PAGES) {
-                if (packId in cancelledIds || !currentCoroutineContext().isActive) {
-                    throw CancellationException("Download cancelled")
-                }
-                val ok = if (script == com.example.data.prefs.ArabicScript.UTHMANI) {
-                    hdPageManager.downloadPageBlocking(
-                        page = pg,
+            if (script == com.example.data.prefs.ArabicScript.INDOPAK) {
+                for (juz in 1..30) {
+                    if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                        throw CancellationException("Download cancelled")
+                    }
+                    val ok = hdPageManager.downloadIndoPakJuzBlocking(
+                        juz = juz,
                         registerCall = { call ->
                             activeCalls.computeIfAbsent(packId) { CopyOnWriteArrayList() }.add(call)
                         },
@@ -362,30 +352,19 @@ class DownloadRepository(
                             activeCalls[packId]?.remove(call)
                         }
                     )
-                } else {
-                    if (hdPageManager.cachedFileOrNull(pg, script) == null) {
-                        if (checkNetworkPermission() == NetworkCheckResult.OK) {
-                            runCatching { prefetchScriptTextsForPages(listOf(pg)) }
-                        }
-                        val ayahs = quranRepo.getAyahsOnPage(pg)
-                        val cachedTexts = quranRepo.getScriptTextsForIndices(ayahs.map { it.globalIndex }, script)
-                        hdPageManager.renderAndCacheScriptPageBlocking(
-                            page = pg,
-                            script = script,
-                            ayahs = ayahs,
-                            scriptTexts = cachedTexts,
-                            surahMap = surahMap
-                        )
-                    } else {
-                        true
+                    if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                        throw CancellationException("Download cancelled")
                     }
-                }
-                if (packId in cancelledIds || !currentCoroutineContext().isActive) {
-                    throw CancellationException("Download cancelled")
-                }
-                if (!ok) failed++
-                if (pg % 6 == 0 || pg == HdPageManager.TOTAL_PAGES) {
-                    val pct = ((pg * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                    if (ok && juz == 1) {
+                        // Pre-render the opening pages so entry into Indo-Pak Mushaf is instantaneous
+                        for (openPage in 1..3) {
+                            hdPageManager.renderIndoPakPageFromPdfBlocking(openPage)
+                        }
+                    } else if (!ok) {
+                        failed++
+                    }
+                    val countNow = hdPageManager.cachedCount(script)
+                    val pct = ((countNow * 100) / totalPages).coerceIn(0, 99)
                     downloadDao.upsert(
                         DownloadEntity(
                             kind = DownloadKind.HD_PAGES.name,
@@ -399,9 +378,73 @@ class DownloadRepository(
                         )
                     )
                 }
+            } else {
+                val surahMap = if (script != com.example.data.prefs.ArabicScript.UTHMANI) {
+                    quranRepo.getAllSurahs().associateBy { it.id }
+                } else {
+                    emptyMap()
+                }
+                if (script != com.example.data.prefs.ArabicScript.UTHMANI) {
+                    // Best-effort prefetch script texts when online (1..604 in small chunks)
+                    if (checkNetworkPermission() == NetworkCheckResult.OK) {
+                        runCatching { prefetchScriptTextsForPages((1..24).toList()) }
+                    }
+                }
+                for (pg in 1..HdPageManager.TOTAL_PAGES) {
+                    if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                        throw CancellationException("Download cancelled")
+                    }
+                    val ok = if (script == com.example.data.prefs.ArabicScript.UTHMANI) {
+                        hdPageManager.downloadPageBlocking(
+                            page = pg,
+                            registerCall = { call ->
+                                activeCalls.computeIfAbsent(packId) { CopyOnWriteArrayList() }.add(call)
+                            },
+                            unregisterCall = { call ->
+                                activeCalls[packId]?.remove(call)
+                            }
+                        )
+                    } else {
+                        if (hdPageManager.cachedFileOrNull(pg, script) == null) {
+                            if (checkNetworkPermission() == NetworkCheckResult.OK) {
+                                runCatching { prefetchScriptTextsForPages(listOf(pg)) }
+                            }
+                            val ayahs = quranRepo.getAyahsOnPage(pg)
+                            val cachedTexts = quranRepo.getScriptTextsForIndices(ayahs.map { it.globalIndex }, script)
+                            hdPageManager.renderAndCacheScriptPageBlocking(
+                                page = pg,
+                                script = script,
+                                ayahs = ayahs,
+                                scriptTexts = cachedTexts,
+                                surahMap = surahMap
+                            )
+                        } else {
+                            true
+                        }
+                    }
+                    if (packId in cancelledIds || !currentCoroutineContext().isActive) {
+                        throw CancellationException("Download cancelled")
+                    }
+                    if (!ok) failed++
+                    if (pg % 6 == 0 || pg == HdPageManager.TOTAL_PAGES) {
+                        val pct = ((pg * 100) / totalPages).coerceIn(0, 99)
+                        downloadDao.upsert(
+                            DownloadEntity(
+                                kind = DownloadKind.HD_PAGES.name,
+                                packId = packId,
+                                title = title,
+                                path = destDir.absolutePath,
+                                sizeBytes = hdPageManager.cachedSizeBytes(script),
+                                sha256 = "",
+                                status = DownloadStatus.DOWNLOADING.name,
+                                progressPercent = pct
+                            )
+                        )
+                    }
+                }
             }
             val finalCount = hdPageManager.cachedCount(script)
-            if (finalCount < HdPageManager.TOTAL_PAGES) {
+            if (finalCount < totalPages) {
                 downloadDao.upsert(
                     DownloadEntity(
                         kind = DownloadKind.HD_PAGES.name,
@@ -411,10 +454,10 @@ class DownloadRepository(
                         sizeBytes = hdPageManager.cachedSizeBytes(script),
                         sha256 = "",
                         status = DownloadStatus.PAUSED.name,
-                        progressPercent = ((finalCount * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                        progressPercent = ((finalCount * 100) / totalPages).coerceIn(0, 99)
                     )
                 )
-                return@withContext Result.failure(IllegalStateException("Prepared $finalCount/${HdPageManager.TOTAL_PAGES} pages ($failed failed)."))
+                return@withContext Result.failure(IllegalStateException("Prepared $finalCount/$totalPages pages ($failed failed)."))
             }
             downloadDao.upsert(
                 DownloadEntity(
@@ -442,7 +485,7 @@ class DownloadRepository(
                             sizeBytes = hdPageManager.cachedSizeBytes(script),
                             sha256 = "",
                             status = DownloadStatus.PAUSED.name,
-                            progressPercent = ((count * 100) / HdPageManager.TOTAL_PAGES).coerceIn(0, 99)
+                            progressPercent = ((count * 100) / totalPages).coerceIn(0, 99)
                         )
                     )
                 } else {

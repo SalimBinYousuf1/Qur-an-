@@ -119,6 +119,7 @@ internal fun VectorScriptMushafPage(
     isNight: Boolean,
     isArabicUi: Boolean,
     hitTester: ScriptMushafHitTester,
+    isZoomed: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val surahMap = remember(allSurahs) { allSurahs.associateBy { it.id } }
@@ -225,8 +226,15 @@ internal fun VectorScriptMushafPage(
             modifier = modifier
                 .fillMaxSize()
                 .background(paperBg)
-                .padding(6.dp)
-                .border(1.dp, GoldAccent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                .then(
+                    if (isZoomed) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .padding(6.dp)
+                            .border(1.dp, GoldAccent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    }
+                )
                 .onGloballyPositioned { hitTester.rootCoords = it }
         ) {
             val density = LocalDensity.current

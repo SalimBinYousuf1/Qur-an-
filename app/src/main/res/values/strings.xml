@@ -13,6 +13,7 @@
     <string name="tab_more">More</string>
 
     <string name="welcome_title">Welcome</string>
+    <string name="splash_start_reading">Start Reading</string>
     <string name="welcome_subtitle">May Allah guide us to the right path.</string>
     <string name="welcome_arabic">أَهْلًا وَسَهْلًا</string>
     <string name="welcome_language">Language</string>
@@ -52,9 +53,13 @@
     <string name="seg_page">Page</string>
     <string name="go_to_page_hint">Go to page (1 to 604)</string>
     <string name="go_to_page_invalid">Enter a page from 1 to 604.</string>
+    <string name="go_to_page_hint_range">Go to page (1 to %1$d)</string>
+    <string name="go_to_page_invalid_range">Enter a page from 1 to %1$d.</string>
 
     <string name="page_of_604">Page %1$d of 604 • Juz %2$d</string>
+    <string name="page_of_total">Page %1$d of %2$d • Juz %3$d</string>
     <string name="page_juz_short">Page %1$d • Juz %2$d</string>
+    <string name="loading_indopak_page">Loading 13-line Juz %1$d (Page %2$d)…</string>
     <string name="surah_meta">%1$d verses • %2$s</string>
     <string name="meccan">Meccan</string>
     <string name="medinan">Medinan</string>
@@ -258,4 +263,10 @@
     <string name="developed_by_text">Developed by : Salim Bin Yousuf</string>
     <string name="setting_developer">Developer</string>
     <string name="developer_name">Salim Bin Yousuf</string>
+    <string name="live_translation_title">Live Translation</string>
+    <string name="change_language">All Languages</string>
+    <string name="translation_empty_hint">This translation pack is not downloaded yet. Open All Languages to download it for offline reading.</string>
+    <string name="translation_language_label">Translation Language</string>
+    <string name="translation_page_label">Page %1$d</string>
+    <string name="tafsir_page_ayahs_label">Ayahs on page</string>
 </resources>

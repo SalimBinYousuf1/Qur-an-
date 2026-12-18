@@ -103,9 +103,11 @@ import com.example.R
 import com.example.data.hadith.BundledHadithSeed
 import com.example.data.hadith.HadithBook
 import com.example.data.hadith.HadithEntry
+import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.UnifiedTheme
 import com.example.data.prefs.UserSettings
 import com.example.data.quran.AyahEntity
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -377,12 +379,12 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val isNeu = !colors.isAtmospheric && !colors.isClassic
+                                val isNeu = colors.isNeumorphic
                                 val rimBorder = when {
                                     colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
                                     colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
-                                    colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
-                                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                                    isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                                    else -> BorderStroke(0.75.dp, colors.divider)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -470,12 +472,12 @@ fun HomeScreen(
                     "Al-Fatiha"
                 }
 
-                val isNeu = !colors.isAtmospheric && !colors.isClassic
+                val isNeu = colors.isNeumorphic
                 val cardBorder = when {
                     colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
                     colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
-                    colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
-                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    else -> BorderStroke(0.95.dp, colors.divider)
                 }
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -547,11 +549,22 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(3.dp))
+                                    val continueScript = LocalArabicScript.current
+                                    val totalContinuePages = IndoPakPageCatalog.totalPagesFor(continueScript)
+                                    val displaySavedPage = if (continueScript == ArabicScript.INDOPAK) {
+                                        IndoPakPageCatalog.uthmaniToIndoPakPage(
+                                            uthmaniPage = savedPage,
+                                            surahIdHint = savedSurah?.id,
+                                            juzHint = state.continueJuz
+                                        )
+                                    } else {
+                                        savedPage
+                                    }
                                     Text(
                                         text = if (hasProgress) {
-                                            stringResource(R.string.page_of_604, savedPage, state.continueJuz)
+                                            stringResource(R.string.page_of_total, displaySavedPage, totalContinuePages, state.continueJuz)
                                         } else {
-                                            "$surahTitle • ${stringResource(R.string.page_of_604, 1, 1)}"
+                                            "$surahTitle • ${stringResource(R.string.page_of_total, 1, totalContinuePages, 1)}"
                                         },
                                         style = QuranTypographyTokens.Caption,
                                         color = colors.textSecondary,
@@ -583,8 +596,8 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(QuranDimens.PlayButtonSize)
                                         .then(
-                                            if (playEnabled && !colors.isAtmospheric && !colors.isClassic) {
-                                                Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = colors.isDark, alpha = 0.12f)
+                                            if (playEnabled && colors.isNeumorphic) {
+                                                Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = false, alpha = 0.12f)
                                             } else {
                                                 Modifier
                                             }
@@ -922,12 +935,12 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .padding(end = horizontalPad, bottom = bottomChromePad + 14.dp)
         ) {
-            val isNeu = !colors.isAtmospheric && !colors.isClassic
+            val isNeu = colors.isNeumorphic
             val fabBg = if (colors.isAtmospheric) colors.sheetSurface.copy(alpha = 1f) else colors.surface
             val fabBorder = when {
                 colors.isAtmospheric -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
-                colors.isClassic -> BorderStroke(1.dp, colors.divider)
-                else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                else -> BorderStroke(1.dp, colors.divider)
             }
             Box(
                 modifier = Modifier
@@ -991,7 +1004,7 @@ private fun QuickAccessTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = !colors.isAtmospheric && !colors.isClassic
+    val isNeu = colors.isNeumorphic
     val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1001,14 +1014,17 @@ private fun QuickAccessTile(
         label = "quick_tile_scale"
     )
 
-    val cycleT = rememberFormationCycleProgress(phaseOffsetMs = tileIndex * 340)
+    val cycleT = rememberFormationCycleProgress(
+        phaseOffsetMs = tileIndex * 340,
+        sessionKey = "home_tile_${kind.name}"
+    )
     val frameLift = FormationMotionMath.frameEntranceAmount(cycleT)
 
     val tileBorder = when {
         colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
         colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
-        colors.isClassic -> BorderStroke(0.95.dp, colors.divider)
-        else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+        isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+        else -> BorderStroke(0.95.dp, colors.divider)
     }
     BoxWithConstraints(
         modifier = modifier
@@ -1034,7 +1050,7 @@ private fun QuickAccessTile(
             )
     ) {
         val isCompactTile = maxWidth < 80.dp
-        val iconFrameSize = if (isCompactTile) 38.dp else 44.dp
+        val iconFrameSize = if (isCompactTile) 42.dp else 50.dp
         val labelFontSize = if (isCompactTile) 10.5.sp else 11.5.sp
 
         Surface(

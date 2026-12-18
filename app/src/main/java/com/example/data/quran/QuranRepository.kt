@@ -130,6 +130,20 @@ class QuranRepository(
         }
     }
 
+    suspend fun getTranslationsForIndices(
+        translationId: String,
+        globalIndices: List<Int>
+    ): Map<Int, String> = withContext(Dispatchers.IO) {
+        if (translationId == "none" || globalIndices.isEmpty()) return@withContext emptyMap()
+        if (translationId == "en.sahih") {
+            db.ayahDao().getTranslationsForIndices(translationId, globalIndices)
+                .associate { it.ayahGlobalIndex to it.text }
+        } else {
+            userDb.downloadDao().getDownloadedForIndices(translationId, globalIndices)
+                .associate { it.ayahGlobalIndex to it.text }
+        }
+    }
+
     suspend fun getAyahsWithTranslation(surahId: Int, translationId: String): List<AyahWithTranslation> =
         withContext(Dispatchers.IO) {
             if (translationId == "none") {
@@ -213,8 +227,8 @@ class QuranRepository(
         val usedSmartFallback: Boolean
     )
 
-    suspend fun analyzeSearchQuery(query: String): QueryAnalysis = withContext(Dispatchers.IO) {
-        QuranSearchEngine.analyze(query, getAllSurahs())
+    suspend fun analyzeSearchQuery(query: String, maxPage: Int = 604): QueryAnalysis = withContext(Dispatchers.IO) {
+        QuranSearchEngine.analyze(query, getAllSurahs(), maxPage)
     }
 
     suspend fun findPageStartHit(page: Int, translationId: String): SearchHit? = withContext(Dispatchers.IO) {
@@ -233,11 +247,12 @@ class QuranRepository(
         query: String,
         translationId: String,
         limit: Int,
-        offset: Int
+        offset: Int,
+        maxPage: Int = 604
     ): SmartSearchResult = withContext(Dispatchers.IO) {
         val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
         val surahs = getAllSurahs()
-        val analysis = QuranSearchEngine.analyze(query, surahs)
+        val analysis = QuranSearchEngine.analyze(query, surahs, maxPage)
 
         val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
 
@@ -278,11 +293,12 @@ class QuranRepository(
         query: String,
         translationId: String,
         limit: Int,
-        offset: Int
+        offset: Int,
+        maxPage: Int = 604
     ): SmartSearchResult = withContext(Dispatchers.IO) {
         val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
         val surahs = getAllSurahs()
-        val analysis = QuranSearchEngine.analyze(query, surahs)
+        val analysis = QuranSearchEngine.analyze(query, surahs, maxPage)
         val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
         val textHits = queryTranslationHits(
             trimmed = analysis.normalizedRaw,
@@ -318,7 +334,8 @@ class QuranRepository(
             }
         }
         analysis.pageJump?.let { pg ->
-            db.searchDao().findFirstOnPage(pg, "en.sahih")?.let { hits.add(it) }
+            val lookupPage = if (pg > 604) IndoPakPageCatalog.indoPakToUthmaniPage(pg) else pg
+            db.searchDao().findFirstOnPage(lookupPage, "en.sahih")?.let { hits.add(it) }
         }
         analysis.juzJump?.let { juz ->
             db.searchDao().findJuzStart(juz, "en.sahih")?.let { hits.add(it) }

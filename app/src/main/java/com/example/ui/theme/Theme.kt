@@ -14,6 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.ThemeMode
@@ -46,6 +47,20 @@ data class QuranExtendedColors(
 ) {
     val isAtmospheric: Boolean get() = isRainGlass || isDayNight
     val isGlassSurface: Boolean get() = (isRainGlass || isDayNight) && !isPopup
+    val isNeumorphic: Boolean get() = !isClassic && !isAtmospheric && !isDark && !isPopup
+
+    /**
+     * Resolves an opaque popup palette that strictly follows the active app theme
+     * (never falling back to soft-neumorphic light/dark sheets in Classic, Dark,
+     * Rain Glass, or Day & Night themes). When night reading mode is toggled on
+     * over a light base theme, switches to crisp Classic Dark overlay surfaces.
+     */
+    fun forReaderOverlay(isNightMode: Boolean): QuranExtendedColors =
+        if (isNightMode && !isDark) {
+            ClassicDarkExtendedColors.asPopup()
+        } else {
+            asPopup()
+        }
 
     /**
      * Forces every container token to a solid 100%-opaque app-themed color
@@ -591,7 +606,8 @@ fun QuranAppTheme(
     val isDayNight = themeMode == ThemeMode.DAY_NIGHT
     val isClassic = !isRainGlass && !isDayNight && uiStyle == UiStyle.CLASSIC
     val dayNightPhase = rememberDayNightPhase(enabled = isDayNight)
-    val isDayPhase = !isDayNight || DayNightCycleMath.daylightMix(dayNightPhase) >= 0.48f
+    val smoothDaylight = if (isDayNight) DayNightCycleMath.smoothDaylightMix(dayNightPhase) else 1f
+    val isDayPhase = !isDayNight || smoothDaylight >= 0.45f
 
     val useDark = when (themeMode) {
         ThemeMode.LIGHT -> false
@@ -601,32 +617,24 @@ fun QuranAppTheme(
     }
 
     val extended = if (isDayNight) {
-        val target = if (isDayPhase) DayGlassExtendedColors else NightGlassExtendedColors
-        val animBg by animateColorAsState(target.background, tween(1100), label = "dn_bg")
-        val animSurface by animateColorAsState(target.surface, tween(1100), label = "dn_surface")
-        val animPaper by animateColorAsState(target.paper, tween(1100), label = "dn_paper")
-        val animPrimary by animateColorAsState(target.primary, tween(1100), label = "dn_primary")
-        val animPrimaryDark by animateColorAsState(target.primaryDark, tween(1100), label = "dn_primary_dark")
-        val animPrimarySoft by animateColorAsState(target.primarySoft, tween(1100), label = "dn_primary_soft")
-        val animGold by animateColorAsState(target.gold, tween(1100), label = "dn_gold")
-        val animTextPrimary by animateColorAsState(target.textPrimary, tween(900), label = "dn_text_p")
-        val animTextSecondary by animateColorAsState(target.textSecondary, tween(900), label = "dn_text_s")
-        val animTextTertiary by animateColorAsState(target.textTertiary, tween(900), label = "dn_text_t")
-        val animDivider by animateColorAsState(target.divider, tween(1100), label = "dn_div")
-        val animChip by animateColorAsState(target.chip, tween(1100), label = "dn_chip")
-        target.copy(
-            background = animBg,
-            surface = animSurface,
-            paper = animPaper,
-            primary = animPrimary,
-            primaryDark = animPrimaryDark,
-            primarySoft = animPrimarySoft,
-            gold = animGold,
-            textPrimary = animTextPrimary,
-            textSecondary = animTextSecondary,
-            textTertiary = animTextTertiary,
-            divider = animDivider,
-            chip = animChip
+        val t = smoothDaylight
+        val base = if (isDayPhase) DayGlassExtendedColors else NightGlassExtendedColors
+        base.copy(
+            background = lerp(NightGlassExtendedColors.background, DayGlassExtendedColors.background, t),
+            surface = lerp(NightGlassExtendedColors.surface, DayGlassExtendedColors.surface, t),
+            sheetSurface = lerp(NightGlassExtendedColors.sheetSurface, DayGlassExtendedColors.sheetSurface, t),
+            sheetBorder = lerp(NightGlassExtendedColors.sheetBorder, DayGlassExtendedColors.sheetBorder, t),
+            paper = lerp(NightGlassExtendedColors.paper, DayGlassExtendedColors.paper, t),
+            primary = lerp(NightGlassExtendedColors.primary, DayGlassExtendedColors.primary, t),
+            primaryDark = lerp(NightGlassExtendedColors.primaryDark, DayGlassExtendedColors.primaryDark, t),
+            primarySoft = lerp(NightGlassExtendedColors.primarySoft, DayGlassExtendedColors.primarySoft, t),
+            gold = lerp(NightGlassExtendedColors.gold, DayGlassExtendedColors.gold, t),
+            textPrimary = lerp(NightGlassExtendedColors.textPrimary, DayGlassExtendedColors.textPrimary, t),
+            textSecondary = lerp(NightGlassExtendedColors.textSecondary, DayGlassExtendedColors.textSecondary, t),
+            textTertiary = lerp(NightGlassExtendedColors.textTertiary, DayGlassExtendedColors.textTertiary, t),
+            divider = lerp(NightGlassExtendedColors.divider, DayGlassExtendedColors.divider, t),
+            chip = lerp(NightGlassExtendedColors.chip, DayGlassExtendedColors.chip, t),
+            isDark = !isDayPhase
         )
     } else {
         when {
@@ -639,13 +647,30 @@ fun QuranAppTheme(
     }
 
     val m3Scheme = when {
-        isRainGlass || (isDayNight && useDark) -> AppRainGlassColorScheme
-        isDayNight -> AppClassicLightColorScheme.copy(
-            primary = PrimaryDayGlass,
-            onPrimary = Color.White,
-            primaryContainer = PrimarySoftDayGlass.copy(alpha = 1f),
-            secondary = GoldDayGlass
-        )
+        isRainGlass -> AppRainGlassColorScheme
+        isDayNight -> {
+            val t = smoothDaylight
+            val dayScheme = AppClassicLightColorScheme.copy(
+                primary = PrimaryDayGlass,
+                onPrimary = Color.White,
+                primaryContainer = PrimarySoftDayGlass.copy(alpha = 1f),
+                secondary = GoldDayGlass
+            )
+            AppRainGlassColorScheme.copy(
+                primary = lerp(AppRainGlassColorScheme.primary, dayScheme.primary, t),
+                onPrimary = lerp(AppRainGlassColorScheme.onPrimary, dayScheme.onPrimary, t),
+                primaryContainer = lerp(AppRainGlassColorScheme.primaryContainer, dayScheme.primaryContainer, t),
+                onPrimaryContainer = lerp(AppRainGlassColorScheme.onPrimaryContainer, dayScheme.onPrimaryContainer, t),
+                secondary = lerp(AppRainGlassColorScheme.secondary, dayScheme.secondary, t),
+                background = lerp(AppRainGlassColorScheme.background, dayScheme.background, t),
+                onBackground = lerp(AppRainGlassColorScheme.onBackground, dayScheme.onBackground, t),
+                surface = lerp(AppRainGlassColorScheme.surface, dayScheme.surface, t),
+                onSurface = lerp(AppRainGlassColorScheme.onSurface, dayScheme.onSurface, t),
+                surfaceVariant = lerp(AppRainGlassColorScheme.surfaceVariant, dayScheme.surfaceVariant, t),
+                onSurfaceVariant = lerp(AppRainGlassColorScheme.onSurfaceVariant, dayScheme.onSurfaceVariant, t),
+                outline = lerp(AppRainGlassColorScheme.outline, dayScheme.outline, t)
+            )
+        }
         isClassic && useDark -> AppClassicDarkColorScheme
         isClassic -> AppClassicLightColorScheme
         useDark -> AppDarkColorScheme

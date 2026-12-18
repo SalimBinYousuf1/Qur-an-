@@ -11,6 +11,8 @@ import android.content.res.Configuration
 import android.view.WindowManager
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,10 +49,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,6 +66,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -130,6 +136,7 @@ import com.example.data.quran.AyahBoxEntity
 import com.example.data.quran.AyahEntity
 import com.example.data.quran.AyahWithTranslation
 import com.example.data.quran.HdPageManager
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
@@ -151,7 +158,19 @@ import com.example.ui.theme.PaperLight
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.ReaderNightNeutral
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * Pure progressive double-tap zoom stepper:
+ * 1.0f -> 1.75f -> 2.65f -> 4.0f (max) -> back to 1.0f (fit position).
+ */
+internal fun nextProgressiveDoubleTapScale(currentScale: Float): Float = when {
+    currentScale >= 3.85f -> 1.0f
+    currentScale < 1.55f -> 1.75f
+    currentScale < 2.45f -> 2.65f
+    else -> 4.0f
+}
 
 @Composable
 fun ReaderScreen(
@@ -283,218 +302,169 @@ fun ReaderScreen(
                                         start = 6.dp,
                                         end = 6.dp,
                                         top = if (state.barsVisible) 58.dp else 4.dp,
-                                        bottom = if (state.barsVisible) 114.dp else 46.dp
+                                        bottom = if (state.barsVisible) 118.dp else 46.dp
                                     )
                             }
                         )
                 ) {
                     val isWideViewport = maxWidth > maxHeight
                     val isLandscapeTwoPage = state.settings.twoPageLandscape && isWideViewport
-                    val pageTurnSignature = remember(activeScript, isNight, activeHighlightGlobal, hdVersion) {
-                        listOf(activeScript, isNight, activeHighlightGlobal, hdVersion)
-                    }
+                    val totalPages = state.totalPages.coerceAtLeast(1)
+
                     if (isLandscapeTwoPage) {
-                        val activeSpreadIdx = ((state.currentPage - 1) / 2).coerceIn(0, 301)
-                        RealPageTurnSpreadBook(
-                            currentSpreadIdx = activeSpreadIdx,
-                            maxSpreadIdx = 301,
-                            isZoomed = isAnyZoomed,
-                            isNight = isNight,
-                            refreshSignature = pageTurnSignature,
-                            onSpreadCommitted = { spreadIdx ->
-                                val firstInSpread = (spreadIdx * 2 + 1).coerceIn(1, 604)
-                                viewModel.onPageSelected(firstInSpread)
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("mushaf_spread_pager")
-                        ) { spreadIdx ->
-                            val rightPage = (spreadIdx * 2 + 1).coerceIn(1, 604)
-                            val leftPage = (rightPage + 1).coerceAtMost(604)
-                            val rightBoxes = when (rightPage) {
-                                state.currentPage -> state.pageBoxes
-                                state.companionPage -> state.companionPageBoxes
-                                else -> emptyList()
-                            }
-                            val leftBoxes = when (leftPage) {
-                                state.currentPage -> state.pageBoxes
-                                state.companionPage -> state.companionPageBoxes
-                                else -> emptyList()
-                            }
-                            val rightAyahs = when (rightPage) {
-                                state.currentPage -> state.pageAyahs
-                                state.companionPage -> state.companionPageAyahs
-                                else -> emptyList()
-                            }
-                            val leftAyahs = when (leftPage) {
-                                state.currentPage -> state.pageAyahs
-                                state.companionPage -> state.companionPageAyahs
-                                else -> emptyList()
-                            }
-                            val rightScriptTexts = when (rightPage) {
-                                state.currentPage -> state.pageScriptTexts
-                                state.companionPage -> state.companionScriptTexts
-                                else -> emptyMap()
-                            }
-                            val leftScriptTexts = when (leftPage) {
-                                state.currentPage -> state.pageScriptTexts
-                                state.companionPage -> state.companionScriptTexts
-                                else -> emptyMap()
-                            }
-                            val leftIsZoomed = zoomedPage == leftPage
-                            val rightIsZoomed = zoomedPage == rightPage && leftPage != rightPage
-                            val spreadZoomed = leftIsZoomed || rightIsZoomed
-                            val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(vertical = if (spreadZoomed) 0.dp else 8.dp),
-                                    horizontalArrangement = if (spreadZoomed) Arrangement.Center else Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                                ) {
-                                    key(leftPage) {
-                                        val leftModifier = when {
-                                            leftIsZoomed -> Modifier.fillMaxSize()
-                                            rightIsZoomed -> Modifier.width(0.dp).fillMaxHeight()
-                                            else -> Modifier.weight(1f).fillMaxHeight()
-                                        }
-                                        MushafPageCard(
-                                            page = leftPage,
-                                            script = activeScript,
-                                            boxes = leftBoxes,
-                                            allSurahs = state.allSurahs,
-                                            initialAyahs = leftAyahs,
-                                            initialScriptTexts = leftScriptTexts,
-                                            onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                            highlightedAyahGlobal = highlightedGlobal,
-                                            isNight = isNight,
-                                            isArabicUi = isArabic,
-                                            hdPageManager = container.hdPageManager,
-                                            onToggleBars = { viewModel.toggleBars() },
-                                            onTapPageNormalized = { nx, ny ->
-                                                if (!viewModel.selectAyahByTapOnPage(leftPage, nx, ny)) {
-                                                    viewModel.toggleBars()
-                                                }
-                                            },
-                                            onLongPressNormalized = { nx, ny ->
-                                                viewModel.selectAyahByTapOnPage(leftPage, nx, ny)
-                                            },
-                                            onSelectAyah = { viewModel.selectAyah(it) },
-                                            onZoomStateChanged = { zoomed ->
-                                                if (zoomed) zoomedPage = leftPage
-                                                else if (zoomedPage == leftPage) zoomedPage = null
-                                            },
-                                            modifier = leftModifier
-                                        )
-                                    }
-                                    if (leftPage != rightPage) {
-                                        key(rightPage) {
-                                            val rightModifier = when {
-                                                rightIsZoomed -> Modifier.fillMaxSize()
-                                                leftIsZoomed -> Modifier.width(0.dp).fillMaxHeight()
-                                                else -> Modifier.weight(1f).fillMaxHeight()
-                                            }
-                                            MushafPageCard(
-                                                page = rightPage,
-                                                script = activeScript,
-                                                boxes = rightBoxes,
-                                                allSurahs = state.allSurahs,
-                                                initialAyahs = rightAyahs,
-                                                initialScriptTexts = rightScriptTexts,
-                                                onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                                highlightedAyahGlobal = highlightedGlobal,
-                                                isNight = isNight,
-                                                isArabicUi = isArabic,
-                                                hdPageManager = container.hdPageManager,
-                                                onToggleBars = { viewModel.toggleBars() },
-                                                onTapPageNormalized = { nx, ny ->
-                                                    if (!viewModel.selectAyahByTapOnPage(rightPage, nx, ny)) {
-                                                        viewModel.toggleBars()
-                                                    }
-                                                },
-                                                onLongPressNormalized = { nx, ny ->
-                                                    viewModel.selectAyahByTapOnPage(rightPage, nx, ny)
-                                                },
-                                                onSelectAyah = { viewModel.selectAyah(it) },
-                                                onZoomStateChanged = { zoomed ->
-                                                    if (zoomed) zoomedPage = rightPage
-                                                    else if (zoomedPage == rightPage) zoomedPage = null
-                                                },
-                                                modifier = rightModifier
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        RealPageTurnSingleBook(
+                        LandscapeOpenBookSpread(
                             currentPage = state.currentPage,
-                            minPage = 1,
-                            maxPage = 604,
-                            isZoomed = isAnyZoomed,
+                            totalPages = totalPages,
+                            script = activeScript,
                             isNight = isNight,
-                            refreshSignature = pageTurnSignature,
-                            onPageCommitted = { committedPage ->
-                                viewModel.onPageSelected(committedPage)
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("mushaf_pager")
-                        ) { pg ->
-                            val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
-                            val initialAyahs = if (pg == state.currentPage) state.pageAyahs else emptyList()
-                            val initialScripts = if (pg == state.currentPage) state.pageScriptTexts else emptyMap()
-                            val highlighted = when {
-                                state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
-                                audioState.isActive -> audioState.currentAyahGlobalIndex
-                                else -> null
-                            }
-                            val pageIsZoomed = zoomedPage == pg
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(
-                                        horizontal = if (pageIsZoomed) 0.dp else 2.dp,
-                                        vertical = if (pageIsZoomed) 0.dp else 4.dp
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val pageAspect = 1024f / 1656f
-                                val fitsByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > pageAspect
-                                val pageCardModifier = when {
-                                    pageIsZoomed -> Modifier.fillMaxSize()
-                                    fitsByHeight -> Modifier.fillMaxHeight()
-                                    else -> Modifier.fillMaxWidth()
+                            isAnyZoomed = isAnyZoomed,
+                            zoomedPage = zoomedPage,
+                            hdPageManager = container.hdPageManager,
+                            onPageSelected = { selectedPage ->
+                                if (selectedPage in 1..totalPages) {
+                                    viewModel.onPageSelected(selectedPage)
                                 }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) { pg, pageIsZoomedMode, pageMod ->
+                            val pgBoxes = when (pg) {
+                                state.currentPage -> state.pageBoxes
+                                state.companionPage -> state.companionPageBoxes
+                                else -> emptyList()
+                            }
+                            val pgAyahs = when (pg) {
+                                state.currentPage -> state.pageAyahs
+                                state.companionPage -> state.companionPageAyahs
+                                else -> emptyList()
+                            }
+                            val pgScripts = when (pg) {
+                                state.currentPage -> state.pageScriptTexts
+                                state.companionPage -> state.companionScriptTexts
+                                else -> emptyMap()
+                            }
+                            val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
+                            key(pg) {
                                 MushafPageCard(
                                     page = pg,
                                     script = activeScript,
-                                    boxes = boxes,
+                                    boxes = pgBoxes,
                                     allSurahs = state.allSurahs,
-                                    initialAyahs = initialAyahs,
-                                    initialScriptTexts = initialScripts,
+                                    initialAyahs = pgAyahs,
+                                    initialScriptTexts = pgScripts,
                                     onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                    highlightedAyahGlobal = highlighted,
+                                    highlightedAyahGlobal = highlightedGlobal,
                                     isNight = isNight,
                                     isArabicUi = isArabic,
                                     hdPageManager = container.hdPageManager,
                                     onToggleBars = { viewModel.toggleBars() },
                                     onTapPageNormalized = { nx, ny ->
-                                        if (!viewModel.selectAyahByTap(nx, ny)) {
+                                        if (!viewModel.selectAyahByTapOnPage(pg, nx, ny)) {
                                             viewModel.toggleBars()
                                         }
                                     },
                                     onLongPressNormalized = { nx, ny ->
-                                        viewModel.selectAyahByTap(nx, ny)
+                                        viewModel.selectAyahByTapOnPage(pg, nx, ny)
                                     },
                                     onSelectAyah = { viewModel.selectAyah(it) },
                                     onZoomStateChanged = { zoomed ->
                                         if (zoomed) zoomedPage = pg
                                         else if (zoomedPage == pg) zoomedPage = null
                                     },
-                                    modifier = pageCardModifier
+                                    inBookSpread = !pageIsZoomedMode,
+                                    modifier = pageMod
                                 )
+                            }
+                        }
+                    } else {
+                        key(activeScript, totalPages) {
+                            val singlePagerState = rememberPagerState(
+                                initialPage = (state.currentPage - 1).coerceIn(0, totalPages - 1),
+                                pageCount = { totalPages }
+                            )
+                            LaunchedEffect(state.currentPage, totalPages) {
+                                val targetIdx = (state.currentPage - 1).coerceIn(0, totalPages - 1)
+                                if (singlePagerState.currentPage != targetIdx && !singlePagerState.isScrollInProgress) {
+                                    singlePagerState.scrollToPage(targetIdx)
+                                }
+                            }
+                            LaunchedEffect(singlePagerState, totalPages) {
+                                snapshotFlow { singlePagerState.settledPage }.collect { idx ->
+                                    val committedPage = (idx + 1).coerceIn(1, totalPages)
+                                    if (committedPage != state.currentPage) {
+                                        viewModel.onPageSelected(committedPage)
+                                    }
+                                }
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                HorizontalPager(
+                                    state = singlePagerState,
+                                    userScrollEnabled = !isAnyZoomed,
+                                    beyondViewportPageCount = 1,
+                                    key = { "single_${activeScript.id}_${it + 1}" },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("mushaf_pager")
+                                ) { pageIdx ->
+                                    val pg = pageIdx + 1
+                                    val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
+                                    val initialAyahs = if (pg == state.currentPage) state.pageAyahs else emptyList()
+                                    val initialScripts = if (pg == state.currentPage) state.pageScriptTexts else emptyMap()
+                                    val highlighted = when {
+                                        state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
+                                        audioState.isActive -> audioState.currentAyahGlobalIndex
+                                        else -> null
+                                    }
+                                    val pageIsZoomed = zoomedPage == pg
+                                    BoxWithConstraints(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(
+                                                horizontal = if (pageIsZoomed) 0.dp else 2.dp,
+                                                vertical = if (pageIsZoomed) 0.dp else 4.dp
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val pageAspect = if (activeScript == ArabicScript.INDOPAK) {
+                                            IndoPakPageCatalog.PDF_PAGE_ASPECT
+                                        } else {
+                                            1024f / 1656f
+                                        }
+                                        val fitsByHeight = maxHeight > 0.dp && (maxWidth / maxHeight) > pageAspect
+                                        val pageCardModifier = when {
+                                            pageIsZoomed -> Modifier.fillMaxSize()
+                                            fitsByHeight -> Modifier.fillMaxHeight()
+                                            else -> Modifier.fillMaxWidth()
+                                        }
+                                        MushafPageCard(
+                                            page = pg,
+                                            script = activeScript,
+                                            boxes = boxes,
+                                            allSurahs = state.allSurahs,
+                                            initialAyahs = initialAyahs,
+                                            initialScriptTexts = initialScripts,
+                                            onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
+                                            highlightedAyahGlobal = highlighted,
+                                            isNight = isNight,
+                                            isArabicUi = isArabic,
+                                            hdPageManager = container.hdPageManager,
+                                            onToggleBars = { viewModel.toggleBars() },
+                                            onTapPageNormalized = { nx, ny ->
+                                                if (!viewModel.selectAyahByTap(nx, ny)) {
+                                                    viewModel.toggleBars()
+                                                }
+                                            },
+                                            onLongPressNormalized = { nx, ny ->
+                                                viewModel.selectAyahByTap(nx, ny)
+                                            },
+                                            onSelectAyah = { viewModel.selectAyah(it) },
+                                            onZoomStateChanged = { zoomed ->
+                                                if (zoomed) zoomedPage = pg
+                                                else if (zoomedPage == pg) zoomedPage = null
+                                            },
+                                            modifier = pageCardModifier
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -551,12 +521,13 @@ fun ReaderScreen(
                     arcOpen = pageDialOpen,
                     onArcOpenChange = { pageDialOpen = it },
                     onPageSelected = { selectedPage ->
-                        if (selectedPage in 1..604) {
+                        if (selectedPage in 1..state.totalPages) {
                             viewModel.onPageSelected(selectedPage)
                         }
                     },
                     isNight = isNight,
-                    isArabic = isArabic
+                    isArabic = isArabic,
+                    maxPage = state.totalPages
                 )
             }
 
@@ -623,7 +594,7 @@ fun ReaderScreen(
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.page_of_604, state.currentPage, state.currentJuz),
+                                text = stringResource(R.string.page_of_total, state.currentPage, state.totalPages, state.currentJuz),
                                 style = QuranTypographyTokens.Caption,
                                 color = barSubText,
                                 maxLines = 1
@@ -632,22 +603,22 @@ fun ReaderScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             CircleIconButton(
-                                icon = if (state.isPageBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = stringResource(R.string.sheet_bookmark),
-                                onClick = { viewModel.togglePageBookmark() },
-                                containerColor = barBg,
-                                iconTint = if (state.isPageBookmarked) colors.primary else barText,
-                                borderColor = barDivider,
-                                modifier = Modifier.testTag("reader_bookmark_button")
+                                icon = Icons.Outlined.Translate,
+                                contentDescription = stringResource(R.string.sheet_translation),
+                                onClick = { viewModel.setShowLiveTranslation(!state.showLiveTranslation) },
+                                containerColor = if (state.showLiveTranslation) colors.primarySoft else barBg,
+                                iconTint = if (state.showLiveTranslation) colors.primary else barText,
+                                borderColor = if (state.showLiveTranslation) colors.primary else barDivider,
+                                modifier = Modifier.testTag("reader_translation_button")
                             )
                             CircleIconButton(
-                                icon = Icons.Outlined.MoreVert,
-                                contentDescription = stringResource(R.string.reader_more),
-                                onClick = { viewModel.setShowReaderSheet(true) },
+                                icon = Icons.Outlined.Search,
+                                contentDescription = stringResource(R.string.reader_search),
+                                onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
                                 containerColor = barBg,
                                 iconTint = barText,
                                 borderColor = barDivider,
-                                modifier = Modifier.testTag("reader_more_button")
+                                modifier = Modifier.testTag("reader_search_button")
                             )
                         }
                     }
@@ -669,28 +640,28 @@ fun ReaderScreen(
                     .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
             ) {
                 val dockFill = barBg
-                val isNeuDock = !colors.isAtmospheric && !colors.isClassic && !isNight
+                val isNeuDock = colors.isNeumorphic && !isNight
                 val dockBorderStroke = when {
                     isNight -> BorderStroke(0.85.dp, barDivider)
                     colors.isRainGlass -> BorderStroke(0.85.dp, Color(0x528BB8F0))
                     colors.isDayNight -> BorderStroke(0.85.dp, colors.divider)
-                    colors.isClassic -> BorderStroke(0.85.dp, colors.divider)
-                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    isNeuDock -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    else -> BorderStroke(0.85.dp, colors.divider)
                 }
                 Box(
                     modifier = Modifier
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .then(
-                            if ((colors.isAtmospheric || colors.isClassic) && !isNight) {
-                                Modifier
-                            } else {
+                            if (isNeuDock) {
                                 Modifier.neumorphicExtruded(
                                     cornerRadius = 28.dp,
-                                    isDark = isNight || colors.isDark,
+                                    isDark = colors.isDark,
                                     offset = 4.5.dp,
                                     blurRadius = 8.5.dp
                                 )
+                            } else {
+                                Modifier
                             }
                         )
                 ) {
@@ -739,13 +710,13 @@ fun ReaderScreen(
                                     .testTag("reader_rotate_button")
                             )
                             ReaderBottomAction(
-                                icon = Icons.Outlined.Search,
-                                label = stringResource(R.string.reader_search),
+                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                label = stringResource(R.string.sheet_tafsir),
                                 tint = barText,
-                                onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
+                                onClick = { viewModel.openTafsir() },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("reader_search_button")
+                                    .testTag("reader_tafsir_button")
                             )
 
                             // Center 56dp solid emerald Play/Pause circle
@@ -754,7 +725,13 @@ fun ReaderScreen(
                                 modifier = Modifier
                                     .padding(horizontal = 2.dp)
                                     .size(QuranDimens.PlayButtonSize)
-                                    .quranOuterShadow(cornerRadius = 28.dp, isDark = isNight, alpha = 0.16f)
+                                    .then(
+                                        if (isNeuDock) {
+                                            Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = false, alpha = 0.16f)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             ) {
                                 Surface(
                                     onClick = {
@@ -820,26 +797,21 @@ fun ReaderScreen(
                 }
             }
 
-            // Floating Reading Mode Eye button matching PageDialTriggerSize (36.dp visual circle inside 48.dp touch box),
-            // sitting strictly above the 70.dp dock pill (top at 70.dp) when unlocked or in the bottom-right margin when locked,
-            // and fading out whenever user zooms so Mushaf text is never obscured underneath.
+            // Floating Reading Mode Eye button matching PageDialTriggerSize (36.dp visual circle inside 48.dp touch box):
+            // sits cleanly above the 70.dp dock pill when unlocked (barsVisible), or in the bottom-right margin when locked,
+            // and ALWAYS stays 100% visible & clickable regardless of zoom level.
             val readingModeBottomPad by animateDpAsState(
-                targetValue = if (state.isFocusLocked) 0.dp else 72.dp,
+                targetValue = if (state.barsVisible) 74.dp else 4.dp,
                 label = "reading_mode_bottom_pad"
             )
-            val eyeZoomAlpha by animateFloatAsState(
-                targetValue = if (isAnyZoomed) 0f else 1f,
-                animationSpec = tween(durationMillis = 220),
-                label = "reading_mode_eye_zoom_alpha"
-            )
             AnimatedVisibility(
-                visible = state.barsVisible || state.isFocusLocked,
+                visible = state.barsVisible || state.isFocusLocked || isAnyZoomed,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 8.dp, bottom = readingModeBottomPad)
+                    .padding(end = 10.dp, bottom = readingModeBottomPad)
             ) {
                 val activeGreenColor = if (isNight || colors.isDark) Color(0xFF34D399) else Color(0xFF1B8E5A)
                 val eyeTint = if (state.isFocusLocked) activeGreenColor else colors.primary
@@ -859,17 +831,10 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .graphicsLayer { alpha = eyeZoomAlpha }
                         .clip(CircleShape)
-                        .then(
-                            if (!isAnyZoomed) {
-                                Modifier.clickable(
-                                    onClickLabel = eyeDesc,
-                                    onClick = { viewModel.setFocusLocked(!state.isFocusLocked) }
-                                )
-                            } else {
-                                Modifier
-                            }
+                        .clickable(
+                            onClickLabel = eyeDesc,
+                            onClick = { viewModel.setFocusLocked(!state.isFocusLocked) }
                         )
                         .testTag(if (state.isFocusLocked) "reader_unlock_button" else "reader_lock_button"),
                     contentAlignment = Alignment.Center
@@ -891,6 +856,56 @@ fun ReaderScreen(
                         )
                     }
                 }
+            }
+
+            // Live real-time translation panel synced with the currently displayed page
+            AnimatedVisibility(
+                visible = state.showLiveTranslation && state.settings.readingMode == ReadingMode.MUSHAF,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = if (isLandscapeNow) {
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(
+                            top = if (state.barsVisible) 60.dp else 8.dp,
+                            bottom = if (state.barsVisible) 76.dp else 10.dp
+                        )
+                        .widthIn(min = 290.dp, max = 380.dp)
+                        .fillMaxWidth(0.42f)
+                        .fillMaxHeight()
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = if (state.barsVisible) 76.dp else 0.dp
+                        )
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.42f)
+                }
+            ) {
+                val surahTitle = state.currentSurah?.let {
+                    if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript)
+                    else it.nameTransliteration
+                } ?: ""
+                LivePageTranslationPanel(
+                    currentPage = state.currentPage,
+                    surahName = surahTitle,
+                    selectedTranslationId = state.settings.selectedTranslationId,
+                    availableTranslations = state.availableTranslations,
+                    translations = state.pageTranslations,
+                    isLoading = state.isLoadingTranslations,
+                    isNightMode = isNight,
+                    isLandscapeSidePane = isLandscapeNow,
+                    onSelectTranslation = { packId -> viewModel.switchTranslationEdition(packId) },
+                    onOpenAllLanguages = {
+                        viewModel.setShowLiveTranslation(false)
+                        onOpenTranslation()
+                    },
+                    onDismiss = { viewModel.setShowLiveTranslation(false) }
+                )
             }
         }
     }
@@ -987,6 +1002,7 @@ fun ReaderScreen(
     if (state.showGoToPage) {
         GoToPageDialog(
             currentPage = state.currentPage,
+            maxPage = state.totalPages,
             isNightMode = isNight,
             onConfirm = { pg ->
                 viewModel.setShowGoToPage(false)
@@ -1020,6 +1036,7 @@ fun ReaderScreen(
             state = tafsirState,
             isNightMode = isNight,
             onSelectEdition = { id -> viewModel.switchTafsirEdition(id) },
+            onSelectAyah = { ayah -> viewModel.selectTafsirAyah(ayah) },
             onNavigateAyah = { delta -> viewModel.navigateTafsirAyah(delta) },
             onDownloadOffline = { viewModel.downloadSelectedTafsirOffline() },
             onCancelDownload = { viewModel.cancelTafsirDownload() },
@@ -1082,38 +1099,58 @@ private fun MushafPageCard(
     onLongPressNormalized: (Float, Float) -> Unit,
     onSelectAyah: (AyahEntity) -> Unit,
     onZoomStateChanged: (Boolean) -> Unit,
+    inBookSpread: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val hdVersion by hdPageManager.cachedVersion.collectAsStateWithLifecycle()
     val surahMap = remember(allSurahs) { allSurahs.associateBy { it.id } }
     val hdFile = remember(page, hdVersion, script) {
         hdPageManager.cachedFileOrNull(page, script)
     }
     val scriptHdBoxes = remember(page, hdVersion, script) {
-        if (script != ArabicScript.UTHMANI) hdPageManager.cachedBoxesOrNull(page, script) else null
+        if (script == ArabicScript.IMLAEI) hdPageManager.cachedBoxesOrNull(page, script) else null
     }
     val assetUri = "file:///android_asset/pages/page${page.toString().padStart(3, '0')}.png"
     var scale by remember(page, script) { mutableFloatStateOf(1f) }
     var offset by remember(page, script) { mutableStateOf(Offset.Zero) }
+    var zoomAnimJob by remember(page, script) { mutableStateOf<Job?>(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    var retryTick by remember(page) { mutableStateOf(0) }
+    var retryTick by remember(page, script) { mutableStateOf(0) }
+    var indoPakLoading by remember(page, script, retryTick) {
+        mutableStateOf(script == ArabicScript.INDOPAK && hdFile == null)
+    }
+    var indoPakFailed by remember(page, script, retryTick) { mutableStateOf(false) }
 
     val isZoomed = scale > 1.02f
     LaunchedEffect(isZoomed) {
         onZoomStateChanged(isZoomed)
     }
 
-    LaunchedEffect(page, script, surahMap) {
-        if (script == ArabicScript.UTHMANI) {
-            hdPageManager.ensurePageAndPrefetch(page)
-        } else if (surahMap.isNotEmpty()) {
-            hdPageManager.ensureScriptPageAndPrefetch(
-                page = page,
-                script = script,
-                surahMap = surahMap,
-                fetchPageData = onLoadScriptPage
-            )
+    LaunchedEffect(page, script, surahMap, retryTick) {
+        when (script) {
+            ArabicScript.UTHMANI -> hdPageManager.ensurePageAndPrefetch(page)
+            ArabicScript.INDOPAK -> {
+                indoPakFailed = false
+                if (hdPageManager.cachedFileOrNull(page, ArabicScript.INDOPAK) == null) {
+                    indoPakLoading = true
+                    val ok = hdPageManager.ensureIndoPakPageReady(page)
+                    indoPakLoading = false
+                    indoPakFailed = !ok
+                } else {
+                    indoPakLoading = false
+                }
+                hdPageManager.ensureIndoPakPageAndPrefetch(page)
+            }
+            ArabicScript.IMLAEI -> if (surahMap.isNotEmpty()) {
+                hdPageManager.ensureScriptPageAndPrefetch(
+                    page = page,
+                    script = script,
+                    surahMap = surahMap,
+                    fetchPageData = onLoadScriptPage
+                )
+            }
         }
     }
 
@@ -1122,7 +1159,7 @@ private fun MushafPageCard(
         page, script, initialAyahs, initialScriptTexts
     ) {
         if (script != ArabicScript.UTHMANI) {
-            value = if (initialAyahs.isNotEmpty() && initialScriptTexts.isNotEmpty()) {
+            value = if (initialAyahs.isNotEmpty() && initialScriptTexts.isNotEmpty() && script == ArabicScript.IMLAEI) {
                 initialAyahs to initialScriptTexts
             } else {
                 onLoadScriptPage(page, script)
@@ -1147,13 +1184,19 @@ private fun MushafPageCard(
         )
     }
 
+    val usingIndoPakScanPng = script == ArabicScript.INDOPAK && hdFile != null
+    val usingImlaeiHdPng = script == ArabicScript.IMLAEI && hdFile != null && scriptHdBoxes != null
+    val usingScanImage = script == ArabicScript.UTHMANI || usingIndoPakScanPng || usingImlaeiHdPng
+
     val outerPaperColor = when {
-        script != ArabicScript.UTHMANI && isNight -> Color(0xFF1A1E26)
+        !usingScanImage && isNight -> Color(0xFF1A1E26)
         isNight && isZoomed -> ReaderNightNeutral
         else -> PaperLight
     }
     val frameModifier = when {
         isZoomed -> Modifier.fillMaxSize()
+        inBookSpread -> Modifier.fillMaxSize()
+        script == ArabicScript.INDOPAK -> Modifier.aspectRatio(IndoPakPageCatalog.PDF_PAGE_ASPECT)
         script != ArabicScript.UTHMANI -> Modifier.aspectRatio(1024f / 1656f)
         else -> Modifier
             .aspectRatio(1024f / 1656f)
@@ -1172,7 +1215,6 @@ private fun MushafPageCard(
         )
     }
 
-    val usingScriptHdPng = script != ArabicScript.UTHMANI && hdFile != null && scriptHdBoxes != null
     val fallbackAssetReq = if (script == ArabicScript.UTHMANI) {
         remember(page, retryTick) {
             ImageRequest.Builder(context)
@@ -1209,7 +1251,7 @@ private fun MushafPageCard(
             filterQuality = FilterQuality.High
         )
     }
-    val activePainter = if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
+    val activePainter = if (usingScanImage) {
         when {
             hdPainter != null && (script != ArabicScript.UTHMANI || hdPainter.state is AsyncImagePainter.State.Success) -> hdPainter
             assetPainter != null -> assetPainter
@@ -1223,12 +1265,12 @@ private fun MushafPageCard(
             .clipToBounds()
             .background(outerPaperColor)
             .onSizeChanged { boxSize = it }
-            .pointerInput(page, script, usingScriptHdPng, activePainter) {
+            .pointerInput(page, script, usingScanImage, activePainter) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         if (boxSize.width > 0 && boxSize.height > 0) {
                             val localUnscaled = toUnscaledOffset(tapOffset)
-                            if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
+                            if (usingScanImage) {
                                 val intr = activePainter?.intrinsicSize ?: Size.Unspecified
                                 val fitted = computeFittedPageRect(
                                     containerWidth = boxSize.width.toFloat(),
@@ -1258,18 +1300,49 @@ private fun MushafPageCard(
                             onToggleBars()
                         }
                     },
-                    onDoubleTap = {
-                        if (scale > 1.02f) {
-                            scale = 1f
-                            offset = Offset.Zero
+                    onDoubleTap = { tapOffset ->
+                        zoomAnimJob?.cancel()
+                        val startScale = scale
+                        val startOffset = offset
+                        val targetScale = nextProgressiveDoubleTapScale(startScale)
+                        val targetOffset = if (targetScale <= 1.02f || boxSize.width <= 0 || boxSize.height <= 0) {
+                            Offset.Zero
                         } else {
-                            scale = 2.2f
+                            val cx = boxSize.width / 2f
+                            val cy = boxSize.height / 2f
+                            val ratio = targetScale / startScale.coerceAtLeast(1f)
+                            val dx = tapOffset.x - cx
+                            val dy = tapOffset.y - cy
+                            val rawX = dx - (dx - startOffset.x) * ratio
+                            val rawY = dy - (dy - startOffset.y) * ratio
+                            val maxOffsetX = (boxSize.width * (targetScale - 1f)) / 2f
+                            val maxOffsetY = (boxSize.height * (targetScale - 1f)) / 2f
+                            Offset(
+                                x = rawX.coerceIn(-maxOffsetX, maxOffsetX),
+                                y = rawY.coerceIn(-maxOffsetY, maxOffsetY)
+                            )
+                        }
+                        zoomAnimJob = scope.launch {
+                            val anim = Animatable(0f)
+                            anim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                            ) {
+                                val t = value
+                                scale = startScale + (targetScale - startScale) * t
+                                offset = Offset(
+                                    x = startOffset.x + (targetOffset.x - startOffset.x) * t,
+                                    y = startOffset.y + (targetOffset.y - startOffset.y) * t
+                                )
+                            }
+                            scale = targetScale
+                            offset = targetOffset
                         }
                     },
                     onLongPress = { tapOffset ->
                         if (boxSize.width > 0 && boxSize.height > 0) {
                             val localUnscaled = toUnscaledOffset(tapOffset)
-                            if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
+                            if (usingScanImage) {
                                 val intr = activePainter?.intrinsicSize ?: Size.Unspecified
                                 val fitted = computeFittedPageRect(
                                     containerWidth = boxSize.width.toFloat(),
@@ -1299,6 +1372,7 @@ private fun MushafPageCard(
                         val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
                         if (pointerCount >= 2 || scale > 1.02f) {
+                            zoomAnimJob?.cancel()
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
                             val newScale = (scale * zoomChange).coerceIn(1f, 4f)
@@ -1331,7 +1405,7 @@ private fun MushafPageCard(
                     translationY = offset.y
                 }
         ) {
-            if (script == ArabicScript.UTHMANI || usingScriptHdPng) {
+            if (usingScanImage) {
                 if (activePainter == null || activePainter.state is AsyncImagePainter.State.Error) {
                     Column(
                         modifier = Modifier
@@ -1403,6 +1477,27 @@ private fun MushafPageCard(
                             .background(NightOverlayColor)
                     )
                 }
+            } else if (script == ArabicScript.INDOPAK && indoPakLoading) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.loading_indopak_page,
+                            IndoPakPageCatalog.juzForPage(page),
+                            page
+                        ),
+                        style = QuranTypographyTokens.Caption,
+                        color = if (isNight) Color(0xFFBAC2D2) else Color(0xFF475049),
+                        textAlign = TextAlign.Center
+                    )
+                }
             } else {
                 val (pageAyahs, pageScripts) = scriptPageData
                 if (pageAyahs.isEmpty()) {
@@ -1410,18 +1505,39 @@ private fun MushafPageCard(
                         CircularProgressIndicator(strokeWidth = 2.dp)
                     }
                 } else {
-                    VectorScriptMushafPage(
-                        page = page,
-                        script = script,
-                        ayahs = pageAyahs,
-                        scriptTexts = pageScripts,
-                        allSurahs = allSurahs,
-                        highlightedAyahGlobal = highlightedAyahGlobal,
-                        isNight = isNight,
-                        isArabicUi = isArabicUi,
-                        hitTester = hitTester,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        VectorScriptMushafPage(
+                            page = page,
+                            script = script,
+                            ayahs = pageAyahs,
+                            scriptTexts = pageScripts,
+                            allSurahs = allSurahs,
+                            highlightedAyahGlobal = highlightedAyahGlobal,
+                            isNight = isNight,
+                            isArabicUi = isArabicUi,
+                            hitTester = hitTester,
+                            isZoomed = isZoomed,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (script == ArabicScript.INDOPAK && indoPakFailed) {
+                            Surface(
+                                onClick = { retryTick++ },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isNight) Color(0xDD1F2633) else Color(0xEEFFFFFF),
+                                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_retry),
+                                    style = QuranTypographyTokens.Caption,
+                                    color = if (isNight) Color.White else Color(0xFF164A32),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1474,13 +1590,15 @@ private fun TextModeReaderContent(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 780.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .clickable(onClick = onTapBackground)
             .testTag("text_reader_list"),
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = 84.dp,
-            bottom = 104.dp
+            top = 68.dp,
+            bottom = 116.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

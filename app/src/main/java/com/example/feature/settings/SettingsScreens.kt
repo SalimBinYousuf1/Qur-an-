@@ -290,12 +290,12 @@ fun SettingsScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(
                                 when {
-                                    colors.isAtmospheric || colors.isClassic -> colors.chip
-                                    else -> neumorphicRecessedColor(colors)
+                                    colors.isNeumorphic -> neumorphicRecessedColor(colors)
+                                    else -> colors.chip
                                 }
                             )
                             .then(
-                                if (!colors.isAtmospheric && !colors.isClassic) {
+                                if (colors.isNeumorphic) {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 18.dp,
                                         isDark = colors.isDark,
@@ -363,7 +363,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .then(
-                                    if (!colors.isAtmospheric && !colors.isClassic) {
+                                    if (colors.isNeumorphic) {
                                         Modifier.neumorphicExtruded(
                                             cornerRadius = 28.dp,
                                             isDark = colors.isDark,
@@ -381,8 +381,8 @@ fun SettingsScreen(
                                 border = when {
                                     colors.isRainGlass -> BorderStroke(0.75.dp, Color(0x528BB8F0))
                                     colors.isDayNight -> BorderStroke(0.75.dp, colors.divider)
-                                    colors.isClassic -> BorderStroke(0.75.dp, colors.divider)
-                                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                                    colors.isNeumorphic -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                                    else -> BorderStroke(0.75.dp, colors.divider)
                                 },
                                 modifier = Modifier.fillMaxSize()
                             ) {

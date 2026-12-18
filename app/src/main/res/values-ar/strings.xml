@@ -13,6 +13,7 @@
     <string name="tab_more">المزيد</string>
 
     <string name="welcome_title">مرحباً</string>
+    <string name="splash_start_reading">ابدأ القراءة</string>
     <string name="welcome_subtitle">هدانا الله إلى الصراط المستقيم.</string>
     <string name="welcome_arabic">أَهْلًا وَسَهْلًا</string>
     <string name="welcome_language">اللغة</string>
@@ -52,9 +53,13 @@
     <string name="seg_page">صفحة</string>
     <string name="go_to_page_hint">الانتقال إلى صفحة (1 إلى 604)</string>
     <string name="go_to_page_invalid">أدخل رقم صفحة من 1 إلى 604.</string>
+    <string name="go_to_page_hint_range">الانتقال إلى صفحة (1 إلى %1$d)</string>
+    <string name="go_to_page_invalid_range">أدخل رقم صفحة من 1 إلى %1$d.</string>
 
     <string name="page_of_604">صفحة %1$d من 604 • الجزء %2$d</string>
+    <string name="page_of_total">صفحة %1$d من %2$d • الجزء %3$d</string>
     <string name="page_juz_short">صفحة %1$d • الجزء %2$d</string>
+    <string name="loading_indopak_page">جارٍ تحميل مصحف الـ ١٣ سطراً — الجزء %1$d (صفحة %2$d)…</string>
     <string name="surah_meta">%1$d آية • %2$s</string>
     <string name="meccan">مكية</string>
     <string name="medinan">مدنية</string>
@@ -258,4 +263,10 @@
     <string name="developed_by_text">تطوير : Salim Bin Yousuf</string>
     <string name="setting_developer">المطوّر</string>
     <string name="developer_name">Salim Bin Yousuf</string>
+    <string name="live_translation_title">الترجمة المباشرة</string>
+    <string name="change_language">جميع اللغات</string>
+    <string name="translation_empty_hint">حزمة هذه الترجمة غير منزّلة بعد. افتح جميع اللغات لتنزيلها للقراءة دون اتصال.</string>
+    <string name="translation_language_label">لغة الترجمة</string>
+    <string name="translation_page_label">صفحة %1$d</string>
+    <string name="tafsir_page_ayahs_label">آيات الصفحة</string>
 </resources>

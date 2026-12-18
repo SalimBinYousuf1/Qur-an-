@@ -20,6 +20,11 @@ data class AyahWithTranslation(
     val translationText: String?
 )
 
+data class BuiltInTranslationPair(
+    val ayahGlobalIndex: Int,
+    val text: String
+)
+
 data class SearchHit(
     val globalIndex: Int,
     val surahId: Int,
@@ -81,6 +86,9 @@ interface AyahDao {
 
     @Query("SELECT text FROM translation_ayah WHERE translationId = :translationId AND ayahGlobalIndex = :globalIndex LIMIT 1")
     suspend fun getTranslationForAyah(translationId: String, globalIndex: Int): String?
+
+    @Query("SELECT ayahGlobalIndex, text FROM translation_ayah WHERE translationId = :translationId AND ayahGlobalIndex IN (:globalIndices)")
+    suspend fun getTranslationsForIndices(translationId: String, globalIndices: List<Int>): List<BuiltInTranslationPair>
 
     @Query("SELECT * FROM ayah_box WHERE page = :page ORDER BY id ASC")
     suspend fun getBoxesForPage(page: Int): List<AyahBoxEntity>

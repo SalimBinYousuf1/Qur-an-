@@ -161,7 +161,8 @@ private fun MoreMenuRow(
             accentColor = colors.primary,
             size = 34.dp,
             phaseOffsetMs = phaseOffsetMs,
-            showBoundaryRing = true
+            showBoundaryRing = true,
+            sessionKey = "more_row_${kind.name}"
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(

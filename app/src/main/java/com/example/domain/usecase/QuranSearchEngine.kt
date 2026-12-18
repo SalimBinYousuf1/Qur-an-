@@ -527,12 +527,12 @@ object QuranSearchEngine {
         return prev[b.length]
     }
 
-    fun analyze(rawQuery: String, surahs: List<SurahEntity>): QueryAnalysis {
+    fun analyze(rawQuery: String, surahs: List<SurahEntity>, maxPage: Int = 604): QueryAnalysis {
         val cleaned = toLatinDigits(rawQuery).trim()
         val lower = cleaned.lowercase()
         val hasArabic = containsArabicScript(cleaned)
 
-        val pageJump = parsePageJump(lower)
+        val pageJump = parsePageJump(lower, maxPage)
         val juzJump = parseJuzJump(lower)
         val referenceWithEnd = parseVerseReferenceWithRange(cleaned, surahs)
         val reference = referenceWithEnd?.let { it.first to it.second }
@@ -614,7 +614,8 @@ object QuranSearchEngine {
             isSajdah = isSajdah,
             surahMatches = surahMatches,
             curatedVerses = allCurated,
-            matchedTopics = matchedTopics
+            matchedTopics = matchedTopics,
+            maxPage = maxPage
         )
 
         return QueryAnalysis(
@@ -636,11 +637,11 @@ object QuranSearchEngine {
         )
     }
 
-    private fun parsePageJump(lower: String): Int? {
+    private fun parsePageJump(lower: String, maxPage: Int = 604): Int? {
         val m = Regex("^(?:page|pg|p\\.?|safha|صفحة|صفحہ)\\s*(\\d{1,3})$").matchEntire(lower)
         if (m != null) {
             val n = m.groupValues[1].toIntOrNull() ?: return null
-            if (n in 1..604) return n
+            if (n in 1..maxPage) return n
         }
         return null
     }
@@ -919,7 +920,8 @@ object QuranSearchEngine {
         isSajdah: Boolean,
         surahMatches: List<SurahMatch>,
         curatedVerses: List<CuratedVerse>,
-        matchedTopics: List<TopicEntry>
+        matchedTopics: List<TopicEntry>,
+        maxPage: Int = 604
     ): List<SearchSuggestion> {
         val out = mutableListOf<SearchSuggestion>()
 
@@ -975,16 +977,16 @@ object QuranSearchEngine {
             out += SearchSuggestion(
                 id = "page_$pageJump",
                 title = "Open Page $pageJump",
-                subtitle = "Jump straight to Mushaf page $pageJump",
+                subtitle = "Jump straight to Mushaf page $pageJump of $maxPage",
                 kind = SuggestionKind.PAGE,
                 directPage = pageJump
             )
         } else if (standaloneInt != null && standaloneInt > 0) {
-            if (standaloneInt in 1..604) {
+            if (standaloneInt in 1..maxPage) {
                 out += SearchSuggestion(
                     id = "page_$standaloneInt",
                     title = "Page $standaloneInt",
-                    subtitle = "Jump to Mushaf page $standaloneInt of 604",
+                    subtitle = "Jump to Mushaf page $standaloneInt of $maxPage",
                     kind = SuggestionKind.PAGE,
                     directPage = standaloneInt
                 )

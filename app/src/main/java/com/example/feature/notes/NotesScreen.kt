@@ -182,17 +182,17 @@ fun NotesScreen(
                             .fillMaxWidth()
                             .weight(1f)
                             .clip(RoundedCornerShape(22.dp))
-                            .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                            .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
                             .then(
-                                if (colors.isAtmospheric || colors.isClassic) {
-                                    Modifier
-                                } else {
+                                if (colors.isNeumorphic) {
                                     Modifier.neumorphicInset(
                                         cornerRadius = 22.dp,
                                         isDark = colors.isDark,
                                         offset = 3.5.dp,
                                         blurRadius = 6.dp
                                     )
+                                } else {
+                                    Modifier
                                 }
                             )
                     ) {

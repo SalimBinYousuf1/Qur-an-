@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Realistic Open Book — Page Turn</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  :root {
+    --desk-bg-1: #2a241f;
+    --desk-bg-2: #171310;
+    --ui-bg: rgba(20, 17, 14, 0.72);
+    --ui-border: rgba(255, 240, 215, 0.14);
+    --ui-text: #efe5d4;
+    --ui-muted: #b5a690;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 42%, #3a3028 0%, #241e19 52%, #13100d 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ui-text);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    cursor: default;
+  }
+
+  .hud {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: 999px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    z-index: 10;
+  }
+
+  .hud button {
+    appearance: none;
+    border: 1px solid rgba(255, 240, 215, 0.12);
+    background: rgba(255, 244, 224, 0.08);
+    color: var(--ui-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+  }
+
+  .hud button:hover:not(:disabled) {
+    background: rgba(255, 244, 224, 0.18);
+  }
+
+  .hud button:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .hud button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .hud .spread-label {
+    font-size: 12px;
+    color: var(--ui-muted);
+    min-width: 78px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hud .sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 240, 215, 0.14);
+  }
+
+  .hint {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    color: rgba(239, 229, 212, 0.68);
+    letter-spacing: 0.03em;
+    pointer-events: none;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+
+<div class="hint">Drag any page corner or edge · Click outer edges · Arrow keys</div>
+
+<div class="hud">
+  <button id="prevBtn" type="button">← Prev</button>
+  <span class="spread-label" id="spreadLabel">Pages 1 – 2</span>
+  <button id="nextBtn" type="button">Next →</button>
+  <span class="sep"></span>
+  <button id="soundBtn" type="button" title="Toggle paper sound">Sound: On</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const spreadLabel = document.getElementById('spreadLabel');
+  const soundBtn = document.getElementById('soundBtn');
+
+  // --- Audio Engine (Synthesized realistic paper rustle) ---
+  let audioCtx = null;
+  let soundEnabled = true;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playPaperTurnSound(durationSec = 0.42, intensity = 0.55) {
+    if (!soundEnabled) return;
+    ensureAudio();
+    if (!audioCtx) return;
+
+    const now = audioCtx.currentTime;
+    const sampleRate = audioCtx.sampleRate;
+    const length = Math.max(1, Math.floor(sampleRate * durationSec));
+    const buffer = audioCtx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Filtered pink-ish paper grain noise
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99 * b0 + white * 0.08;
+      b1 = 0.92 * b1 + white * 0.14;
+      b2 = 0.60 * b2 + white * 0.22;
+      const t = i / length;
+      // Soft swell envelope like a sheet lifting, sweeping, and settling
+      const env = Math.sin(Math.PI * Math.pow(t, 0.85)) * (0.65 + 0.35 * Math.sin(t * Math.PI * 3.1));
+      data[i] = (b0 + b1 + b2) * env * 0.55;
+    }
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+
+    const bandpass = audioCtx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(1450, now);
+    bandpass.frequency.exponentialRampToValueAtTime(2600, now + durationSec * 0.42);
+    bandpass.frequency.exponentialRampToValueAtTime(980, now + durationSec);
+    bandpass.Q.setValueAtTime(0.85, now);
+
+    const highpass = audioCtx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.setValueAtTime(420, now);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * intensity, now + durationSec * 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+
+    src.connect(highpass);
+    highpass.connect(bandpass);
+    bandpass.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(now);
+  }
+
+  soundBtn.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    soundBtn.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
+    if (soundEnabled) {
+      ensureAudio();
+      playPaperTurnSound(0.22, 0.35);
+    }
+  });
+
+  // --- Book Content (10 rich literary pages = 5 spreads) ---
+  const PAGES = [
+    {
+      running: 'ON LIGHT & PAPER',
+      folio: 1,
+      chapter: 'CHAPTER I',
+      title: 'The Quiet Weight\nof Morning',
+      dropCap: 'I',
+      paragraphs: [
+        'n the hour before the shutters open, a room keeps its own weather. Dust holds still above the writing table, and the cedar shelf gives back the faint, resinous warmth of the afternoon before. Every object waits without impatience for its shadow to return.',
+        'When light finally arrives across the linen cover of an open volume, it does not fall evenly. It climbs the gentle arch of the left leaf, dips steeply into the stitched valley of the spine, and spills out again across the cream grain of the right.',
+        'People speak of reading as a private silence, yet paper is never entirely mute. Turn a single sheet slowly and you hear the soft friction of cotton fibers parting from their neighbours—a sound too quiet for a crowded street, and too honest to imitate.'
+      ],
+      ornament: '✦'
+    },
+    {
+      running: 'CHAPTER I',
+      folio: 2,
+      paragraphs: [
+        'Across the margin, a thin band of sunlight moves no faster than the hand of a pocket watch. The eye follows the printed lines without hurry, aware of the faint impression left by metal type pressed into damp paper.',
+        'In older books, the edges are never quite identical. A millimetre of deckle catches the warm side-light; the corners soften where thumbs have rested during long winter evenings. These small asymmetries give a page its living geometry.',
+        'To hold a book flat is impossible without breaking its back. Left to itself, every leaf rises in a subtle natural curve from the binding, asking to be guided rather than forced when it crosses to the other side.'
+      ],
+      quote: '“Good paper remembers the hand that turns it, and answers the light with warmth rather than glare.”',
+      attribution: '— Notebook of the Bookbinder'
+    },
+    {
+      running: 'ON LIGHT & PAPER',
+      folio: 3,
+      chapter: 'CHAPTER II',
+      title: 'Margins, Ink &\nPatience',
+      dropCap: 'A',
+      paragraphs: [
+        'wide margin is not empty space. It is the breathing room that lets a sentence stand upright without crowding its neighbours. Printers knew this long before anyone spoke of minimalism: the eye needs a quiet shore to rest on between lines.',
+        'The blackest ink is never truly harsh on warm stock. Instead, the fibers soften every serif into something organic, drinking in just enough pigment that the letters feel woven into the sheet rather than pasted upon its skin.',
+        'Where the page bends near the center crease, the typography narrows by perspective and gathers a gentle blue-grey shadow from the opposing leaf.'
+      ],
+      ornament: '❦'
+    },
+    {
+      running: 'CHAPTER II',
+      folio: 4,
+      paragraphs: [
+        'On a wooden desk stained by years of tea and walnut oil, the open spread acts like a small landscape. Two white hills slope inward toward a narrow valley marked by a woven silk ribbon.',
+        'If you lift the lower-right corner just a few millimetres, the curvature changes immediately. The fold line does not stay rigid; it travels smoothly across the paper like a wave on cloth, always tethered to the spine along the inner edge.',
+        'As the leaf crosses the center line, the shadow it casts onto the page beneath softens and widens, before shrinking once more as the paper settles flat onto the left stack.'
+      ],
+      quote: '“A curve drawn by gravity and stiff paper always feels more truthful than a hinge drawn with a ruler.”'
+    },
+    {
+      running: 'ON LIGHT & PAPER',
+      folio: 5,
+      chapter: 'CHAPTER III',
+      title: 'Notes from the\nBindery',
+      dropCap: 'S',
+      paragraphs: [
+        'ewn signatures are built to endure decades of folding. Each section of sixteen pages is pressed flat, pierced along the center fold with an awl, and bound together with waxed linen thread.',
+        'Because the paper grain runs parallel to the spine, each leaf flexes effortlessly left to right without cracking or fighting the reader’s fingers. Turn a sheet against the grain and it immediately protests with a stiff ridge.',
+        'That hidden engineering is why an ordinary book feels effortless in the hands. You never think about the tension of the thread or the camber of the boards—you simply move from one thought to the next.'
+      ],
+      ornament: '❖'
+    },
+    {
+      running: 'CHAPTER III',
+      folio: 6,
+      paragraphs: [
+        'The outer boards extend just a few millimetres beyond the trimmed paper block, forming the squares. Those narrow overhangs guard the fragile page corners from dust and accidental knocks on the table.',
+        'Along the right-hand edge, the remaining unread leaves form a stepped terrace of pale ivory layers. With every turn, one thin slice of light migrates silently to the left stack.',
+        'Even after the last line is read, the book retains the faint memory of the pages you lingered on longest, opening back to them with the slightest nudge of your thumb.'
+      ],
+      quote: '“Craft hides itself in the places where the fingers never hesitate.”',
+      attribution: '— Studio Notes, December'
+    },
+    {
+      running: 'ON LIGHT & PAPER',
+      folio: 7,
+      chapter: 'CHAPTER IV',
+      title: 'Evening on the\nTable',
+      dropCap: 'B',
+      paragraphs: [
+        'y dusk, the lamp replaces the window. The illumination shifts toward amber, deepening the cream of the paper and turning the shadows inside the gutter velvety and dark.',
+        'A subtle sheen moves across the matte surface whenever a sheet rises into the light. Not a mirror reflection—never glossy—just the soft scatter of tungsten across thousands of tiny cotton ridges.',
+        'The silk ribbon rests across the center fold, trailing a curved shadow beneath the bottom edge of the paper block onto the dark wood desk.'
+      ],
+      ornament: '✦'
+    },
+    {
+      running: 'CHAPTER IV',
+      folio: 8,
+      paragraphs: [
+        'When the final turn completes, the paper settles with a barely audible whisper against the stack beneath it. There is no bounce, no mechanical snap—only the calm deceleration of air cushioning the sheet down.',
+        'That brief cushion of air is what separates real paper from a rigid card. As the edge nears the surface, resistance increases slightly, easing the corner home.',
+        'Close the cover gently, and the whole landscape folds back into a single quiet rectangle of cloth, ink, and remembered light.'
+      ],
+      quote: '“Nothing truly digital ever quite replaces the feeling of turning past the halfway mark.”'
+    }
+  ];
+
+  // --- Geometry & Layout State ---
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
+
+  // Book dimensions in CSS px
+  let bookX = 0; // spine X
+  let bookY = 0; // top Y of pages
+  let pageW = 360;
+  let pageH = 490;
+
+  // Pre-rendered offscreen page canvases
+  const PAGE_TEX_W = 900;
+  const PAGE_TEX_H = 1225;
+  let pageCanvases = [];
+
+  // Spread index: 0 means showing pages [0, 1], 1 means [2, 3], etc.
+  // Total spreads = PAGES.length / 2
+  const totalSpreads = Math.floor(PAGES.length / 2);
+  let currentSpread = 0;
+
+  // Active turn state
+  // turning: null or {
+  //   dir: 'next' | 'prev',
+  //   progress: 0..1 (where 0 = flat on start side, 1 = flat on dest side),
+  //   cornerY: 0..1 (0 = top edge, 1 = bottom edge, affects realistic peel angle),
+  //   pointerX, pointerY,
+  //   isDragging: bool,
+  //   animating: bool,
+  //   targetProgress: 0 | 1,
+  //   velocity: number,
+  //   startX, startY,
+  //   frontPageIdx, backPageIdx,
+  //   underLeftIdx, underRightIdx
+  // }
+  let turning = null;
+
+  // Hover peek state
+  let hoverCorner = null; // { side: 'right' | 'left', yNorm: 0..1, amount: 0..1 }
+  let pointerPos = { x: -999, y: -999, inside: false };
+
+  // Desk wood grain canvas
+  let deskCanvas = document.createElement('canvas');
+
+  // --- Generate Realistic Paper Grain & Page Textures ---
+  function createPaperNoisePattern(w, h, seedOffset) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext('2d');
+    const img = g.createImageData(256, 256);
+    const d = img.data;
+    let s = 1337 + seedOffset * 97;
+    const rand = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+    for (let i = 0; i < d.length; i += 4) {
+      const n = rand();
+      const v = n > 0.5 ? 255 : 195;
+      const a = Math.floor(Math.abs(n - 0.5) * 16);
+      d[i] = v;
+      d[i + 1] = v - 6;
+      d[i + 2] = v - 16;
+      d[i + 3] = a;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  function wrapText(g, text, maxWidth) {
+    const words = text.split(' ');
+    const lines = [];
+    let line = '';
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? line + ' ' + words[i] : words[i];
+      if (g.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = words[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function renderPageTexture(pageData, index) {
+    const c = document.createElement('canvas');
+    c.width = PAGE_TEX_W;
+    c.height = PAGE_TEX_H;
+    const g = c.getContext('2d');
+    const isLeft = index % 2 === 1;
+
+    // Warm archival cotton paper base
+    const baseGrad = g.createLinearGradient(0, 0, PAGE_TEX_W, PAGE_TEX_H);
+    if (isLeft) {
+      baseGrad.addColorStop(0, '#f3ecdd');
+      baseGrad.addColorStop(0.65, '#f7f1e3');
+      baseGrad.addColorStop(1, '#ede3cf');
+    } else {
+      baseGrad.addColorStop(0, '#ede3cf');
+      baseGrad.addColorStop(0.35, '#f7f1e3');
+      baseGrad.addColorStop(1, '#f2ead9');
+    }
+    g.fillStyle = baseGrad;
+    g.fillRect(0, 0, PAGE_TEX_W, PAGE_TEX_H);
+
+    // Subtle paper grain overlay
+    const grain = createPaperNoisePattern(256, 256, index + 1);
+    const pat = g.createPattern(grain, 'repeat');
+    if (pat) {
+      g.fillStyle = pat;
+      g.fillRect(0, 0, PAGE_TEX_W, PAGE_TEX_H);
+    }
+
+    // Very faint deckle border shading on outer edge
+    const edgeGrad = isLeft
+      ? g.createLinearGradient(0, 0, 26, 0)
+      : g.createLinearGradient(PAGE_TEX_W, 0, PAGE_TEX_W - 26, 0);
+    edgeGrad.addColorStop(0, 'rgba(110, 88, 60, 0.14)');
+    edgeGrad.addColorStop(1, 'rgba(110, 88, 60, 0)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(0, 0, PAGE_TEX_W, PAGE_TEX_H);
+
+    // Margins (generous classical book proportions)
+    const innerM = 112;
+    const outerM = 96;
+    const leftM = isLeft ? outerM : innerM;
+    const rightM = isLeft ? innerM : outerM;
+    const contentW = PAGE_TEX_W - leftM - rightM;
+
+    // Running header
+    g.fillStyle = 'rgba(72, 60, 48, 0.56)';
+    g.font = '500 20px Georgia, "Times New Roman", serif';
+    g.textBaseline = 'alphabetic';
+    if (isLeft) {
+      g.textAlign = 'left';
+      g.fillText(String(pageData.folio), leftM, 92);
+      g.textAlign = 'center';
+      g.fillText(pageData.running.split('').join(' '), leftM + contentW / 2, 92);
+    } else {
+      g.textAlign = 'center';
+      g.fillText(pageData.running.split('').join(' '), leftM + contentW / 2, 92);
+      g.textAlign = 'right';
+      g.fillText(String(pageData.folio), PAGE_TEX_W - rightM, 92);
+    }
+
+    // Hairline rule under header
+    g.strokeStyle = 'rgba(92, 74, 54, 0.18)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(leftM, 114);
+    g.lineTo(PAGE_TEX_W - rightM, 114);
+    g.stroke();
+
+    let y = 178;
+
+    // Chapter heading + title if present
+    if (pageData.chapter) {
+      g.textAlign = 'center';
+      g.fillStyle = 'rgba(128, 72, 46, 0.85)';
+      g.font = '600 20px Georgia, "Times New Roman", serif';
+      g.fillText(pageData.chapter.split('').join(' '), leftM + contentW / 2, y);
+      y += 66;
+
+      g.fillStyle = '#241e18';
+      g.font = '400 54px Georgia, "Times New Roman", serif';
+      const titleLines = pageData.title.split('\n');
+      for (const tl of titleLines) {
+        g.fillText(tl, leftM + contentW / 2, y);
+        y += 66;
+      }
+
+      if (pageData.ornament) {
+        y += 8;
+        g.fillStyle = 'rgba(128, 72, 46, 0.55)';
+        g.font = '26px Georgia, serif';
+        g.fillText(pageData.ornament, leftM + contentW / 2, y);
+      }
+      y += 64;
+    } else {
+      y = 192;
+    }
+
+    // Body text
+    g.textAlign = 'left';
+    const bodyFont = '400 31px Georgia, "Times New Roman", serif';
+    const lineHeight = 52;
+    g.font = bodyFont;
+    g.fillStyle = '#2c241d';
+
+    pageData.paragraphs.forEach((para, pIdx) => {
+      if (pIdx === 0 && pageData.dropCap) {
+        // Classic drop cap
+        g.save();
+        g.font = '400 132px Georgia, "Times New Roman", serif';
+        g.fillStyle = '#6f3220';
+        g.fillText(pageData.dropCap, leftM, y + 72);
+        const capW = g.measureText(pageData.dropCap).width + 18;
+        g.restore();
+
+        g.font = bodyFont;
+        g.fillStyle = '#2c241d';
+        const words = para.split(' ');
+        let line = '';
+        let lineIdx = 0;
+        for (let i = 0; i < words.length; i++) {
+          const maxW = lineIdx < 2 ? contentW - capW : contentW;
+          const xStart = lineIdx < 2 ? leftM + capW : leftM;
+          const test = line ? line + ' ' + words[i] : words[i];
+          if (g.measureText(test).width > maxW && line) {
+            g.fillText(line, xStart, y);
+            y += lineHeight;
+            lineIdx++;
+            line = words[i];
+          } else {
+            line = test;
+          }
+        }
+        if (line) {
+          const xStart = lineIdx < 2 ? leftM + capW : leftM;
+          g.fillText(line, xStart, y);
+          y += lineHeight;
+        }
+      } else {
+        const indent = pIdx === 0 ? 0 : 42;
+        const words = para.split(' ');
+        let line = '';
+        let first = true;
+        for (let i = 0; i < words.length; i++) {
+          const maxW = first ? contentW - indent : contentW;
+          const xStart = first ? leftM + indent : leftM;
+          const test = line ? line + ' ' + words[i] : words[i];
+          if (g.measureText(test).width > maxW && line) {
+            g.fillText(line, xStart, y);
+            y += lineHeight;
+            first = false;
+            line = words[i];
+          } else {
+            line = test;
+          }
+        }
+        if (line) {
+          const xStart = first ? leftM + indent : leftM;
+          g.fillText(line, xStart, y);
+          y += lineHeight;
+        }
+      }
+      y += 24;
+    });
+
+    // Pull quote if present
+    if (pageData.quote && y < PAGE_TEX_H - 220) {
+      y += 18;
+      g.strokeStyle = 'rgba(128, 72, 46, 0.35)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(leftM + 18, y - 22);
+      g.lineTo(leftM + 18, y + 84);
+      g.stroke();
+
+      g.font = 'italic 400 28px Georgia, "Times New Roman", serif';
+      g.fillStyle = '#47392d';
+      const qLines = wrapText(g, pageData.quote, contentW - 56);
+      for (const ql of qLines) {
+        g.fillText(ql, leftM + 42, y);
+        y += 44;
+      }
+      if (pageData.attribution) {
+        y += 6;
+        g.font = '400 21px Georgia, "Times New Roman", serif';
+        g.fillStyle = 'rgba(72, 60, 48, 0.65)';
+        g.fillText(pageData.attribution, leftM + 42, y);
+      }
+    }
+
+    // Subtle footer flourish
+    g.strokeStyle = 'rgba(92, 74, 54, 0.14)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(leftM + contentW * 0.38, PAGE_TEX_H - 78);
+    g.lineTo(leftM + contentW * 0.62, PAGE_TEX_H - 78);
+    g.stroke();
+
+    return c;
+  }
+
+  function buildAllPages() {
+    pageCanvases = PAGES.map((p, idx) => renderPageTexture(p, idx));
+  }
+
+  function buildDeskTexture() {
+    deskCanvas.width = Math.max(1, Math.floor(viewW));
+    deskCanvas.height = Math.max(1, Math.floor(viewH));
+    const g = deskCanvas.getContext('2d');
+
+    // Warm dark walnut desk vignette
+    const bg = g.createRadialGradient(viewW * 0.5, viewH * 0.44, Math.min(viewW, viewH) * 0.1, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.78);
+    bg.addColorStop(0, '#44352a');
+    bg.addColorStop(0.45, '#2b211a');
+    bg.addColorStop(1, '#120e0b');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, viewW, viewH);
+
+    // Subtle horizontal wood grain streaks
+    g.save();
+    for (let i = 0; i < 160; i++) {
+      const y = Math.random() * viewH;
+      const alpha = 0.015 + Math.random() * 0.032;
+      g.strokeStyle = Math.random() > 0.45 ? `rgba(18, 12, 8, ${alpha})` : `rgba(130, 96, 68, ${alpha * 0.75})`;
+      g.lineWidth = 0.8 + Math.random() * 2.2;
+      g.beginPath();
+      g.moveTo(0, y);
+      const wave = (Math.random() - 0.5) * 18;
+      g.bezierCurveTo(viewW * 0.33, y + wave, viewW * 0.66, y - wave, viewW, y + (Math.random() - 0.5) * 10);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.floor(viewW * dpr);
+    canvas.height = Math.floor(viewH * dpr);
+    canvas.style.width = viewW + 'px';
+    canvas.style.height = viewH + 'px';
+
+    // Responsive book dimensions preserving classic ~0.735 page ratio
+    const maxBookW = viewW * 0.86;
+    const maxBookH = viewH * 0.76;
+    const ratio = PAGE_TEX_W / PAGE_TEX_H;
+    pageH = Math.min(maxBookH, (maxBookW / 2) / ratio);
+    pageW = pageH * ratio;
+    bookX = viewW / 2;
+    bookY = (viewH - pageH) / 2 - 8;
+
+    buildDeskTexture();
+  }
+
+  function updateHUD() {
+    const p1 = currentSpread * 2 + 1;
+    const p2 = p1 + 1;
+    spreadLabel.textContent = `Pages ${p1} – ${p2}`;
+    prevBtn.disabled = currentSpread <= 0;
+    nextBtn.disabled = currentSpread >= totalSpreads - 1;
+  }
+
+  // --- Hardcover, Stack Edges & Ribbon ---
+  function drawBookShell() {
+    const padX = Math.max(12, pageW * 0.036);
+    const padY = Math.max(10, pageH * 0.025);
+    const leftEdge = bookX - pageW - padX;
+    const rightEdge = bookX + pageW + padX;
+    const topEdge = bookY - padY;
+    const bottomEdge = bookY + pageH + padY;
+
+    // Soft deep ambient desk shadow under entire book
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = Math.max(32, pageW * 0.12);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(14, pageH * 0.038);
+    ctx.fillStyle = '#2b1f19';
+    roundRect(ctx, leftEdge, topEdge, rightEdge - leftEdge, bottomEdge - topEdge, 6);
+    ctx.fill();
+    ctx.restore();
+
+    // Hardcover cloth/leather board with subtle bevel
+    const coverGrad = ctx.createLinearGradient(leftEdge, topEdge, rightEdge, bottomEdge);
+    coverGrad.addColorStop(0, '#3a241c');
+    coverGrad.addColorStop(0.5, '#2b1a14');
+    coverGrad.addColorStop(1, '#20130e');
+    ctx.fillStyle = coverGrad;
+    roundRect(ctx, leftEdge, topEdge, rightEdge - leftEdge, bottomEdge - topEdge, 6);
+    ctx.fill();
+
+    // Subtle brass/tan corner trim border highlight
+    ctx.strokeStyle = 'rgba(218, 185, 138, 0.16)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, leftEdge + 2, topEdge + 2, rightEdge - leftEdge - 4, bottomEdge - topEdge - 4, 5);
+    ctx.stroke();
+
+    // Stacked paper block edges (left & right thickness shifts with spread)
+    const maxStack = Math.max(9, pageW * 0.034);
+    const leftRatio = (currentSpread + 0.35) / totalSpreads;
+    const rightRatio = (totalSpreads - currentSpread - 0.15) / totalSpreads;
+    const leftThick = Math.max(3, maxStack * leftRatio);
+    const rightThick = Math.max(3, maxStack * rightRatio);
+
+    // Left stack edge
+    const lGrad = ctx.createLinearGradient(bookX - pageW - leftThick, 0, bookX - pageW, 0);
+    lGrad.addColorStop(0, '#c8bca6');
+    lGrad.addColorStop(0.55, '#e2d8c5');
+    lGrad.addColorStop(1, '#cfc2aa');
+    ctx.fillStyle = lGrad;
+    ctx.fillRect(bookX - pageW - leftThick, bookY + 2, leftThick, pageH - 4);
+
+    // Right stack edge
+    const rGrad = ctx.createLinearGradient(bookX + pageW, 0, bookX + pageW + rightThick, 0);
+    rGrad.addColorStop(0, '#cfc2aa');
+    rGrad.addColorStop(0.45, '#e2d8c5');
+    rGrad.addColorStop(1, '#c8bca6');
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(bookX + pageW, bookY + 2, rightThick, pageH - 4);
+
+    // Fine horizontal sheet striations on stack edges
+    ctx.fillStyle = 'rgba(92, 74, 52, 0.16)';
+    for (let x = 2; x < leftThick - 1; x += 2) {
+      ctx.fillRect(bookX - pageW - x, bookY + 3, 0.8, pageH - 6);
+    }
+    for (let x = 2; x < rightThick - 1; x += 2) {
+      ctx.fillRect(bookX + pageW + x, bookY + 3, 0.8, pageH - 6);
+    }
+
+    // Bottom paper block thickness shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(bookX - pageW - leftThick, bookY + pageH, pageW * 2 + leftThick + rightThick, 3.5);
+  }
+
+  function drawRibbon() {
+    // Silk burgundy ribbon bookmark peeking out bottom of spine
+    const rx = bookX - 3;
+    const ry = bookY + pageH - 4;
+    const rw = 10;
+    const rh = Math.max(24, pageH * 0.068);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    const rg = ctx.createLinearGradient(rx, ry, rx + rw, ry);
+    rg.addColorStop(0, '#6e1e24');
+    rg.addColorStop(0.5, '#922a32');
+    rg.addColorStop(1, '#58151a');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + rw, ry);
+    ctx.lineTo(rx + rw + 2, ry + rh);
+    ctx.lineTo(rx + rw * 0.5 + 1, ry + rh - 7);
+    ctx.lineTo(rx + 2, ry + rh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawStaticPage(pageIdx, side) {
+    const tex = pageCanvases[pageIdx];
+    if (!tex) return;
+    const x = side === 'left' ? bookX - pageW : bookX;
+    ctx.drawImage(tex, x, bookY, pageW, pageH);
+
+    // Subtle natural gutter curve shadow near spine
+    const gutterW = pageW * 0.19;
+    const gg = side === 'left'
+      ? ctx.createLinearGradient(bookX - gutterW, 0, bookX, 0)
+      : ctx.createLinearGradient(bookX, 0, bookX + gutterW, 0);
+    if (side === 'left') {
+      gg.addColorStop(0, 'rgba(30, 22, 14, 0)');
+      gg.addColorStop(0.62, 'rgba(30, 22, 14, 0.06)');
+      gg.addColorStop(0.92, 'rgba(20, 14, 8, 0.24)');
+      gg.addColorStop(1, 'rgba(12, 8, 4, 0.42)');
+    } else {
+      gg.addColorStop(0, 'rgba(12, 8, 4, 0.42)');
+      gg.addColorStop(0.08, 'rgba(20, 14, 8, 0.24)');
+      gg.addColorStop(0.38, 'rgba(30, 22, 14, 0.06)');
+      gg.addColorStop(1, 'rgba(30, 22, 14, 0)');
+    }
+    ctx.fillStyle = gg;
+    ctx.fillRect(side === 'left' ? bookX - gutterW : bookX, bookY, gutterW, pageH);
+
+    // Subtle curved arch highlight across page belly
+    const archW = pageW * 0.65;
+    const ag = side === 'left'
+      ? ctx.createLinearGradient(bookX - pageW, 0, bookX - pageW * 0.15, 0)
+      : ctx.createLinearGradient(bookX + pageW * 0.15, 0, bookX + pageW, 0);
+    ag.addColorStop(0, 'rgba(255, 250, 240, 0.0)');
+    ag.addColorStop(0.45, 'rgba(255, 250, 240, 0.08)');
+    ag.addColorStop(1, 'rgba(255, 250, 240, 0.0)');
+    ctx.fillStyle = ag;
+    ctx.fillRect(side === 'left' ? bookX - pageW : bookX + pageW * 0.15, bookY, archW, pageH);
+  }
+
+  // --- Realistic Curved Cylindrical / Folded Sheet Renderer ---
+  // Uses geometric reflection fold line + spine clamp + cylindrical ridge highlight + cast shadows
+  function drawTurningSheet(progress, dir, cornerYNorm, frontPageIdx, backPageIdx) {
+    // Clamp p in (0, 1)
+    const p = Math.max(0.0001, Math.min(0.9999, progress));
+
+    // When dir === 'next', turning page starts on right (x = bookX..bookX+pageW) and folds left to (bookX-pageW..bookX)
+    // Fold line moves from right edge toward left edge.
+    const isNext = dir === 'next';
+    const xStart = isNext ? bookX + pageW : bookX - pageW;
+    const xEnd = isNext ? bookX - pageW : bookX + pageW;
+
+    // Slight realistic tilt based on where the user grabbed vertically
+    const tiltBias = (cornerYNorm - 0.5) * 0.28; // -0.14..0.14
+    // Peak curl tilt happens mid-turn; flattens smoothly at 0 and 1
+    const sinP = Math.sin(p * Math.PI);
+    const tilt = tiltBias * sinP;
+
+    // Effective x-position of the moving outer corner along the horizontal sweep
+    const edgeX = xStart + (xEnd - xStart) * p;
+    // Slight vertical arc as paper lifts above the plane of the book
+    const liftY = -sinP * (pageH * 0.032) * (isNext ? 1 : 1);
+
+    // Build curved strip-sliced cylindrical mesh for genuine bend (not flat triangle flip!)
+    const strips = 42;
+    const frontTex = pageCanvases[frontPageIdx];
+    const backTex = pageCanvases[backPageIdx];
+    if (!frontTex || !backTex) return;
+
+    // Cast shadow onto the underlying spread beneath the lifting leaf
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bookX - pageW, bookY, pageW * 2, pageH);
+    ctx.clip();
+
+    const shadowCenter = edgeX;
+    const shadowSpread = Math.max(18, pageW * 0.34 * sinP);
+    const sg = ctx.createLinearGradient(
+      shadowCenter - shadowSpread, 0,
+      shadowCenter + shadowSpread, 0
+    );
+    sg.addColorStop(0, 'rgba(15, 10, 6, 0)');
+    sg.addColorStop(0.5, `rgba(15, 10, 6, ${0.32 * sinP})`);
+    sg.addColorStop(1, 'rgba(15, 10, 6, 0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(shadowCenter - shadowSpread, bookY, shadowSpread * 2, pageH);
+    ctx.restore();
+
+    // Parametric angle of the turning sheet around the spine (0 = flat right, PI = flat left)
+    const theta = isNext ? p * Math.PI : (1 - p) * Math.PI;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+
+    // Perspective / bend profile along sheet width u in [0, 1] (0 = spine, 1 = outer edge)
+    const bendAmp = Math.sin(theta) * pageW * 0.175;
+    const perspectiveY = pageH * 0.095;
+
+    // Precompute curved column points along the sheet
+    const pts = new Array(strips + 1);
+    for (let i = 0; i <= strips; i++) {
+      const u = i / strips;
+      // Paper curves smoothly near the spine and rolls gently toward the outer edge
+      const curvePhase = Math.pow(u, 1.18);
+      const localAngle = theta - Math.sin(u * Math.PI) * (0.28 * Math.sin(theta));
+      const x = bookX + Math.cos(localAngle) * (u * pageW) + (isNext ? -1 : 1) * Math.sin(u * Math.PI) * bendAmp * 0.25;
+      const z = Math.sin(localAngle) * (u * pageW);
+      const yLift = (z / pageW) * perspectiveY;
+
+      // Top/bottom skew for natural corner-drag peel feel
+      const topSkew = tilt * u * pageH * 0.42;
+      const botSkew = -tilt * u * pageH * 0.36;
+
+      pts[i] = {
+        u,
+        x,
+        yTop: bookY - yLift * (0.55 + Math.max(0, cornerYNorm - 0.5) * 0.35) + topSkew,
+        yBot: bookY + pageH + yLift * (0.48 + Math.max(0, 0.5 - cornerYNorm) * 0.35) + botSkew,
+        z
+      };
+    }
+
+    // Decide which face of each strip faces the viewer (front vs back)
+    const showingFront = isNext ? cosT >= 0 : cosT < 0;
+    const activeTex = showingFront ? frontTex : backTex;
+
+    ctx.save();
+    for (let i = 0; i < strips; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const dx = p1.x - p0.x;
+      if (Math.abs(dx) < 0.05) continue;
+
+      // Source slice on offscreen canvas
+      const srcW = PAGE_TEX_W / strips;
+      const srcX = showingFront
+        ? (isNext ? p0.u * PAGE_TEX_W : PAGE_TEX_W - p1.u * PAGE_TEX_W)
+        : (isNext ? PAGE_TEX_W - p1.u * PAGE_TEX_W : p0.u * PAGE_TEX_W);
+
+      const drawX = Math.min(p0.x, p1.x);
+      const drawW = Math.abs(dx) + 0.9; // +0.9px eliminates sub-pixel seams
+      const drawY = (p0.yTop + p1.yTop) * 0.5;
+      const drawH = ((p0.yBot + p1.yBot) * 0.5) - drawY;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.yTop);
+      ctx.lineTo(p1.x, p1.yTop);
+      ctx.lineTo(p1.x, p1.yBot);
+      ctx.lineTo(p0.x, p0.yBot);
+      ctx.closePath();
+      ctx.clip();
+
+      if ((isNext && !showingFront) || (!isNext && showingFront)) {
+        // Flip horizontal so text reads accurately on the revealed reverse side
+        ctx.translate(drawX + drawW, drawY);
+        ctx.scale(-1, 1);
+        ctx.drawImage(activeTex, srcX, 0, srcW, PAGE_TEX_H, 0, 0, drawW, drawH);
+      } else {
+        ctx.drawImage(activeTex, srcX, 0, srcW, PAGE_TEX_H, drawX, drawY, drawW, drawH);
+      }
+
+      // Realistic cylindrical Lambertian lighting + soft sheen across the bend
+      const slope = (p1.z - p0.z) / Math.max(0.5, Math.abs(dx) + Math.abs(p1.z - p0.z));
+      const normLight = 0.5 + slope * 0.45;
+      const shade = Math.max(0, 1 - normLight);
+
+      if (shade > 0.08) {
+        ctx.fillStyle = `rgba(28, 20, 12, ${shade * 0.34 * sinP})`;
+        ctx.fillRect(drawX - 1, Math.min(p0.yTop, p1.yTop) - 1, drawW + 2, drawH + 4);
+      } else {
+        ctx.fillStyle = `rgba(255, 249, 236, ${(0.18 - shade) * 0.5 * sinP})`;
+        ctx.fillRect(drawX - 1, Math.min(p0.yTop, p1.yTop) - 1, drawW + 2, drawH + 4);
+      }
+
+      // Spine valley shadow on inner edge
+      if (p0.u < 0.22) {
+        const gAlpha = (1 - p0.u / 0.22) * 0.32;
+        ctx.fillStyle = `rgba(18, 12, 6, ${gAlpha})`;
+        ctx.fillRect(drawX - 1, drawY - 1, drawW + 2, drawH + 2);
+      }
+
+      ctx.restore();
+    }
+
+    // Crisp outer paper edge rim highlight (makes sheet thickness feel tangible)
+    const tip = pts[strips];
+    ctx.strokeStyle = 'rgba(255, 248, 232, 0.72)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.yTop);
+    ctx.lineTo(tip.x, tip.yBot);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawHoverPeek() {
+    if (!hoverCorner || turning || hoverCorner.amount < 0.01) return;
+    const amt = hoverCorner.amount;
+    const isRight = hoverCorner.side === 'right';
+    const xEdge = isRight ? bookX + pageW : bookX - pageW;
+    const dirSign = isRight ? -1 : 1;
+    const size = Math.min(54, pageW * 0.14) * amt;
+    const yBase = hoverCorner.yNorm > 0.5 ? bookY + pageH : bookY;
+    const ySign = hoverCorner.yNorm > 0.5 ? -1 : 1;
+
+    ctx.save();
+    // Subtle corner shadow underneath peek
+    ctx.fillStyle = `rgba(18, 12, 6, ${0.22 * amt})`;
+    ctx.beginPath();
+    ctx.moveTo(xEdge, yBase);
+    ctx.lineTo(xEdge + dirSign * size * 1.15, yBase);
+    ctx.lineTo(xEdge, yBase + ySign * size * 1.15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curled reverse corner triangle
+    const cg = ctx.createLinearGradient(xEdge, yBase, xEdge + dirSign * size, yBase + ySign * size);
+    cg.addColorStop(0, '#e5d9c3');
+    cg.addColorStop(1, '#f8f2e4');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(xEdge + dirSign * size, yBase);
+    ctx.lineTo(xEdge, yBase + ySign * size);
+    ctx.lineTo(xEdge + dirSign * size * 0.65, yBase + ySign * size * 0.65);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.lineTo(x + w - r, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r);
+    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r);
+    c.quadraticCurveTo(x, y, x + r, y);
+    c.closePath();
+  }
+
+  // --- Main Render Loop ---
+  let lastTime = performance.now();
+
+  function tick(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    // Update hover peek easing
+    if (hoverCorner && !turning) {
+      const target = hoverCorner.active ? 1 : 0;
+      hoverCorner.amount += (target - hoverCorner.amount) * Math.min(1, dt * 10);
+      if (!hoverCorner.active && hoverCorner.amount < 0.01) hoverCorner = null;
+    }
+
+    // Update turning animation physics
+    if (turning && turning.animating) {
+      const diff = turning.targetProgress - turning.progress;
+      // Smooth spring-damped ease for realistic air-cushioned paper settle
+      turning.progress += diff * Math.min(1, dt * 7.8);
+      if (Math.abs(diff) < 0.004) {
+        if (turning.targetProgress === 1) {
+          currentSpread += turning.dir === 'next' ? 1 : -1;
+          updateHUD();
+        }
+        turning = null;
+      }
+    }
+
+    // Clear & draw scene
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.drawImage(deskCanvas, 0, 0, viewW, viewH);
+
+    drawBookShell();
+
+    // Base static pages under any active turn
+    const leftIdx = turning
+      ? (turning.dir === 'prev' ? (currentSpread - 1) * 2 : currentSpread * 2)
+      : currentSpread * 2;
+    const rightIdx = turning
+      ? (turning.dir === 'next' ? (currentSpread + 1) * 2 + 1 : currentSpread * 2 + 1)
+      : currentSpread * 2 + 1;
+
+    drawStaticPage(leftIdx, 'left');
+    drawStaticPage(rightIdx, 'right');
+
+    drawRibbon();
+
+    if (turning) {
+      drawTurningSheet(
+        turning.progress,
+        turning.dir,
+        turning.cornerY,
+        turning.frontPageIdx,
+        turning.backPageIdx
+      );
+    } else {
+      drawHoverPeek();
+    }
+
+    ctx.restore();
+    requestAnimationFrame(tick);
+  }
+
+  // --- Interaction Handlers ---
+  function startTurn(dir, cornerYNorm = 0.85, isDragging = false) {
+    if (turning) return;
+    if (dir === 'next' && currentSpread >= totalSpreads - 1) return;
+    if (dir === 'prev' && currentSpread <= 0) return;
+
+    hoverCorner = null;
+    const frontPageIdx = dir === 'next' ? currentSpread * 2 + 1 : currentSpread * 2;
+    const backPageIdx = dir === 'next' ? (currentSpread + 1) * 2 : (currentSpread - 1) * 2 + 1;
+
+    turning = {
+      dir,
+      progress: 0,
+      cornerY: Math.max(0.05, Math.min(0.95, cornerYNorm)),
+      isDragging,
+      animating: !isDragging,
+      targetProgress: 1,
+      frontPageIdx,
+      backPageIdx,
+      moved: false,
+      startX: pointerPos.x
+    };
+
+    if (!isDragging) {
+      playPaperTurnSound(0.46, 0.58);
+    }
+  }
+
+  function getPointer(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = getPointer(e);
+    pointerPos.x = p.x;
+    pointerPos.y = p.y;
+    ensureAudio();
+
+    if (turning) return;
+    const inBookY = p.y >= bookY - 20 && p.y <= bookY + pageH + 20;
+    if (!inBookY) return;
+
+    const yNorm = Math.max(0, Math.min(1, (p.y - bookY) / pageH));
+
+    if (p.x >= bookX && p.x <= bookX + pageW + 24 && currentSpread < totalSpreads - 1) {
+      startTurn('next', yNorm, true);
+      canvas.setPointerCapture(e.pointerId);
+    } else if (p.x <= bookX && p.x >= bookX - pageW - 24 && currentSpread > 0) {
+      startTurn('prev', yNorm, true);
+      canvas.setPointerCapture(e.pointerId);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = getPointer(e);
+    pointerPos.x = p.x;
+    pointerPos.y = p.y;
+    pointerPos.inside = true;
+
+    if (turning && turning.isDragging) {
+      const dist = Math.abs(p.x - turning.startX);
+      if (dist > 6) turning.moved = true;
+
+      if (turning.dir === 'next') {
+        const raw = (bookX + pageW - p.x) / (pageW * 2);
+        turning.progress = Math.max(0, Math.min(1, raw));
+      } else {
+        const raw = (p.x - (bookX - pageW)) / (pageW * 2);
+        turning.progress = Math.max(0, Math.min(1, raw));
+      }
+      turning.cornerY = Math.max(0.05, Math.min(0.95, (p.y - bookY) / pageH));
+      return;
+    }
+
+    // Hover corner peek detection
+    const nearRight = p.x > bookX + pageW * 0.72 && p.x < bookX + pageW + 22 && p.y > bookY && p.y < bookY + pageH && currentSpread < totalSpreads - 1;
+    const nearLeft = p.x < bookX - pageW * 0.72 && p.x > bookX - pageW - 22 && p.y > bookY && p.y < bookY + pageH && currentSpread > 0;
+
+    if (nearRight) {
+      canvas.style.cursor = 'grab';
+      hoverCorner = {
+        side: 'right',
+        yNorm: (p.y - bookY) / pageH,
+        amount: hoverCorner ? hoverCorner.amount : 0,
+        active: true
+      };
+    } else if (nearLeft) {
+      canvas.style.cursor = 'grab';
+      hoverCorner = {
+        side: 'left',
+        yNorm: (p.y - bookY) / pageH,
+        amount: hoverCorner ? hoverCorner.amount : 0,
+        active: true
+      };
+    } else {
+      canvas.style.cursor = 'default';
+      if (hoverCorner) hoverCorner.active = false;
+    }
+  });
+
+  function finishDrag() {
+    if (!turning || !turning.isDragging) return;
+    turning.isDragging = false;
+    turning.animating = true;
+
+    if (!turning.moved) {
+      // Quick click anywhere on outer page turns it fully
+      turning.targetProgress = 1;
+      playPaperTurnSound(0.42, 0.52);
+    } else {
+      turning.targetProgress = turning.progress > 0.36 ? 1 : 0;
+      playPaperTurnSound(turning.targetProgress === 1 ? 0.34 : 0.24, 0.42);
+    }
+  }
+
+  canvas.addEventListener('pointerup', finishDrag);
+  canvas.addEventListener('pointercancel', finishDrag);
+  canvas.addEventListener('pointerleave', () => {
+    pointerPos.inside = false;
+    if (hoverCorner) hoverCorner.active = false;
+  });
+
+  prevBtn.addEventListener('click', () => startTurn('prev', 0.84, false));
+  nextBtn.addEventListener('click', () => startTurn('next', 0.84, false));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      startTurn('next', 0.82, false);
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      startTurn('prev', 0.82, false);
+    }
+  });
+
+  window.addEventListener('resize', resize);
+
+  // Initialize
+  buildAllPages();
+  resize();
+  updateHUD();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

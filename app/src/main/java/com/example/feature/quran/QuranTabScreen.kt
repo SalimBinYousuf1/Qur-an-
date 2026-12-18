@@ -52,7 +52,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
+import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.UserSettings
+import com.example.data.quran.IndoPakPageCatalog
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.CardSection
@@ -84,6 +86,7 @@ fun QuranTabScreen(
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
     val isArabic = settings.language == "ar"
     val activeScript = LocalArabicScript.current
+    val maxPage = IndoPakPageCatalog.totalPagesFor(activeScript)
     val bottomChromePad = LocalBottomChromePadding.current
 
     var selectedSegment by remember { mutableIntStateOf(0) }
@@ -201,9 +204,9 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isAtmospheric || colors.isClassic) colors.primarySoft else neumorphicRecessedColor(colors))
+                                        .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.primarySoft)
                                         .then(
-                                            if (!colors.isAtmospheric && !colors.isClassic) {
+                                            if (colors.isNeumorphic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 20.dp,
                                                     isDark = colors.isDark,
@@ -231,8 +234,13 @@ fun QuranTabScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val displayJuzPage = if (activeScript == ArabicScript.INDOPAK) {
+                                        IndoPakPageCatalog.juzStartPage(juz.id)
+                                    } else {
+                                        juz.startPage
+                                    }
                                     Text(
-                                        text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(juz.startPage, isArabic)}",
+                                        text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(displayJuzPage, isArabic)}",
                                         style = QuranTypographyTokens.Caption,
                                         color = colors.textSecondary,
                                         maxLines = 1,
@@ -253,9 +261,9 @@ fun QuranTabScreen(
                                     modifier = Modifier
                                         .size(30.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                                        .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
                                         .then(
-                                            if (!colors.isAtmospheric && !colors.isClassic) {
+                                            if (colors.isNeumorphic) {
                                                 Modifier.neumorphicInset(
                                                     cornerRadius = 15.dp,
                                                     isDark = colors.isDark,
@@ -284,7 +292,7 @@ fun QuranTabScreen(
             else -> {
                 fun submitPage() {
                     val p = pageInput.trim().toIntOrNull()
-                    if (p != null && p in 1..604) {
+                    if (p != null && p in 1..maxPage) {
                         pageError = false
                         onOpenPage(p)
                     } else {
@@ -304,7 +312,7 @@ fun QuranTabScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.go_to_page_hint),
+                                text = stringResource(R.string.go_to_page_hint_range, maxPage),
                                 style = QuranTypographyTokens.SectionTitle,
                                 color = colors.textPrimary
                             )
@@ -312,9 +320,9 @@ fun QuranTabScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (colors.isAtmospheric || colors.isClassic) colors.chip else neumorphicRecessedColor(colors))
+                                    .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
                                     .then(
-                                        if (!colors.isAtmospheric && !colors.isClassic) {
+                                        if (colors.isNeumorphic) {
                                             Modifier.neumorphicInset(
                                                 cornerRadius = 16.dp,
                                                 isDark = colors.isDark,
@@ -332,7 +340,7 @@ fun QuranTabScreen(
                                         pageInput = it.filter { ch -> ch.isDigit() }
                                         pageError = false
                                     },
-                                    placeholder = { Text("1 - 604", color = colors.textTertiary) },
+                                    placeholder = { Text("1 - $maxPage", color = colors.textTertiary) },
                                     singleLine = true,
                                     isError = pageError,
                                     keyboardOptions = KeyboardOptions(
@@ -356,7 +364,7 @@ fun QuranTabScreen(
                             }
                             if (pageError) {
                                 Text(
-                                    text = stringResource(R.string.go_to_page_invalid),
+                                    text = stringResource(R.string.go_to_page_invalid_range, maxPage),
                                     style = QuranTypographyTokens.Caption,
                                     color = ErrorRed,
                                     modifier = Modifier.testTag("go_to_page_error")

@@ -448,7 +448,7 @@ fun QiblaScreen(
                 )
                 Box(
                     modifier = Modifier.then(
-                        if (!colors.isAtmospheric && !colors.isClassic) Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = colors.isDark)
+                        if (colors.isNeumorphic) Modifier.quranOuterShadow(cornerRadius = 22.dp, isDark = false)
                         else Modifier
                     )
                 ) {
@@ -525,12 +525,12 @@ fun QiblaScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                val isNeu = !colors.isAtmospheric && !colors.isClassic
+                val isNeu = colors.isNeumorphic
                 val pillBorder = when {
                     colors.isRainGlass -> BorderStroke(1.dp, Color(0x528BB8F0))
                     colors.isDayNight -> BorderStroke(1.dp, colors.divider)
-                    colors.isClassic -> BorderStroke(1.dp, colors.divider)
-                    else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                    else -> BorderStroke(1.dp, colors.divider)
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -722,12 +722,12 @@ fun QiblaScreen(
                             )
                         }
 
-                        val isNeu = !colors.isAtmospheric && !colors.isClassic
+                        val isNeu = colors.isNeumorphic
                         val pillBorder = when {
                             colors.isRainGlass -> BorderStroke(1.dp, Color(0x528BB8F0))
                             colors.isDayNight -> BorderStroke(1.dp, colors.divider)
-                            colors.isClassic -> BorderStroke(1.dp, colors.divider)
-                            else -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                            isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
+                            else -> BorderStroke(1.dp, colors.divider)
                         }
                         Box(
                             modifier = Modifier.then(
@@ -1278,7 +1278,7 @@ private fun QiblaCompassDial(
             modifier = Modifier
                 .size(medallionSize)
                 .then(
-                    if (!isAtmospheric && !isClassic) Modifier.quranOuterShadow(cornerRadius = medallionSize / 2, isDark = isDark)
+                    if (!isAtmospheric && !isClassic && !isDark) Modifier.quranOuterShadow(cornerRadius = medallionSize / 2, isDark = false)
                     else Modifier
                 )
         ) {
@@ -1328,12 +1328,12 @@ private fun PrayerColumn(
                         .border(1.dp, colors.primary.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                         .background(
                             when {
-                                colors.isAtmospheric || colors.isClassic -> colors.primarySoft
-                                else -> neumorphicRecessedColor(colors)
+                                colors.isNeumorphic -> neumorphicRecessedColor(colors)
+                                else -> colors.primarySoft
                             }
                         )
                         .then(
-                            if (!colors.isAtmospheric && !colors.isClassic) {
+                            if (colors.isNeumorphic) {
                                 Modifier.neumorphicInset(
                                     cornerRadius = 16.dp,
                                     isDark = colors.isDark,

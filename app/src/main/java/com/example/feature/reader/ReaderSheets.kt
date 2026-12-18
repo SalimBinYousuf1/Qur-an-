@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
@@ -93,7 +94,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.prefs.ArabicScript
+import com.example.data.quran.AyahEntity
+import com.example.data.quran.AyahWithTranslation
 import com.example.data.quran.SurahEntity
+import com.example.domain.model.TranslationPack
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.feature.settings.ArabicScriptPickerDialog
@@ -106,8 +110,6 @@ import com.example.ui.theme.AmiriFamily
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
-import com.example.ui.theme.PopupDarkExtendedColors
-import com.example.ui.theme.PopupLightExtendedColors
 import com.example.ui.theme.QuranDimens
 import com.example.ui.theme.QuranTypographyTokens
 
@@ -131,7 +133,7 @@ fun ReaderMoreBottomSheet(
     onSelectArabicScript: (ArabicScript) -> Unit = {}
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     val context = LocalContext.current
     val isArabic = state.settings.language == "ar"
     val activeScript = state.settings.arabicScript
@@ -480,7 +482,7 @@ fun AyahActionBottomSheet(
 ) {
     val baseColors = LocalQuranColors.current
     val activeScript = LocalArabicScript.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     QuranOpaqueBottomSheet(
         onDismissRequest = onDismiss,
@@ -586,6 +588,7 @@ fun TafsirBottomSheet(
     state: TafsirSheetState,
     isNightMode: Boolean = false,
     onSelectEdition: (String) -> Unit,
+    onSelectAyah: (AyahEntity) -> Unit = {},
     onNavigateAyah: (Int) -> Unit,
     onDownloadOffline: () -> Unit,
     onCancelDownload: () -> Unit = {},
@@ -594,7 +597,7 @@ fun TafsirBottomSheet(
 ) {
     val baseColors = LocalQuranColors.current
     val activeScript = LocalArabicScript.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
     val listState = rememberLazyListState()
@@ -714,6 +717,42 @@ fun TafsirBottomSheet(
                         ),
                         modifier = Modifier.testTag("tafsir_chip_${pack.id}")
                     )
+                }
+            }
+
+            if (state.pageAyahs.size > 1) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(state.pageAyahs, key = { "pg_ayah_${it.globalIndex}" }) { pgAyah ->
+                        val isCur = pgAyah.globalIndex == state.ayahGlobalIndex
+                        FilterChip(
+                            selected = isCur,
+                            onClick = { onSelectAyah(pgAyah) },
+                            label = {
+                                Text(
+                                    text = "${pgAyah.surahId}:${pgAyah.number}",
+                                    style = QuranTypographyTokens.Caption.copy(
+                                        fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colors.paper,
+                                labelColor = colors.textSecondary,
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = androidx.compose.ui.graphics.Color.White
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isCur,
+                                borderColor = colors.sheetBorder,
+                                selectedBorderColor = colors.primary
+                            ),
+                            modifier = Modifier.testTag("tafsir_page_ayah_chip_${pgAyah.surahId}_${pgAyah.number}")
+                        )
+                    }
                 }
             }
 
@@ -1029,18 +1068,19 @@ private fun AyahActionRow(
 @Composable
 fun GoToPageDialog(
     currentPage: Int,
+    maxPage: Int = 604,
     isNightMode: Boolean = false,
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     var text by remember { mutableStateOf(currentPage.toString()) }
     var isError by remember { mutableStateOf(false) }
 
     fun submit() {
         val p = text.trim().toIntOrNull()
-        if (p != null && p in 1..604) {
+        if (p != null && p in 1..maxPage) {
             onConfirm(p)
         } else {
             isError = true
@@ -1065,7 +1105,7 @@ fun GoToPageDialog(
                         text = it.filter { ch -> ch.isDigit() }
                         isError = false
                     },
-                    label = { Text(stringResource(R.string.go_to_page_hint), color = colors.textSecondary) },
+                    label = { Text(stringResource(R.string.go_to_page_hint_range, maxPage), color = colors.textSecondary) },
                     singleLine = true,
                     isError = isError,
                     keyboardOptions = KeyboardOptions(
@@ -1089,7 +1129,7 @@ fun GoToPageDialog(
                 )
                 if (isError) {
                     Text(
-                        text = stringResource(R.string.go_to_page_invalid),
+                        text = stringResource(R.string.go_to_page_invalid_range, maxPage),
                         style = QuranTypographyTokens.Caption,
                         color = ErrorRed,
                         modifier = Modifier.testTag("dialog_go_to_page_error")
@@ -1122,7 +1162,7 @@ fun JumpToSurahSheet(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listScrollConnection = remember {
         object : NestedScrollConnection {
@@ -1187,7 +1227,7 @@ fun NoteEditorDialog(
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
-    val colors = if (baseColors.isDark || isNightMode) PopupDarkExtendedColors else PopupLightExtendedColors
+    val colors = baseColors.forReaderOverlay(isNightMode)
     var noteText by remember(info.ayah.globalIndex) { mutableStateOf(info.existingNote ?: "") }
 
     QuranOpaqueDialog(
@@ -1284,4 +1324,241 @@ private fun formatTafsirMixedScript(text: String): AnnotatedString = buildAnnota
         }
     }
 }
+
+/**
+ * Non-blocking real-time translation overlay synced with the currently open Mushaf page.
+ * Allows switching between installed translation languages directly or opening full Settings
+ * to choose and download any language.
+ */
+@Composable
+fun LivePageTranslationPanel(
+    currentPage: Int,
+    surahName: String,
+    selectedTranslationId: String,
+    availableTranslations: List<TranslationPack>,
+    translations: List<AyahWithTranslation>,
+    isLoading: Boolean,
+    isNightMode: Boolean,
+    isLandscapeSidePane: Boolean,
+    onSelectTranslation: (String) -> Unit,
+    onOpenAllLanguages: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val baseColors = LocalQuranColors.current
+    val colors = baseColors.forReaderOverlay(isNightMode)
+    val activeScript = LocalArabicScript.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(currentPage, selectedTranslationId) {
+        listState.scrollToItem(0)
+    }
+
+    val panelShape = if (isLandscapeSidePane) {
+        RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+    } else {
+        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    }
+
+    Surface(
+        shape = panelShape,
+        color = colors.sheetSurface,
+        border = BorderStroke(1.dp, colors.sheetBorder),
+        shadowElevation = 10.dp,
+        tonalElevation = 0.dp,
+        modifier = modifier.testTag("live_translation_panel")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.live_translation_title),
+                        style = QuranTypographyTokens.SectionTitle.copy(fontSize = 15.5.sp),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (surahName.isNotBlank()) {
+                            "$surahName • ${stringResource(R.string.translation_page_label, currentPage)}"
+                        } else {
+                            stringResource(R.string.translation_page_label, currentPage)
+                        },
+                        style = QuranTypographyTokens.Caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onOpenAllLanguages,
+                    modifier = Modifier.testTag("live_translation_all_languages_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.change_language),
+                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary,
+                        maxLines = 1
+                    )
+                }
+                androidx.compose.material3.IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("live_translation_close_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = colors.textSecondary
+                    )
+                }
+            }
+
+            // Quick installed language chips
+            if (availableTranslations.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(availableTranslations, key = { it.id }) { pack ->
+                        val effectiveSelected = if (selectedTranslationId == "none") "en.sahih" else selectedTranslationId
+                        val selected = pack.id == effectiveSelected
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectTranslation(pack.id) },
+                            label = {
+                                Text(
+                                    text = "${pack.language} • ${pack.name}",
+                                    style = QuranTypographyTokens.Caption.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    maxLines = 1
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colors.surface,
+                                labelColor = colors.textPrimary,
+                                selectedContainerColor = colors.primarySoft,
+                                selectedLabelColor = colors.primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = colors.sheetBorder,
+                                selectedBorderColor = colors.primary
+                            ),
+                            modifier = Modifier.testTag("live_translation_chip_${pack.id}")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.divider)
+
+            when {
+                isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = colors.primary)
+                    }
+                }
+                translations.isEmpty() || translations.all { it.translationText.isNullOrBlank() } -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.translation_empty_hint),
+                            style = QuranTypographyTokens.Body,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        QuranPrimaryButton(
+                            text = stringResource(R.string.change_language),
+                            onClick = onOpenAllLanguages
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(translations, key = { "live_tr_${it.globalIndex}" }) { item ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${item.surahId}:${item.number}",
+                                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary
+                                    )
+                                    Text(
+                                        text = item.textUthmani,
+                                        style = QuranTypographyTokens.quranText(16, activeScript),
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 10.dp)
+                                    )
+                                }
+                                if (!item.translationText.isNullOrBlank()) {
+                                    Text(
+                                        text = item.translationText,
+                                        style = QuranTypographyTokens.Body.copy(
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 22.sp
+                                        ),
+                                        color = colors.textPrimary,
+                                        textAlign = if (isMostlyArabicText(item.translationText)) TextAlign.End else TextAlign.Start,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = colors.divider.copy(alpha = 0.65f),
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
