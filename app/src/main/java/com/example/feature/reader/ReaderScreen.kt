@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -130,6 +131,8 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.AppContainer
 import com.example.R
+import com.example.audio.NarrationAudioPlayer
+import com.example.data.download.DownloadRepository
 import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.ReadingMode
 import com.example.data.quran.AyahBoxEntity
@@ -149,7 +152,6 @@ import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
 import com.example.ui.components.neumorphicFaceBrush
 import com.example.ui.components.quranOuterShadow
-import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LocalArabicScript
 import com.example.ui.theme.LocalQuranColors
@@ -172,6 +174,31 @@ internal fun nextProgressiveDoubleTapScale(currentScale: Float): Float = when {
     else -> 4.0f
 }
 
+internal const val DOUBLE_TAP_ZOOM_STEP = 0.20f
+internal const val DOUBLE_TAP_MAX_ZOOM = 4.0f
+
+/**
+ * Step-by-step double-tap zoom:
+ * Zooms in by +20% each double tap (100% -> 120% -> 140% -> ... -> 400%),
+ * then when at maximum zoom jumps directly back to 100% fit position.
+ */
+internal fun nextStepUpThenResetZoom(
+    currentScale: Float,
+    step: Float = DOUBLE_TAP_ZOOM_STEP,
+    maxScale: Float = DOUBLE_TAP_MAX_ZOOM
+): Float {
+    if (currentScale >= maxScale - 0.05f) return 1.0f
+    val currentStepIndex = kotlin.math.floor(((currentScale - 1.0f) / step) + 0.01f).toInt().coerceAtLeast(0)
+    val next = 1.0f + (currentStepIndex + 1) * step
+    val rounded = kotlin.math.round(next * 100f) / 100f
+    return rounded.coerceAtMost(maxScale)
+}
+
+internal fun nextBidirectionalDoubleTapStep(
+    currentScale: Float,
+    zoomingOut: Boolean
+): Pair<Float, Boolean> = nextStepUpThenResetZoom(currentScale) to false
+
 @Composable
 fun ReaderScreen(
     container: AppContainer,
@@ -179,6 +206,7 @@ fun ReaderScreen(
     ayahNumber: Int,
     page: Int,
     modeOverride: ReadingMode?,
+    highlightLanding: Boolean = false,
     onBack: () -> Unit,
     onOpenSearchForSurah: (Int) -> Unit,
     onOpenAudio: (Int) -> Unit,
@@ -186,7 +214,7 @@ fun ReaderScreen(
     onOpenSettings: () -> Unit
 ) {
     val viewModel: ReaderViewModel = viewModel(
-        factory = ReaderViewModel.Factory(container, surahId, ayahNumber, page, modeOverride)
+        factory = ReaderViewModel.Factory(container, surahId, ayahNumber, page, modeOverride, highlightLanding)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val audioState by container.audioController.state.collectAsStateWithLifecycle()
@@ -200,6 +228,19 @@ fun ReaderScreen(
     var requestedLandscape by rememberSaveable { mutableStateOf(false) }
     var pageDialOpen by remember { mutableStateOf(false) }
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
+    val narrationPlayer = remember(context) { NarrationAudioPlayer(context.applicationContext) }
+    val narrationState by narrationPlayer.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(narrationPlayer) {
+        onDispose { narrationPlayer.release() }
+    }
+
+    LaunchedEffect(narrationState.error) {
+        val err = narrationState.error
+        if (!err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+        }
+    }
 
     LaunchedEffect(state.currentPage, state.settings.twoPageLandscape, state.settings.arabicScript) {
         zoomedPage = null
@@ -268,14 +309,15 @@ fun ReaderScreen(
     val barDivider = if (isNight) Color(0xFF2E3543) else colors.divider
     val isArabic = state.settings.language == "ar"
     val activeScript = state.settings.arabicScript
-    val activeHighlightGlobal = if (audioState.isActive) {
-        audioState.currentAyahGlobalIndex
-    } else {
-        state.selectedAyah?.ayah?.globalIndex
+    val activeHighlightGlobal = when {
+        state.landedAyahGlobalIndex != null -> state.landedAyahGlobalIndex
+        audioState.isActive -> audioState.currentAyahGlobalIndex
+        else -> state.selectedAyah?.ayah?.globalIndex
     }
     val hdVersion by container.hdPageManager.cachedVersion.collectAsStateWithLifecycle()
 
-    val isAnyZoomed = state.settings.readingMode == ReadingMode.MUSHAF && zoomedPage != null
+    var spreadZoomed by remember { mutableStateOf(false) }
+    val isAnyZoomed = state.settings.readingMode == ReadingMode.MUSHAF && (zoomedPage != null || spreadZoomed)
 
     Scaffold(
         containerColor = if (isNight) ReaderNightNeutral else Color.Transparent,
@@ -286,8 +328,20 @@ fun ReaderScreen(
             .testTag("reader_screen")
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
-            // Main Reading Content
-            if (state.settings.readingMode == ReadingMode.MUSHAF) {
+            // Main Reading Content (wait for persisted DataStore settings so only the user's selected Mushaf ever loads)
+            if (!state.isSettingsLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(readerBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = colors.primary,
+                        strokeWidth = 2.5.dp
+                    )
+                }
+            } else if (state.settings.readingMode == ReadingMode.MUSHAF) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
@@ -325,6 +379,7 @@ fun ReaderScreen(
                                     viewModel.onPageSelected(selectedPage)
                                 }
                             },
+                            onSpreadZoomChanged = { zoomed -> spreadZoomed = zoomed },
                             modifier = Modifier.fillMaxSize()
                         ) { pg, pageIsZoomedMode, pageMod ->
                             val pgBoxes = when (pg) {
@@ -342,7 +397,6 @@ fun ReaderScreen(
                                 state.companionPage -> state.companionScriptTexts
                                 else -> emptyMap()
                             }
-                            val highlightedGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex
                             key(pg) {
                                 MushafPageCard(
                                     page = pg,
@@ -352,7 +406,8 @@ fun ReaderScreen(
                                     initialAyahs = pgAyahs,
                                     initialScriptTexts = pgScripts,
                                     onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                    highlightedAyahGlobal = highlightedGlobal,
+                                    highlightedAyahGlobal = null,
+                                    isLandingHighlight = false,
                                     isNight = isNight,
                                     isArabicUi = isArabic,
                                     hdPageManager = container.hdPageManager,
@@ -409,11 +464,6 @@ fun ReaderScreen(
                                     val boxes = if (pg == state.currentPage) state.pageBoxes else emptyList()
                                     val initialAyahs = if (pg == state.currentPage) state.pageAyahs else emptyList()
                                     val initialScripts = if (pg == state.currentPage) state.pageScriptTexts else emptyMap()
-                                    val highlighted = when {
-                                        state.selectedAyah?.ayah?.page == pg -> state.selectedAyah?.ayah?.globalIndex
-                                        audioState.isActive -> audioState.currentAyahGlobalIndex
-                                        else -> null
-                                    }
                                     val pageIsZoomed = zoomedPage == pg
                                     BoxWithConstraints(
                                         modifier = Modifier
@@ -443,7 +493,8 @@ fun ReaderScreen(
                                             initialAyahs = initialAyahs,
                                             initialScriptTexts = initialScripts,
                                             onLoadScriptPage = { p, s -> viewModel.loadScriptPageData(p, s) },
-                                            highlightedAyahGlobal = highlighted,
+                                            highlightedAyahGlobal = null,
+                                            isLandingHighlight = false,
                                             isNight = isNight,
                                             isArabicUi = isArabic,
                                             hdPageManager = container.hdPageManager,
@@ -473,7 +524,8 @@ fun ReaderScreen(
                 // Text Mode Reader (Section 8.5.1)
                 TextModeReaderContent(
                     state = state,
-                    highlightedAyahGlobal = if (audioState.isActive) audioState.currentAyahGlobalIndex else state.selectedAyah?.ayah?.globalIndex,
+                    highlightedAyahGlobal = null,
+                    isLandingHighlight = false,
                     isNight = isNight,
                     onTapBackground = { viewModel.toggleBars() },
                     onTapAyah = { ayahId ->
@@ -601,7 +653,20 @@ fun ReaderScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val activeGreenColor = if (isNight || colors.isDark) Color(0xFF34D399) else Color(0xFF1B8E5A)
+                            val eyeDesc = stringResource(
+                                if (state.isFocusLocked) R.string.reader_unlock_focus else R.string.reader_lock_focus
+                            )
+                            CircleIconButton(
+                                icon = if (state.isFocusLocked) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = eyeDesc,
+                                onClick = { viewModel.setFocusLocked(!state.isFocusLocked) },
+                                containerColor = if (state.isFocusLocked) activeGreenColor.copy(alpha = 0.18f) else barBg,
+                                iconTint = if (state.isFocusLocked) activeGreenColor else colors.primary,
+                                borderColor = if (state.isFocusLocked) activeGreenColor else barDivider,
+                                modifier = Modifier.testTag(if (state.isFocusLocked) "reader_unlock_button" else "reader_lock_button")
+                            )
                             CircleIconButton(
                                 icon = Icons.Outlined.Translate,
                                 contentDescription = stringResource(R.string.sheet_translation),
@@ -785,33 +850,27 @@ fun ReaderScreen(
                             )
                             ReaderBottomAction(
                                 icon = Icons.Outlined.MoreHoriz,
-                                label = stringResource(R.string.reader_more),
+                                label = stringResource(R.string.tab_more),
                                 tint = barText,
                                 onClick = { viewModel.setShowReaderSheet(true) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("reader_bottom_more_button")
+                                    .testTag("reader_more_button")
                             )
                         }
                     }
                 }
             }
 
-            // Floating Reading Mode Eye button matching PageDialTriggerSize (36.dp visual circle inside 48.dp touch box):
-            // sits cleanly above the 70.dp dock pill when unlocked (barsVisible), or in the bottom-right margin when locked,
-            // and ALWAYS stays 100% visible & clickable regardless of zoom level.
-            val readingModeBottomPad by animateDpAsState(
-                targetValue = if (state.barsVisible) 74.dp else 4.dp,
-                label = "reading_mode_bottom_pad"
-            )
+            // When Focus Mode is locked (top bar hidden) or zoomed while bars hidden, keep the locked Eye unlock button anchored cleanly at top-end
             AnimatedVisibility(
-                visible = state.barsVisible || state.isFocusLocked || isAnyZoomed,
+                visible = !state.barsVisible && (state.isFocusLocked || isAnyZoomed),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 10.dp, bottom = readingModeBottomPad)
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, end = 12.dp)
             ) {
                 val activeGreenColor = if (isNight || colors.isDark) Color(0xFF34D399) else Color(0xFF1B8E5A)
                 val eyeTint = if (state.isFocusLocked) activeGreenColor else colors.primary
@@ -843,7 +902,7 @@ fun ReaderScreen(
                         modifier = Modifier
                             .size(PageDialTriggerSize)
                             .clip(CircleShape)
-                            .background(if (state.isFocusLocked) barBg.copy(alpha = 0.96f) else eyeFill)
+                            .background(barBg.copy(alpha = 0.96f))
                             .background(if (state.isFocusLocked) eyeFill else Color.Transparent)
                             .border(1.dp, eyeBorder, CircleShape),
                         contentAlignment = Alignment.Center
@@ -890,6 +949,11 @@ fun ReaderScreen(
                     if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript)
                     else it.nameTransliteration
                 } ?: ""
+                val effectiveTrId = if (state.settings.selectedTranslationId == "none") "en.sahih" else state.settings.selectedTranslationId
+                val activeLiveAudioGlobal = narrationState.activeKey
+                    ?.takeIf { it.startsWith("tr_${effectiveTrId}_") && (narrationState.isPlaying || narrationState.isLoading) }
+                    ?.substringAfterLast('_')
+                    ?.toIntOrNull()
                 LivePageTranslationPanel(
                     currentPage = state.currentPage,
                     surahName = surahTitle,
@@ -899,12 +963,30 @@ fun ReaderScreen(
                     isLoading = state.isLoadingTranslations,
                     isNightMode = isNight,
                     isLandscapeSidePane = isLandscapeNow,
-                    onSelectTranslation = { packId -> viewModel.switchTranslationEdition(packId) },
+                    activeAudioAyahGlobal = activeLiveAudioGlobal,
+                    isAudioLoading = activeLiveAudioGlobal != null && narrationState.isLoading,
+                    onToggleAyahTranslationAudio = { item ->
+                        val key = "tr_${effectiveTrId}_${item.globalIndex}"
+                        val langKey = DownloadRepository.translationAudioLangKey(effectiveTrId)
+                        val cached = langKey?.let {
+                            container.downloadRepository.translationAudioFile(it, item.surahId, item.number)
+                        }
+                        val url = DownloadRepository.translationAudioUrlForPack(effectiveTrId, item.surahId, item.number)
+                        narrationPlayer.playAudioSource(key = key, localFile = cached, streamUrl = url)
+                    },
+                    onSelectTranslation = { packId ->
+                        narrationPlayer.stop()
+                        viewModel.switchTranslationEdition(packId)
+                    },
                     onOpenAllLanguages = {
+                        narrationPlayer.stop()
                         viewModel.setShowLiveTranslation(false)
                         onOpenTranslation()
                     },
-                    onDismiss = { viewModel.setShowLiveTranslation(false) }
+                    onDismiss = {
+                        narrationPlayer.stop()
+                        viewModel.setShowLiveTranslation(false)
+                    }
                 )
             }
         }
@@ -964,20 +1046,63 @@ fun ReaderScreen(
         val displayArabic = state.pageScriptTexts[sel.ayah.globalIndex]
             ?: state.companionScriptTexts[sel.ayah.globalIndex]
             ?: ArabicDiacriticsHelper.formatForScript(sel.ayah.textUthmani, activeScript)
+        val effectiveTrId = if (state.settings.selectedTranslationId == "none") "en.sahih" else state.settings.selectedTranslationId
+        val ayahTrAudioKey = "tr_${effectiveTrId}_${sel.ayah.globalIndex}"
+        val hasTrAudio = DownloadRepository.hasTranslationAudio(effectiveTrId)
+        val isTrAudioPlaying = narrationState.activeKey == ayahTrAudioKey && narrationState.isPlaying
+        val isTrAudioLoading = narrationState.activeKey == ayahTrAudioKey && narrationState.isLoading
         AyahActionBottomSheet(
             info = sel,
             displayArabicText = displayArabic,
             isNightMode = isNight,
-            onDismiss = { viewModel.dismissSelectedAyah() },
+            isAyahAudioDownloaded = state.isSelectedAyahAudioDownloaded,
+            isDownloadingAyah = state.isDownloadingSelectedAyah,
+            isSurahAudioDownloaded = state.isSelectedSurahAudioDownloaded,
+            hasTranslationAudio = hasTrAudio,
+            isTranslationAudioPlaying = isTrAudioPlaying,
+            isTranslationAudioLoading = isTrAudioLoading,
+            onDismiss = {
+                if (narrationState.activeKey == ayahTrAudioKey) narrationPlayer.stop()
+                viewModel.dismissSelectedAyah()
+            },
             onPlayFromHere = {
+                narrationPlayer.stop()
                 viewModel.dismissSelectedAyah()
                 viewModel.playFromAyah(sel.ayah) { needsDownloadSurah ->
                     onOpenAudio(needsDownloadSurah)
                 }
             },
+            onToggleTranslationAudio = {
+                val langKey = DownloadRepository.translationAudioLangKey(effectiveTrId)
+                val cached = langKey?.let {
+                    container.downloadRepository.translationAudioFile(it, sel.ayah.surahId, sel.ayah.number)
+                }
+                val url = DownloadRepository.translationAudioUrlForPack(effectiveTrId, sel.ayah.surahId, sel.ayah.number)
+                narrationPlayer.playAudioSource(key = ayahTrAudioKey, localFile = cached, streamUrl = url)
+            },
+            onDownloadAyah = {
+                viewModel.downloadSelectedAyahAudio { res ->
+                    scope.launch {
+                        val msg = if (res.isSuccess) {
+                            "Ayah ${sel.ayah.surahId}:${sel.ayah.number} audio downloaded."
+                        } else {
+                            res.exceptionOrNull()?.message ?: "Could not download ayah audio."
+                        }
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
+            },
+            onDownloadSurah = {
+                viewModel.downloadSelectedSurahAudio { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            },
             onToggleBookmark = { viewModel.toggleSelectedAyahBookmark() },
             onEditNote = { viewModel.openNoteEditorForSelectedOrPage() },
-            onOpenTafsir = { viewModel.openTafsir(sel.ayah) },
+            onOpenTafsir = {
+                narrationPlayer.stop()
+                viewModel.openTafsir(sel.ayah)
+            },
             onCopy = {
                 val copyText = viewModel.buildCopyTextForPageOrAyah()
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1032,16 +1157,40 @@ fun ReaderScreen(
     }
 
     state.tafsirSheet?.let { tafsirState ->
+        val tafsirAudioKey = "tafsir_${tafsirState.ayahGlobalIndex}_${tafsirState.selectedPack.id}"
+        val isTafsirAudioPlaying = narrationState.activeKey == tafsirAudioKey && narrationState.isPlaying
+        val isTafsirAudioLoading = narrationState.activeKey == tafsirAudioKey && narrationState.isLoading
         TafsirBottomSheet(
             state = tafsirState,
             isNightMode = isNight,
-            onSelectEdition = { id -> viewModel.switchTafsirEdition(id) },
-            onSelectAyah = { ayah -> viewModel.selectTafsirAyah(ayah) },
-            onNavigateAyah = { delta -> viewModel.navigateTafsirAyah(delta) },
+            isTafsirAudioPlaying = isTafsirAudioPlaying,
+            isTafsirAudioLoading = isTafsirAudioLoading,
+            onToggleTafsirAudio = {
+                narrationPlayer.speakText(
+                    key = tafsirAudioKey,
+                    text = tafsirState.tafsirBody,
+                    languageName = tafsirState.selectedPack.language
+                )
+            },
+            onSelectEdition = { id ->
+                narrationPlayer.stop()
+                viewModel.switchTafsirEdition(id)
+            },
+            onSelectAyah = { ayah ->
+                narrationPlayer.stop()
+                viewModel.selectTafsirAyah(ayah)
+            },
+            onNavigateAyah = { delta ->
+                narrationPlayer.stop()
+                viewModel.navigateTafsirAyah(delta)
+            },
             onDownloadOffline = { viewModel.downloadSelectedTafsirOffline() },
             onCancelDownload = { viewModel.cancelTafsirDownload() },
             onRetry = { viewModel.retryTafsirLoad() },
-            onDismiss = { viewModel.dismissTafsir() }
+            onDismiss = {
+                narrationPlayer.stop()
+                viewModel.dismissTafsir()
+            }
         )
     }
 }
@@ -1091,6 +1240,7 @@ private fun MushafPageCard(
     initialScriptTexts: Map<Int, String>,
     onLoadScriptPage: suspend (Int, ArabicScript) -> Pair<List<AyahEntity>, Map<Int, String>>,
     highlightedAyahGlobal: Int?,
+    isLandingHighlight: Boolean = false,
     isNight: Boolean,
     isArabicUi: Boolean,
     hdPageManager: HdPageManager,
@@ -1114,6 +1264,7 @@ private fun MushafPageCard(
     }
     val assetUri = "file:///android_asset/pages/page${page.toString().padStart(3, '0')}.png"
     var scale by remember(page, script) { mutableFloatStateOf(1f) }
+    var zoomingOut by remember(page, script) { mutableStateOf(false) }
     var offset by remember(page, script) { mutableStateOf(Offset.Zero) }
     var zoomAnimJob by remember(page, script) { mutableStateOf<Job?>(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -1300,11 +1451,12 @@ private fun MushafPageCard(
                             onToggleBars()
                         }
                     },
-                    onDoubleTap = { tapOffset ->
+                    onDoubleTap = if (inBookSpread) null else ({ tapOffset ->
                         zoomAnimJob?.cancel()
                         val startScale = scale
                         val startOffset = offset
-                        val targetScale = nextProgressiveDoubleTapScale(startScale)
+                        val (targetScale, nextZoomingOut) = nextBidirectionalDoubleTapStep(startScale, zoomingOut)
+                        zoomingOut = nextZoomingOut
                         val targetOffset = if (targetScale <= 1.02f || boxSize.width <= 0 || boxSize.height <= 0) {
                             Offset.Zero
                         } else {
@@ -1338,7 +1490,7 @@ private fun MushafPageCard(
                             scale = targetScale
                             offset = targetOffset
                         }
-                    },
+                    }),
                     onLongPress = { tapOffset ->
                         if (boxSize.width > 0 && boxSize.height > 0) {
                             val localUnscaled = toUnscaledOffset(tapOffset)
@@ -1365,11 +1517,15 @@ private fun MushafPageCard(
                     }
                 )
             }
-            .pointerInput(page, script) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
+            .then(
+                if (inBookSpread) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(page, script) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
                         if (pointerCount >= 2 || scale > 1.02f) {
                             zoomAnimJob?.cancel()
@@ -1387,12 +1543,15 @@ private fun MushafPageCard(
                                 event.changes.forEach { it.consume() }
                             } else {
                                 scale = 1f
+                                zoomingOut = false
                                 offset = Offset.Zero
                             }
                         }
-                    } while (event.changes.any { it.pressed })
+                                } while (event.changes.any { it.pressed })
+                        }
+                    }
                 }
-            },
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1441,34 +1600,6 @@ private fun MushafPageCard(
                     )
                 }
 
-                // Ayah highlight overlay mapped to exact ContentScale.Fit page bounds
-                val effectiveBoxes = if (script == ArabicScript.UTHMANI) boxes else (scriptHdBoxes ?: emptyList())
-                if (highlightedAyahGlobal != null && effectiveBoxes.isNotEmpty()) {
-                    val activeBoxes = effectiveBoxes.filter { it.ayahGlobalIndex == highlightedAyahGlobal }
-                    if (activeBoxes.isNotEmpty()) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val intr = activePainter?.intrinsicSize ?: Size.Unspecified
-                            val fitted = computeFittedPageRect(
-                                containerWidth = size.width,
-                                containerHeight = size.height,
-                                intrinsicWidth = intr.width,
-                                intrinsicHeight = intr.height
-                            )
-                            activeBoxes.forEach { box ->
-                                drawRoundRect(
-                                    color = AyahHighlightColor,
-                                    topLeft = Offset(
-                                        fitted.left + box.x * fitted.width,
-                                        fitted.top + box.y * fitted.height
-                                    ),
-                                    size = Size(box.width * fitted.width, box.height * fitted.height),
-                                    cornerRadius = CornerRadius(6f, 6f)
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Night mode dims the page with NightOverlay without inverting calligraphy
                 if (isNight) {
                     Box(
@@ -1513,6 +1644,7 @@ private fun MushafPageCard(
                             scriptTexts = pageScripts,
                             allSurahs = allSurahs,
                             highlightedAyahGlobal = highlightedAyahGlobal,
+                            isLandingHighlight = isLandingHighlight,
                             isNight = isNight,
                             isArabicUi = isArabicUi,
                             hitTester = hitTester,
@@ -1548,6 +1680,7 @@ private fun MushafPageCard(
 private fun TextModeReaderContent(
     state: ReaderUiState,
     highlightedAyahGlobal: Int?,
+    isLandingHighlight: Boolean = false,
     isNight: Boolean,
     onTapBackground: () -> Unit,
     onTapAyah: (Int) -> Unit,
@@ -1645,12 +1778,11 @@ private fun TextModeReaderContent(
         }
 
         items(state.textModeAyahs, key = { it.globalIndex }) { ayah: AyahWithTranslation ->
-            val isHighlighted = ayah.globalIndex == highlightedAyahGlobal
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isHighlighted) AyahHighlightColor else Color.Transparent)
+                    .background(Color.Transparent)
                     .clickable { onTapAyah(ayah.globalIndex) }
                     .padding(horizontal = 8.dp, vertical = 10.dp)
                     .testTag("text_ayah_${ayah.surahId}_${ayah.number}")

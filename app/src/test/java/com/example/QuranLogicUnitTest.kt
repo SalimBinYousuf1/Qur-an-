@@ -794,8 +794,8 @@ class QuranLogicUnitTest {
 
     @Test
     fun `landscape open book defaults on, pcm paper rustle is valid, and progressive double tap cycles zoom`() {
-        // Default two-page mode in landscape
-        assertTrue(UserSettings().twoPageLandscape)
+        // Default single-page mode in landscape
+        assertFalse(UserSettings().twoPageLandscape)
 
         // Arabic RTL spread mapping: odd page on right, even page on left
         val (r0, l0) = com.example.feature.reader.LandscapeBookMath.spreadPages(0, 847)
@@ -915,5 +915,107 @@ class QuranLogicUnitTest {
         assertTrue("Fit layout centers hitbox horizontally", fit.left > 600f && fit.right < 1000f)
         assertEquals(450f, fit.top, 0.5f)
         assertEquals(540f, fit.bottom, 0.5f)
+    }
+
+    @Test
+    fun `double tap zooms by 20 percent steps up to max then resets to 100 percent`() {
+        var scale = 1.0f
+        var zoomingOut = false
+        val expectedSteps = listOf(
+            1.2f, 1.4f, 1.6f, 1.8f, 2.0f, 2.2f, 2.4f, 2.6f,
+            2.8f, 3.0f, 3.2f, 3.4f, 3.6f, 3.8f, 4.0f, 1.0f
+        )
+        for (expected in expectedSteps) {
+            val step = com.example.feature.reader.nextBidirectionalDoubleTapStep(scale, zoomingOut)
+            assertEquals(expected, step.first, 0.001f)
+            assertFalse(step.second)
+            scale = step.first
+            zoomingOut = step.second
+        }
+
+        // Translation audio URLs for Urdu and English (and null for unsupported)
+        assertEquals(
+            "https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/002255.mp3",
+            DownloadRepository.translationAudioUrlForPack("ur.jalandhry", 2, 255)
+        )
+        assertEquals(
+            "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/001001.mp3",
+            DownloadRepository.translationAudioUrlForPack("en.sahih", 1, 1)
+        )
+        assertEquals(null, DownloadRepository.translationAudioUrlForPack("fr.hamidullah", 1, 1))
+        assertTrue(DownloadRepository.hasTranslationAudio("ur.junagarhi"))
+        assertFalse(DownloadRepository.hasTranslationAudio("ar.jalalayn"))
+
+        // Long tafsir narration chunking preserves full text within maxLen bounds
+        val longCommentary = (1..80).joinToString(" ") { "Sentence number $it explains the verse clearly." }
+        val chunks = com.example.audio.NarrationAudioPlayer.splitIntoChunks(longCommentary, maxLen = 500)
+        assertTrue(chunks.size >= 4)
+        assertTrue(chunks.all { it.length <= 500 })
+
+        // Compass heading remains identical across flat (0°), hand-held (45°), upright (90°), and past-vertical (105°)
+        fun rotMatrix(azDeg: Float, pitchDeg: Float): FloatArray {
+            val az = Math.toRadians(azDeg.toDouble())
+            val p = Math.toRadians(pitchDeg.toDouble())
+            val cz = cos(-az); val sz = sin(-az)
+            val cx = cos(p); val sx = sin(p)
+            return floatArrayOf(
+                cz.toFloat(), (-sz * cx).toFloat(), (sz * sx).toFloat(),
+                sz.toFloat(), (cz * cx).toFloat(), (-cz * sx).toFloat(),
+                0f, sx.toFloat(), cx.toFloat()
+            )
+        }
+        for (pitch in listOf(0f, 35f, 45f, 75f, 82f, 90f, 105f, 120f)) {
+            val h = CompassMath.computeAzimuthDegrees(rotMatrix(256f, pitch), Surface.ROTATION_0, 0f)
+            assertNotNull(h)
+            val diff = abs(CompassMath.shortestAngleDiff(h!!.first, 256f))
+            assertTrue("Expected ~256° at pitch $pitch°, got ${h.first}° (diff=$diff)", diff < 0.5f)
+        }
+    }
+
+    @Test
+    fun `expanded offline search regexes parse natural jumps, urdu, ranges, and middle ayah`() {
+        assertFalse(UserSettings().indopakPromptHandled)
+
+        val surahs = listOf(
+            SurahEntity(1, "الفاتحة", "The Opening", "Al-Fatihah", 7, "Meccan", 1, 1),
+            SurahEntity(2, "البقرة", "The Cow", "Al-Baqarah", 286, "Medinan", 2, 1),
+            SurahEntity(36, "يس", "Ya Sin", "Ya-Sin", 83, "Meccan", 440, 22)
+        )
+
+        assertEquals(42, QuranSearchEngine.analyze("go to page 42", surahs).pageJump)
+        assertEquals(12, QuranSearchEngine.analyze("page no. 12", surahs).pageJump)
+        assertEquals(30, QuranSearchEngine.analyze("open para 30", surahs).juzJump)
+        assertEquals(30, QuranSearchEngine.analyze("last juz", surahs).juzJump)
+        assertEquals(1, QuranSearchEngine.analyze("first para", surahs).juzJump)
+        assertTrue(QuranSearchEngine.analyze("sajdah tilawat", surahs).isSajdahQuery)
+        assertTrue(QuranSearchEngine.analyze("سجدہ", surahs).isSajdahQuery)
+
+        val range = QuranSearchEngine.analyze("baqarah 285 to 286", surahs)
+        assertEquals(2 to 285, range.reference)
+        assertEquals(286, range.referenceRangeEnd)
+
+        val mid = QuranSearchEngine.analyze("middle ayah of baqarah", surahs)
+        assertEquals(2 to 143, mid.reference)
+
+        val urduRef = QuranSearchEngine.analyze("آیت 255 سورہ البقرة", surahs)
+        assertEquals(2 to 255, urduRef.reference)
+
+        val urduLast = QuranSearchEngine.analyze("آخری آیت البقرة", surahs)
+        assertEquals(2 to 286, urduLast.reference)
+    }
+
+    @Test
+    fun `reader route defaults highlight to false and clay palettes cover all tabs`() {
+        assertEquals("reader/2/255/42?highlight=false", Routes.reader(2, 255, 42))
+        assertEquals("reader/2/255/42?highlight=true", Routes.reader(2, 255, 42, highlight = true))
+
+        val home = com.example.ui.components.clayPaletteForRoute(Routes.HOME)
+        val quran = com.example.ui.components.clayPaletteForRoute(Routes.QURAN)
+        val hadith = com.example.ui.components.clayPaletteForRoute(Routes.HADITH)
+        val qibla = com.example.ui.components.clayPaletteForRoute(Routes.QIBLA)
+        val more = com.example.ui.components.clayPaletteForRoute(Routes.MORE)
+
+        val uniqueBodies = setOf(home.bodyBottom, quran.bodyBottom, hadith.bodyBottom, qibla.bodyBottom, more.bodyBottom)
+        assertEquals(5, uniqueBodies.size)
     }
 }

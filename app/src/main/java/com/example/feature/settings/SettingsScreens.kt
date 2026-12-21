@@ -359,43 +359,12 @@ fun SettingsScreen(
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .then(
-                                    if (colors.isNeumorphic) {
-                                        Modifier.neumorphicExtruded(
-                                            cornerRadius = 28.dp,
-                                            isDark = colors.isDark,
-                                            offset = 3.5.dp,
-                                            blurRadius = 6.5.dp
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.surface,
-                                border = when {
-                                    colors.isRainGlass -> BorderStroke(0.75.dp, Color(0x528BB8F0))
-                                    colors.isDayNight -> BorderStroke(0.75.dp, colors.divider)
-                                    colors.isNeumorphic -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-                                    else -> BorderStroke(0.75.dp, colors.divider)
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.img_mosque_emblem),
-                                    contentDescription = stringResource(R.string.app_name),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            }
-                        }
+                        Image(
+                            painter = painterResource(R.drawable.ic_quran_app_logo),
+                            contentDescription = stringResource(R.string.app_name),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(56.dp)
+                        )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1126,7 +1095,7 @@ fun TranslationScreen(
                     isDownloading = isDownloading,
                     progressPercent = dl?.progressPercent ?: 0,
                     isSelected = isSelected,
-                    canSelectWithoutDownload = false,
+                    canSelectWithoutDownload = true,
                     onSelect = {
                         scope.launch { container.preferences.setSelectedTranslationId(pack.id) }
                     },
@@ -1621,7 +1590,11 @@ fun ArabicScriptPickerDialog(
                                         color = if (isSelected) colors.primary else colors.textPrimary
                                     )
                                     Text(
-                                        text = desc,
+                                        text = if (script == ArabicScript.INDOPAK) {
+                                            "$desc • First-time internet connection required to download pages."
+                                        } else {
+                                            desc
+                                        },
                                         style = QuranTypographyTokens.Caption,
                                         color = colors.textSecondary
                                     )

@@ -88,6 +88,50 @@
     "approxSizeKb": 4800
   },
   {
+    "id": "ur.jalandhry",
+    "language": "Urdu",
+    "name": "Fateh Muhammad Jalandhry",
+    "translator": "Maulana Fateh Muhammad Jalandhry",
+    "license": "AlQuran Cloud Public API",
+    "url": "https://api.alquran.cloud/v1/quran/ur.jalandhry",
+    "bundled": false,
+    "kind": "TRANSLATION",
+    "approxSizeKb": 1750
+  },
+  {
+    "id": "ur.junagarhi",
+    "language": "Urdu",
+    "name": "Muhammad Junagarhi",
+    "translator": "Maulana Muhammad Junagarhi",
+    "license": "AlQuran Cloud Public API",
+    "url": "https://api.alquran.cloud/v1/quran/ur.junagarhi",
+    "bundled": false,
+    "kind": "TRANSLATION",
+    "approxSizeKb": 1850
+  },
+  {
+    "id": "ur.maududi",
+    "language": "Urdu",
+    "name": "Abul Ala Maududi",
+    "translator": "Sayyid Abul Ala Maududi",
+    "license": "AlQuran Cloud Public API",
+    "url": "https://api.alquran.cloud/v1/quran/ur.maududi",
+    "bundled": false,
+    "kind": "TRANSLATION",
+    "approxSizeKb": 1950
+  },
+  {
+    "id": "ur.ibnkathir",
+    "language": "Urdu",
+    "name": "Tafsir Ibn Kathir (Urdu)",
+    "translator": "Hafiz Ibn Kathir • Urdu",
+    "license": "Quran.com Public API",
+    "url": "https://api.quran.com/api/v4/tafsirs/ur-tafsir-ibn-kathir",
+    "bundled": false,
+    "kind": "TAFSIR",
+    "approxSizeKb": 7800
+  },
+  {
     "id": "ar.ibnkathir",
     "language": "Arabic",
     "name": "Tafsir Ibn Kathir",

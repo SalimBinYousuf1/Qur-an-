@@ -725,12 +725,10 @@ fun AudioPlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.img_quran_book_icon),
+                            painter = painterResource(R.drawable.ic_quran_app_logo),
                             contentDescription = audioState.surahName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(56.dp)
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         val activeScript = LocalArabicScript.current

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Navigation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body { height: 100%; }
+
+  body {
+    display: grid;
+    place-items: end center;
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+    background:
+      radial-gradient(circle at 30% 18%, #fbf4ea 0%, transparent 55%),
+      linear-gradient(170deg, #f1e5d7 0%, #e6d3bf 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+
+  /* Bar: flat clay capsule, one soft shadow */
+  .bar {
+    position: relative;
+    display: flex;
+    gap: 4px;
+    padding: 8px;
+    border-radius: 999px;
+    background: linear-gradient(170deg, #fbf7f1 0%, #efe5d8 100%);
+    box-shadow:
+      0 16px 30px -16px rgba(110, 78, 52, 0.45),
+      0 2px 4px rgba(110, 78, 52, 0.08),
+      inset 0 2px 3px #ffffff,
+      inset 0 -4px 8px rgba(160, 125, 95, 0.18);
+  }
+
+  /* Selection capsule that glides between tabs */
+  .sel {
+    position: absolute;
+    border-radius: 26px;
+    background: linear-gradient(170deg, #ffffff 0%, #f1e7da 100%);
+    box-shadow:
+      0 4px 10px -4px rgba(110, 78, 52, 0.3),
+      inset 0 2px 3px #ffffff,
+      inset 0 -3px 5px rgba(160, 125, 95, 0.18);
+    transition:
+      left 0.5s cubic-bezier(0.32, 0.72, 0, 1),
+      top 0.5s cubic-bezier(0.32, 0.72, 0, 1),
+      width 0.5s cubic-bezier(0.32, 0.72, 0, 1),
+      height 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+    pointer-events: none;
+  }
+
+  /* Tab */
+  .item {
+    position: relative;
+    z-index: 1;
+    width: 80px;
+    height: 80px;
+    border: 0;
+    border-radius: 26px;
+    background: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    outline: none;
+    transition: transform 0.45s cubic-bezier(0.34, 1.3, 0.64, 1);
+  }
+
+  .item:active { transform: scale(0.9); transition-duration: 0.12s; }
+  .item:focus-visible { box-shadow: 0 0 0 3px #b9a6ff; }
+
+  .lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8c7662;
+    transition: color 0.3s ease;
+  }
+  .item.active .lbl { color: #b65336; }
+
+  /* Real icon geometry, drawn as clay tubes */
+  .ico {
+    width: 44px;
+    height: 44px;
+    overflow: visible;
+    filter: drop-shadow(0 3px 3px rgba(96, 68, 44, 0.18));
+  }
+
+  .l { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; }
+  .l.sh { transform: translateY(1px); }
+  .l.hi { transform: translate(-0.4px, -0.6px); opacity: 0.7; }
+
+  /* Not yet formed: nothing drawn, no transition, so it can restart from scratch */
+  .ico:not(.formed) .l { stroke-dashoffset: 100; transition: none; }
+
+  /* Formed: each stroke draws on, one after another */
+  .ico.formed .l {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1) var(--d, 0s);
+  }
+
+  /* 3D forming: the icon rises from depth, tilts level, and springs to rest */
+  .item { perspective: 320px; }
+  .ico { transform-style: preserve-3d; }
+
+  .ico.formed {
+    animation: formIn 0.95s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+  @keyframes formIn {
+    0%   { opacity: 0; transform: translateZ(-40px) rotateX(46deg) rotateZ(-12deg) scale(0.66); }
+    50%  { opacity: 1; }
+    78%  { transform: translateZ(6px) rotateX(-4deg) rotateZ(1deg) scale(1.05); }
+    100% { opacity: 1; transform: none; }
+  }
+
+  /* Light sweep across the clay once the form is complete */
+  .ico.formed .l.hi {
+    animation: sheen 1.4s ease-out 0.55s both;
+  }
+  @keyframes sheen {
+    0%   { opacity: 0.7; }
+    35%  { opacity: 1; }
+    100% { opacity: 0.7; }
+  }
+
+  /* Capsule squashes and stretches as it lands */
+  .sel.settle { animation: settle 0.6s cubic-bezier(0.34, 1.4, 0.64, 1); }
+  @keyframes settle {
+    0%   { transform: scale(1.12, 0.86); }
+    35%  { transform: scale(0.96, 1.05); }
+    100% { transform: scale(1); }
+  }
+
+  /* Label lifts in with the selected tab */
+  .item.active .lbl { animation: lblIn 0.5s cubic-bezier(0.34, 1.4, 0.64, 1); }
+  @keyframes lblIn {
+    0%   { transform: translateY(6px); opacity: 0.3; }
+    100% { transform: none; opacity: 1; }
+  }
+
+  @media (max-width: 680px) {
+    .bar { gap: 2px; }
+    .item { width: 66px; height: 72px; }
+    .ico { width: 38px; height: 38px; }
+    .lbl { font-size: 10px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .l, .sel, .item, .ico, .lbl { transition: none !important; animation: none !important; }
+    .ico.formed .l { stroke-dashoffset: 0; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gTerra" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8957a"/><stop offset="1" stop-color="#c4593f"/>
+    </linearGradient>
+    <linearGradient id="gTaupe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b5a798"/><stop offset="1" stop-color="#7f7166"/>
+    </linearGradient>
+    <linearGradient id="gCoral" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f5a093"/><stop offset="1" stop-color="#dd6c5d"/>
+    </linearGradient>
+    <linearGradient id="gHoney" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7c77a"/><stop offset="1" stop-color="#d98f36"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<nav class="bar" id="bar" aria-label="Main"></nav>
+
+<script>
+  // Icon geometry: standard 24 x 24 outline icons (stroke paths)
+  const ITEMS = [
+    {
+      label: 'Home', g: 'gTerra',
+      paths: [
+        'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8',
+        'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'
+      ]
+    },
+    {
+      label: 'Search', g: 'gTaupe',
+      paths: [
+        'M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0',
+        'M21 21l-4.3-4.3'
+      ]
+    },
+    {
+      label: 'Favorites', g: 'gCoral',
+      paths: [
+        'M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'
+      ]
+    },
+    {
+      label: 'Alerts', g: 'gHoney',
+      paths: [
+        'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326',
+        'M10.268 21a2 2 0 0 0 3.464 0'
+      ]
+    },
+    {
+      label: 'Profile', g: 'gTaupe',
+      paths: [
+        'M7 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0',
+        'M20 21a8 8 0 0 0-16 0'
+      ]
+    }
+  ];
+
+  const bar = document.getElementById('bar');
+
+  // Three stacked strokes per path give a tube-like clay body
+  function layers(paths, grad) {
+    return paths.map((d, i) => {
+      const delay = (i * 0.2).toFixed(2) + 's';
+      return `
+        <path class="l sh" d="${d}" pathLength="100" style="stroke:#a58974;stroke-width:3.4;--d:${delay}"/>
+        <path class="l m"  d="${d}" pathLength="100" style="stroke:url(#${grad});stroke-width:2.6;--d:${delay}"/>
+        <path class="l hi" d="${d}" pathLength="100" style="stroke:#ffffff;stroke-width:0.9;--d:${delay}"/>`;
+    }).join('');
+  }
+
+  const sel = document.createElement('span');
+  sel.className = 'sel';
+  bar.appendChild(sel);
+
+  const items = ITEMS.map((it, i) => {
+    const b = document.createElement('button');
+    b.className = 'item';
+    b.setAttribute('aria-label', it.label);
+    b.innerHTML = `<svg class="ico" viewBox="0 0 24 24">${layers(it.paths, it.g)}</svg><span class="lbl">${it.label}</span>`;
+    b.addEventListener('click', () => select(i));
+    bar.appendChild(b);
+    return b;
+  });
+
+  let active = 0;
+
+  function place(animate) {
+    const b = items[active];
+    if (!animate) sel.style.transition = 'none';
+    sel.style.left = b.offsetLeft + 'px';
+    sel.style.top = b.offsetTop + 'px';
+    sel.style.width = b.offsetWidth + 'px';
+    sel.style.height = b.offsetHeight + 'px';
+    if (!animate) { void sel.offsetWidth; sel.style.transition = ''; }
+  }
+
+  // Selecting an icon: move the capsule, then re-form that icon from scratch
+  function select(i) {
+    active = i;
+    items.forEach((b, j) => b.classList.toggle('active', j === i));
+    place(true);
+
+    // Squash the capsule as it arrives
+    sel.classList.remove('settle');
+    clearTimeout(sel._s);
+    sel._s = setTimeout(() => {
+      void sel.offsetWidth;
+      sel.classList.add('settle');
+    }, 180);
+
+    const svg = items[i].querySelector('.ico');
+    svg.classList.remove('formed');
+    clearTimeout(svg._t);
+    svg._t = setTimeout(() => svg.classList.add('formed'), 90);
+  }
+
+  // Initial load: draw every icon in once
+  items[0].classList.add('active');
+  place(false);
+  const svgs = items.map(b => b.querySelector('.ico'));
+  setTimeout(() => svgs.forEach(s => s.classList.add('formed')), 150);
+
+  window.addEventListener('resize', () => place(false));
+  if (document.fonts) document.fonts.ready.then(() => place(false));
+</script>
+</body>
+</html>

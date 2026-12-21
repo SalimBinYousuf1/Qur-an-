@@ -81,11 +81,11 @@ object CompassMath {
         if (prevDeg == null) return rawNorm
         val delta = abs(shortestAngleDiff(prevDeg, rawNorm))
         val adaptiveAlpha = when {
-            delta >= 22f -> 0.68f
-            delta >= 9f -> 0.46f
-            delta >= 2.5f -> 0.28f
-            delta >= 0.8f -> baseAlpha.coerceIn(0.14f, 0.24f)
-            else -> (baseAlpha * 0.70f).coerceIn(0.08f, 0.16f)
+            delta >= 22f -> 0.62f
+            delta >= 9f -> 0.42f
+            delta >= 2.5f -> 0.24f
+            delta >= 0.9f -> baseAlpha.coerceIn(0.12f, 0.20f)
+            else -> (baseAlpha * 0.45f).coerceIn(0.05f, 0.11f)
         }
         return circularSmoothAngle(prevDeg, rawNorm, adaptiveAlpha)
     }
@@ -136,31 +136,18 @@ object CompassMath {
         val backN = -rotationMatrix[5]
         val screenUpZ = rotationMatrix[8]
 
-        val topHoriz = hypot(topE.toDouble(), topN.toDouble()).toFloat()
-        val backHoriz = hypot(backE.toDouble(), backN.toDouble()).toFloat()
-
-        var fx: Float
-        var fy: Float
-        if (topHoriz >= 0.30f || backHoriz <= 1e-4f) {
-            // Flat through ~72.5° tilt: pure screen-top projection is invariant to wrist roll
-            fx = topE
-            fy = topN
-        } else if (topHoriz <= 0.15f) {
-            // Near-vertical viewfinder (>81° tilt): back-of-device vector avoids top-axis gimbal flip
-            fx = backE
-            fy = backN
-        } else {
-            // Smoothstep transition over [0.15f, 0.30f] between top-unit and back-unit vectors
-            val rawT = ((0.30f - topHoriz) / 0.15f).coerceIn(0f, 1f)
-            val wBack = rawT * rawT * (3f - 2f * rawT)
-            val wTop = 1f - wBack
-            val topUnitE = topE / topHoriz
-            val topUnitN = topN / topHoriz
-            val backUnitE = backE / backHoriz
-            val backUnitN = backN / backHoriz
-            fx = wTop * topUnitE + wBack * backUnitE
-            fy = wTop * topUnitN + wBack * backUnitN
-        }
+        // Singularity-free & roll-invariant forward vector blend:
+        // - Flat on ground through ~75° tilt (screenUpZ >= 0.26f, even with ±50° wrist roll):
+        //   pure screen-top vector (mathematically immune to wrist roll).
+        // - Upright (90°) or leaning past vertical (screenUpZ <= 0f):
+        //   pure back-of-device vector (NEVER flips 180° when crossing vertical).
+        // - Narrow transition band (0.0f < screenUpZ < 0.26f): smoothstep blend of raw vectors
+        //   (no division by tiny noisy denominators).
+        val tTop = (screenUpZ / 0.26f).coerceIn(0f, 1f)
+        val wTop = tTop * tTop * (3f - 2f * tTop)
+        val wBack = 1f - wTop
+        var fx = wTop * topE + wBack * backE
+        var fy = wTop * topN + wBack * backN
 
         if (hypot(fx.toDouble(), fy.toDouble()) < 1e-4) {
             val rightE = rotationMatrix[0] * rx + rotationMatrix[1] * ry
@@ -268,11 +255,6 @@ class CompassSensor(private val context: Context) {
         var primaryEventsReceived = false
         var preferGeomagneticFallback = (activePrimary == null)
 
-        // Stationary verification state to detect stuck/unreferenced HAL gyros without turning lag
-        var stationaryAnchorDeg: Float? = null
-        var stationarySinceMs = 0L
-        var divergenceSinceMs = 0L
-
         val rotMatrix = FloatArray(9)
         val geomagMatrix = FloatArray(9)
         val rotVecCopy = FloatArray(5)
@@ -294,7 +276,7 @@ class CompassSensor(private val context: Context) {
             val calib = computeNeedsCalibration()
             val effAcc = effectiveAccuracy()
             val last = lastEmittedAzimuth
-            val angleChanged = last == null || abs(CompassMath.shortestAngleDiff(last, nextDeg)) >= 0.12f
+            val angleChanged = last == null || abs(CompassMath.shortestAngleDiff(last, nextDeg)) >= 0.45f
             val statusChanged = calib != lastEmittedCalib ||
                 hasInterference != lastEmittedInterference ||
                 effAcc != lastEmittedAcc
@@ -347,40 +329,9 @@ class CompassSensor(private val context: Context) {
                             SensorManager.getRotationMatrixFromVector(rotMatrix, slice)
                         }.onSuccess {
                             CompassMath.computeAzimuthDegrees(rotMatrix, displayRot, decl)?.let { (deg, upright) ->
-                                // Cross-check TYPE_ROTATION_VECTOR against unsmoothed Gravity+Mag ONLY when phone is stationary >= 1.8s
-                                if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR && hasTilt && hasMag) {
-                                    val now = android.os.SystemClock.elapsedRealtime()
-                                    val anchor = stationaryAnchorDeg
-                                    if (anchor == null || abs(CompassMath.shortestAngleDiff(anchor, deg)) >= 2.2f) {
-                                        stationaryAnchorDeg = deg
-                                        stationarySinceMs = now
-                                        divergenceSinceMs = 0L
-                                    } else if (now - stationarySinceMs >= 1800L &&
-                                        !hasInterference &&
-                                        magAccuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
-                                    ) {
-                                        if (SensorManager.getRotationMatrix(geomagMatrix, null, tiltReading, rawMagReading)) {
-                                            val instantGeomag = CompassMath.computeAzimuthDegrees(geomagMatrix, displayRot, decl)?.first
-                                            if (instantGeomag != null) {
-                                                val divergence = abs(CompassMath.shortestAngleDiff(deg, instantGeomag))
-                                                if (divergence > 25f) {
-                                                    if (divergenceSinceMs == 0L) divergenceSinceMs = now
-                                                    if (now - divergenceSinceMs >= 1200L) {
-                                                        preferGeomagneticFallback = true
-                                                    }
-                                                } else if (divergence < 12f) {
-                                                    divergenceSinceMs = 0L
-                                                    preferGeomagneticFallback = false
-                                                } else {
-                                                    divergenceSinceMs = 0L
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
+                                // Stay locked to one consistent fused sensor stream per session (never ping-pong between sources)
                                 if (!preferGeomagneticFallback) {
-                                    val baseAlpha = if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) 0.20f else 0.14f
+                                    val baseAlpha = if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) 0.16f else 0.12f
                                     updateSmoothed(deg, upright, baseAlpha)
                                 }
                             }

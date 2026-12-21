@@ -13,6 +13,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -46,9 +49,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -236,6 +242,7 @@ internal fun LandscapeOpenBookSpread(
     zoomedPage: Int?,
     hdPageManager: HdPageManager,
     onPageSelected: (Int) -> Unit,
+    onSpreadZoomChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     pageContent: @Composable (page: Int, isZoomedMode: Boolean, pageModifier: Modifier) -> Unit
 ) {
@@ -285,11 +292,22 @@ internal fun LandscapeOpenBookSpread(
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var lastDragCornerY by remember { mutableFloatStateOf(0.75f) }
 
+    var spreadScale by remember(script, totalPages) { mutableFloatStateOf(1f) }
+    var spreadOffset by remember(script, totalPages) { mutableStateOf(Offset.Zero) }
+    var spreadZoomingOut by remember(script, totalPages) { mutableStateOf(false) }
+    var spreadZoomAnimJob by remember(script, totalPages) { mutableStateOf<Job?>(null) }
+    var spreadBoxSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val isSpreadZoomed = spreadScale > 1.02f
+    LaunchedEffect(isSpreadZoomed) {
+        onSpreadZoomChanged(isSpreadZoomed)
+    }
+
     val latestSpread by rememberUpdatedState(displayedSpread)
     val latestTotalPages by rememberUpdatedState(totalPages)
     val latestSpreadCount by rememberUpdatedState(spreadCount)
     val latestOnPageSelected by rememberUpdatedState(onPageSelected)
-    val latestZoomed by rememberUpdatedState(isAnyZoomed)
+    val latestZoomed by rememberUpdatedState(isAnyZoomed || isSpreadZoomed)
 
     val bitmapPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -377,19 +395,83 @@ internal fun LandscapeOpenBookSpread(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { spreadBoxSize = it }
+            .pointerInput(script, totalPages) {
+                detectTapGestures(
+                    onDoubleTap = { tapOffset ->
+                        spreadZoomAnimJob?.cancel()
+                        val startScale = spreadScale
+                        val startOffset = spreadOffset
+                        val (targetScale, nextZoomingOut) = nextBidirectionalDoubleTapStep(startScale, spreadZoomingOut)
+                        spreadZoomingOut = nextZoomingOut
+                        val targetOffset = if (targetScale <= 1.02f || spreadBoxSize.width <= 0 || spreadBoxSize.height <= 0) {
+                            Offset.Zero
+                        } else {
+                            val cx = spreadBoxSize.width / 2f
+                            val cy = spreadBoxSize.height / 2f
+                            val ratio = targetScale / startScale.coerceAtLeast(1f)
+                            val dx = tapOffset.x - cx
+                            val dy = tapOffset.y - cy
+                            val rawX = dx - (dx - startOffset.x) * ratio
+                            val rawY = dy - (dy - startOffset.y) * ratio
+                            val maxOffsetX = (spreadBoxSize.width * (targetScale - 1f)) / 2f
+                            val maxOffsetY = (spreadBoxSize.height * (targetScale - 1f)) / 2f
+                            Offset(
+                                x = rawX.coerceIn(-maxOffsetX, maxOffsetX),
+                                y = rawY.coerceIn(-maxOffsetY, maxOffsetY)
+                            )
+                        }
+                        spreadZoomAnimJob = scope.launch {
+                            val anim = Animatable(0f)
+                            anim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                            ) {
+                                val t = value
+                                spreadScale = startScale + (targetScale - startScale) * t
+                                spreadOffset = Offset(
+                                    x = startOffset.x + (targetOffset.x - startOffset.x) * t,
+                                    y = startOffset.y + (targetOffset.y - startOffset.y) * t
+                                )
+                            }
+                            spreadScale = targetScale
+                            spreadOffset = targetOffset
+                        }
+                    }
+                )
+            }
+            .pointerInput(script, totalPages) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pointerCount = event.changes.count { it.pressed }
+                        if (pointerCount >= 2 || spreadScale > 1.02f) {
+                            spreadZoomAnimJob?.cancel()
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (spreadScale * zoomChange).coerceIn(1f, 4f)
+                            if (newScale > 1.02f) {
+                                spreadScale = newScale
+                                val maxOffsetX = (spreadBoxSize.width * (newScale - 1f)) / 2f
+                                val maxOffsetY = (spreadBoxSize.height * (newScale - 1f)) / 2f
+                                spreadOffset = Offset(
+                                    x = (spreadOffset.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
+                                    y = (spreadOffset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                )
+                                event.changes.forEach { it.consume() }
+                            } else {
+                                spreadScale = 1f
+                                spreadZoomingOut = false
+                                spreadOffset = Offset.Zero
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
             .testTag("mushaf_spread_pager"),
         contentAlignment = Alignment.Center
     ) {
-        if (isAnyZoomed) {
-            val (curRight, curLeft) = LandscapeBookMath.spreadPages(displayedSpread, totalPages)
-            val activeZoomPage = when (zoomedPage) {
-                curLeft -> if (curLeft <= totalPages) curLeft else curRight
-                curRight -> curRight
-                else -> currentPage.coerceIn(1, totalPages)
-            }
-            pageContent(activeZoomPage, true, Modifier.fillMaxSize())
-            return@BoxWithConstraints
-        }
 
         val availW = constraints.maxWidth.toFloat()
         val availH = constraints.maxHeight.toFloat()
@@ -424,6 +506,12 @@ internal fun LandscapeOpenBookSpread(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = spreadScale
+                    scaleY = spreadScale
+                    translationX = spreadOffset.x
+                    translationY = spreadOffset.y
+                }
                 .pointerInput(script, totalPages, availW, availH, pageW, pageH, spineX, bookTop) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

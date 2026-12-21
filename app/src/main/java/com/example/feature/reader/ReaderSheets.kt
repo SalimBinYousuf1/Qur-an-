@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -472,8 +474,17 @@ fun AyahActionBottomSheet(
     info: SelectedAyahInfo,
     displayArabicText: String? = null,
     isNightMode: Boolean = false,
+    isAyahAudioDownloaded: Boolean = false,
+    isDownloadingAyah: Boolean = false,
+    isSurahAudioDownloaded: Boolean = false,
+    hasTranslationAudio: Boolean = false,
+    isTranslationAudioPlaying: Boolean = false,
+    isTranslationAudioLoading: Boolean = false,
     onDismiss: () -> Unit,
     onPlayFromHere: () -> Unit,
+    onToggleTranslationAudio: () -> Unit = {},
+    onDownloadAyah: () -> Unit = {},
+    onDownloadSurah: () -> Unit = {},
     onToggleBookmark: () -> Unit,
     onEditNote: () -> Unit,
     onOpenTafsir: () -> Unit,
@@ -517,7 +528,9 @@ fun AyahActionBottomSheet(
                 Text(
                     text = info.translation,
                     style = QuranTypographyTokens.translationText(15),
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    textAlign = if (isMostlyArabicText(info.translation)) TextAlign.End else TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -529,6 +542,45 @@ fun AyahActionBottomSheet(
                 onClick = onPlayFromHere,
                 modifier = Modifier.testTag("ayah_action_play")
             )
+            if (hasTranslationAudio && !info.translation.isNullOrBlank()) {
+                HorizontalDivider(color = colors.divider)
+                AyahActionRow(
+                    icon = when {
+                        isTranslationAudioPlaying -> Icons.Outlined.Stop
+                        else -> Icons.Outlined.VolumeUp
+                    },
+                    label = when {
+                        isTranslationAudioLoading -> "Loading translation audio..."
+                        isTranslationAudioPlaying -> "Stop translation audio"
+                        else -> "Listen to translation audio"
+                    },
+                    onClick = onToggleTranslationAudio,
+                    modifier = Modifier.testTag("ayah_action_translation_audio")
+                )
+            }
+            HorizontalDivider(color = colors.divider)
+            AyahActionRow(
+                icon = when {
+                    isAyahAudioDownloaded -> Icons.Filled.CheckCircle
+                    else -> Icons.Outlined.CloudDownload
+                },
+                label = when {
+                    isDownloadingAyah -> "Downloading ayah audio..."
+                    isAyahAudioDownloaded -> "Ayah audio downloaded"
+                    else -> "Download this ayah audio"
+                },
+                onClick = onDownloadAyah,
+                modifier = Modifier.testTag("ayah_action_download_ayah")
+            )
+            if (!isSurahAudioDownloaded) {
+                HorizontalDivider(color = colors.divider)
+                AyahActionRow(
+                    icon = Icons.Outlined.Headphones,
+                    label = "Download full surah (${info.surahName})",
+                    onClick = onDownloadSurah,
+                    modifier = Modifier.testTag("ayah_action_download_surah")
+                )
+            }
             HorizontalDivider(color = colors.divider)
             AyahActionRow(
                 icon = Icons.AutoMirrored.Outlined.MenuBook,
@@ -587,6 +639,9 @@ fun AyahActionBottomSheet(
 fun TafsirBottomSheet(
     state: TafsirSheetState,
     isNightMode: Boolean = false,
+    isTafsirAudioPlaying: Boolean = false,
+    isTafsirAudioLoading: Boolean = false,
+    onToggleTafsirAudio: () -> Unit = {},
     onSelectEdition: (String) -> Unit,
     onSelectAyah: (AyahEntity) -> Unit = {},
     onNavigateAyah: (Int) -> Unit,
@@ -599,7 +654,8 @@ fun TafsirBottomSheet(
     val activeScript = LocalArabicScript.current
     val colors = baseColors.forReaderOverlay(isNightMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true)
+    val isArabicTafsir = state.selectedPack.language.equals("Arabic", ignoreCase = true) ||
+        state.selectedPack.language.equals("Urdu", ignoreCase = true)
     val listState = rememberLazyListState()
 
     val bodyScrollConnection = remember {
@@ -663,6 +719,30 @@ fun TafsirBottomSheet(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.tafsirBody.isNotBlank() && !state.isLoading) {
+                        androidx.compose.material3.IconButton(
+                            onClick = onToggleTafsirAudio,
+                            modifier = Modifier.testTag("tafsir_audio_toggle_btn")
+                        ) {
+                            when {
+                                isTafsirAudioLoading -> CircularProgressIndicator(
+                                    color = colors.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                isTafsirAudioPlaying -> Icon(
+                                    imageVector = Icons.Outlined.Stop,
+                                    contentDescription = "Stop tafsir audio",
+                                    tint = ErrorRed
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Outlined.VolumeUp,
+                                    contentDescription = "Listen to tafsir",
+                                    tint = colors.primary
+                                )
+                            }
+                        }
+                    }
                     TextButton(
                         onClick = { onNavigateAyah(-1) },
                         enabled = state.ayahGlobalIndex > 1
@@ -1340,6 +1420,9 @@ fun LivePageTranslationPanel(
     isLoading: Boolean,
     isNightMode: Boolean,
     isLandscapeSidePane: Boolean,
+    activeAudioAyahGlobal: Int? = null,
+    isAudioLoading: Boolean = false,
+    onToggleAyahTranslationAudio: (AyahWithTranslation) -> Unit = {},
     onSelectTranslation: (String) -> Unit,
     onOpenAllLanguages: () -> Unit,
     onDismiss: () -> Unit,
@@ -1519,11 +1602,44 @@ fun LivePageTranslationPanel(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = "${item.surahId}:${item.number}",
-                                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.primary
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.surahId}:${item.number}",
+                                            style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.primary
+                                        )
+                                        val effectivePackId = if (selectedTranslationId == "none") "en.sahih" else selectedTranslationId
+                                        if (com.example.data.download.DownloadRepository.hasTranslationAudio(effectivePackId)) {
+                                            val isThisPlaying = activeAudioAyahGlobal == item.globalIndex
+                                            androidx.compose.material3.IconButton(
+                                                onClick = { onToggleAyahTranslationAudio(item) },
+                                                modifier = Modifier.testTag("live_tr_audio_${item.surahId}_${item.number}")
+                                            ) {
+                                                when {
+                                                    isThisPlaying && isAudioLoading -> CircularProgressIndicator(
+                                                        strokeWidth = 2.dp,
+                                                        color = colors.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    isThisPlaying -> Icon(
+                                                        imageVector = Icons.Outlined.Stop,
+                                                        contentDescription = "Stop translation audio",
+                                                        tint = ErrorRed,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    else -> Icon(
+                                                        imageVector = Icons.Outlined.VolumeUp,
+                                                        contentDescription = "Play translation audio",
+                                                        tint = colors.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = item.textUthmani,
                                         style = QuranTypographyTokens.quranText(16, activeScript),

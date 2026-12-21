@@ -53,9 +53,13 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +123,7 @@ import com.example.ui.components.FormationMotionIcon
 import com.example.ui.components.FormationMotionMath
 import com.example.ui.components.LocalBottomChromePadding
 import com.example.ui.components.QuranCard
+import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.SurahRow
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicBevelBorder
@@ -214,6 +219,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenReader: (surahId: Int, ayah: Int, page: Int) -> Unit,
+    onOpenAyahOfDay: (surahId: Int, ayah: Int, page: Int) -> Unit = onOpenReader,
     onOpenQuranTab: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenBookmarks: () -> Unit,
@@ -233,6 +239,24 @@ fun HomeScreen(
     val listState = rememberLazyListState()
 
     var showOpenTooltip by remember { mutableStateOf(false) }
+
+    // One-time Indo-Pak download size prompt: if user declines/neglects, switch default to Imla'i (100% offline).
+    var indopakSizeBytes by remember { mutableStateOf<Long?>(null) }
+    var indopakSizeLoading by remember { mutableStateOf(false) }
+    val showIndopakPrompt = !state.settings.indopakPromptHandled &&
+        state.settings.arabicScript == ArabicScript.INDOPAK &&
+        remember(state.settings.indopakPromptHandled, state.settings.arabicScript) {
+            !container.hdPageManager.areAllIndoPakJuzCached()
+        } &&
+        state.surahs.isNotEmpty()
+
+    LaunchedEffect(showIndopakPrompt) {
+        if (showIndopakPrompt && indopakSizeBytes == null && !indopakSizeLoading) {
+            indopakSizeLoading = true
+            indopakSizeBytes = container.hdPageManager.calculateRemainingIndoPakSizeBytes()
+            indopakSizeLoading = false
+        }
+    }
 
     // Automatic 12-hour rotation for Random Ayah & Random Hadith reflections
     var reflectionBucket by remember { mutableLongStateOf(VerseOfTheDay.bucketFor12Hours()) }
@@ -379,47 +403,12 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val isNeu = colors.isNeumorphic
-                                val rimBorder = when {
-                                    colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
-                                    colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
-                                    isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-                                    else -> BorderStroke(0.75.dp, colors.divider)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(QuranDimens.IconCircleSize)
-                                        .then(
-                                            if (isNeu) {
-                                                Modifier.neumorphicExtruded(
-                                                    cornerRadius = 22.dp,
-                                                    isDark = colors.isDark,
-                                                    offset = 3.dp,
-                                                    blurRadius = 5.5.dp
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colors.surface,
-                                        border = rimBorder,
-                                        shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
-                                        tonalElevation = 0.dp,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.img_mosque_emblem),
-                                            contentDescription = stringResource(R.string.app_name),
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                        )
-                                    }
-                                }
+                                Image(
+                                    painter = painterResource(R.drawable.ic_quran_app_logo),
+                                    contentDescription = stringResource(R.string.app_name),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(QuranDimens.IconCircleSize)
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     CircleIconButton(
                                         icon = Icons.Outlined.Search,
@@ -531,14 +520,43 @@ fun HomeScreen(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    painter = painterResource(R.drawable.img_quran_book_icon),
-                                    contentDescription = surahTitle,
-                                    contentScale = ContentScale.Crop,
+                                val calligraphySurahName = remember(savedSurah?.nameArabic, activeScript) {
+                                    val raw = savedSurah?.nameArabic?.takeIf { it.isNotBlank() } ?: "الفاتحة"
+                                    ArabicDiacriticsHelper.formatForScript(raw, activeScript)
+                                }
+                                val calligraphyFontSize = when {
+                                    calligraphySurahName.length >= 12 -> 19.sp
+                                    calligraphySurahName.length >= 8 -> 21.sp
+                                    else -> 24.sp
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
+                                    border = BorderStroke(0.9.dp, colors.primary.copy(alpha = if (colors.isDark) 0.34f else 0.24f)),
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp,
                                     modifier = Modifier
-                                        .size(58.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                )
+                                        .widthIn(min = 78.dp, max = 112.dp)
+                                        .height(60.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = calligraphySurahName,
+                                            style = QuranTypographyTokens.calligraphy(activeScript).copy(
+                                                fontSize = calligraphyFontSize,
+                                                lineHeight = (calligraphyFontSize.value * 1.45f).sp
+                                            ),
+                                            color = colors.primary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            textAlign = TextAlign.Center,
+                                            overflow = TextOverflow.Clip
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -809,7 +827,7 @@ fun HomeScreen(
                                         translation = reflectionAyahTranslation,
                                         script = activeScript,
                                         isArabicUi = isArabic,
-                                        onClick = { onOpenReader(rAyah.surahId, rAyah.number, rAyah.page) },
+                                        onClick = { onOpenAyahOfDay(rAyah.surahId, rAyah.number, rAyah.page) },
                                         modifier = Modifier.weight(1f)
                                     )
                                     ReflectionHadithCard(
@@ -829,7 +847,7 @@ fun HomeScreen(
                                             translation = reflectionAyahTranslation,
                                             script = activeScript,
                                             isArabicUi = isArabic,
-                                            onClick = { onOpenReader(rAyah.surahId, rAyah.number, rAyah.page) },
+                                            onClick = { onOpenAyahOfDay(rAyah.surahId, rAyah.number, rAyah.page) },
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -992,6 +1010,111 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showIndopakPrompt) {
+        val popupColors = colors.asPopup()
+        val sizeLabel = indopakSizeBytes?.let { bytes ->
+            val mb = bytes / (1024.0 * 1024.0)
+            String.format(java.util.Locale.US, "%.1f MB", mb)
+        }
+        QuranOpaqueDialog(
+            onDismissRequest = {
+                scope.launch {
+                    container.preferences.setArabicScript(ArabicScript.IMLAEI)
+                    container.preferences.setIndopakPromptHandled(true)
+                }
+            },
+            extendedColors = popupColors,
+            title = {
+                Text(
+                    text = "Indo-Pak 13-Line Mushaf",
+                    style = QuranTypographyTokens.SectionTitle,
+                    color = popupColors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "First-time internet connection is required to download all 30 Juz PDF pages of the authentic 13-line Indo-Pak Mushaf for offline reading.",
+                        style = QuranTypographyTokens.Body,
+                        color = popupColors.textSecondary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = popupColors.primarySoft,
+                        border = BorderStroke(0.8.dp, popupColors.primary.copy(alpha = 0.25f)),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (indopakSizeLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = popupColors.primary
+                                )
+                                Text(
+                                    text = "Calculating download size…",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = popupColors.textPrimary
+                                )
+                            } else {
+                                Text(
+                                    text = if (sizeLabel != null) {
+                                        "Estimated download size: $sizeLabel (847 pages)"
+                                    } else {
+                                        "Unable to reach server right now. You can use Imla'i script offline anytime."
+                                    },
+                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                                    color = popupColors.primary
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "If you skip or stay offline, the app will switch to Imla'i Mushaf by default so you never need internet to read.",
+                        style = QuranTypographyTokens.Caption,
+                        color = popupColors.textSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            container.preferences.setIndopakPromptHandled(true)
+                            container.downloadRepository.startHdPagesDownload(ArabicScript.INDOPAK)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = popupColors.primary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("indopak_prompt_download")
+                ) {
+                    Text(if (sizeLabel != null) "Download ($sizeLabel)" else "Download")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            container.preferences.setArabicScript(ArabicScript.IMLAEI)
+                            container.preferences.setIndopakPromptHandled(true)
+                        }
+                    },
+                    modifier = Modifier.testTag("indopak_prompt_use_imlaei")
+                ) {
+                    Text("Use Imla'i (Offline)", color = popupColors.textSecondary)
+                }
+            }
+        )
     }
 }
 

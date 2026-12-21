@@ -43,7 +43,8 @@ data class UserSettings(
     val fontSize: QuranFontSize = QuranFontSize.MEDIUM,
     val readingMode: ReadingMode = ReadingMode.MUSHAF,
     val arabicScript: ArabicScript = ArabicScript.INDOPAK,
-    val twoPageLandscape: Boolean = true,
+    val twoPageLandscape: Boolean = false,
+    val indopakPromptHandled: Boolean = false,
     val nightMode: Boolean = false,
     val keepScreenOn: Boolean = true,
     val selectedReciterId: String = "alafasy",
@@ -86,6 +87,7 @@ class AppPreferences(private val context: Context) {
         val READING_MODE = stringPreferencesKey("reading_mode")
         val ARABIC_SCRIPT = stringPreferencesKey("arabic_script")
         val TWO_PAGE_LANDSCAPE = booleanPreferencesKey("two_page_landscape")
+        val INDOPAK_PROMPT_HANDLED = booleanPreferencesKey("indopak_prompt_handled")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val RECITER_ID = stringPreferencesKey("reciter_id")
@@ -129,7 +131,8 @@ class AppPreferences(private val context: Context) {
             fontSize = runCatching { QuranFontSize.valueOf(prefs[Keys.FONT_SIZE] ?: "MEDIUM") }.getOrDefault(QuranFontSize.MEDIUM),
             readingMode = runCatching { ReadingMode.valueOf(prefs[Keys.READING_MODE] ?: "MUSHAF") }.getOrDefault(ReadingMode.MUSHAF),
             arabicScript = runCatching { ArabicScript.valueOf(prefs[Keys.ARABIC_SCRIPT] ?: ArabicScript.INDOPAK.name) }.getOrDefault(ArabicScript.INDOPAK),
-            twoPageLandscape = prefs[Keys.TWO_PAGE_LANDSCAPE] ?: true,
+            twoPageLandscape = prefs[Keys.TWO_PAGE_LANDSCAPE] ?: false,
+            indopakPromptHandled = prefs[Keys.INDOPAK_PROMPT_HANDLED] ?: false,
             nightMode = prefs[Keys.NIGHT_MODE] ?: false,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             selectedReciterId = prefs[Keys.RECITER_ID] ?: "alafasy",
@@ -212,6 +215,10 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setTwoPageLandscape(enabled: Boolean) {
         context.dataStore.edit { it[Keys.TWO_PAGE_LANDSCAPE] = enabled }
+    }
+
+    suspend fun setIndopakPromptHandled(handled: Boolean) {
+        context.dataStore.edit { it[Keys.INDOPAK_PROMPT_HANDLED] = handled }
     }
 
     suspend fun setNightMode(enabled: Boolean) {

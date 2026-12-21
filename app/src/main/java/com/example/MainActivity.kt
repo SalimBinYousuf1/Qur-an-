@@ -108,7 +108,7 @@ object Routes {
     const val HADITH = "hadith?bookId={bookId}&num={num}"
     const val QIBLA = "qibla"
     const val MORE = "more"
-    const val READER = "reader/{surah}/{ayah}/{page}"
+    const val READER = "reader/{surah}/{ayah}/{page}?highlight={highlight}"
     const val SEARCH = "search?surah={surah}&query={query}"
     const val BOOKMARKS = "bookmarks"
     const val NOTES = "notes"
@@ -123,7 +123,8 @@ object Routes {
 
     fun hadith(bookId: String? = null, num: Int? = null) =
         "hadith?bookId=${android.net.Uri.encode(bookId ?: "")}&num=${num ?: -1}"
-    fun reader(surah: Int, ayah: Int, page: Int) = "reader/$surah/$ayah/$page"
+    fun reader(surah: Int, ayah: Int, page: Int, highlight: Boolean = false) =
+        "reader/$surah/$ayah/$page?highlight=$highlight"
     fun search(surah: Int? = null, query: String? = null) =
         "search?surah=${surah ?: -1}&query=${android.net.Uri.encode(query ?: "")}"
     fun audioHome(promptSurah: Int? = null) = "audio_home?promptSurah=${promptSurah ?: -1}"
@@ -262,11 +263,14 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenSearch = { navController.navigate(Routes.search()) },
                                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                                 onOpenReader = { surah, ayah, page ->
-                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                    navController.navigate(Routes.reader(surah, ayah, page, highlight = false))
+                                },
+                                onOpenAyahOfDay = { surah, ayah, page ->
+                                    navController.navigate(Routes.reader(surah, ayah, page, highlight = false))
                                 },
                                 onOpenQuranTab = {
                                     navController.navigate(Routes.QURAN) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        popUpTo(Routes.HOME) { saveState = true }
                                         launchSingleTop = true
                                         restoreState = true
                                     }
@@ -276,13 +280,13 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenNotes = { navController.navigate(Routes.NOTES) },
                                 onOpenHadith = { bookId, num ->
                                     navController.navigate(Routes.hadith(bookId, num)) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        popUpTo(Routes.HOME) { saveState = true }
                                         launchSingleTop = true
                                     }
                                 },
                                 onOpenMore = {
                                     navController.navigate(Routes.MORE) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        popUpTo(Routes.HOME) { saveState = true }
                                         launchSingleTop = true
                                         restoreState = true
                                     }
@@ -325,7 +329,7 @@ fun QuranRootApp(container: AppContainer) {
                                 onBack = null,
                                 onOpenCalculationMethod = { navController.navigate(Routes.CALCULATION_METHOD) },
                                 onOpenReader = { surah, ayah, page ->
-                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                    navController.navigate(Routes.reader(surah, ayah, page, highlight = false))
                                 }
                             )
                         }
@@ -346,18 +350,21 @@ fun QuranRootApp(container: AppContainer) {
                             arguments = listOf(
                                 navArgument("surah") { type = NavType.IntType },
                                 navArgument("ayah") { type = NavType.IntType },
-                                navArgument("page") { type = NavType.IntType }
+                                navArgument("page") { type = NavType.IntType },
+                                navArgument("highlight") { type = NavType.BoolType; defaultValue = false }
                             )
                         ) { entry ->
                             val surah = entry.arguments?.getInt("surah") ?: 1
                             val ayah = entry.arguments?.getInt("ayah") ?: 1
                             val page = entry.arguments?.getInt("page") ?: 1
+                            val highlight = entry.arguments?.getBoolean("highlight") ?: false
                             ReaderScreen(
                                 container = container,
                                 surahId = surah,
                                 ayahNumber = ayah,
                                 page = page,
                                 modeOverride = null,
+                                highlightLanding = highlight,
                                 onBack = { navController.popBackStack() },
                                 onOpenSearchForSurah = { sId -> navController.navigate(Routes.search(surah = sId)) },
                                 onOpenAudio = { promptSurah -> navController.navigate(Routes.audioHome(promptSurah)) },
@@ -381,11 +388,11 @@ fun QuranRootApp(container: AppContainer) {
                                 initialQuery = queryArg,
                                 onBack = { navController.popBackStack() },
                                 onOpenHit = { surah, ayah, page ->
-                                    navController.navigate(Routes.reader(surah, ayah, page))
+                                    navController.navigate(Routes.reader(surah, ayah, page, highlight = false))
                                 },
                                 onOpenHadith = { bookId, hadithNum ->
                                     navController.navigate(Routes.hadith(bookId, hadithNum)) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        popUpTo(Routes.HOME) { saveState = true }
                                         launchSingleTop = true
                                     }
                                 }
@@ -507,13 +514,17 @@ fun QuranRootApp(container: AppContainer) {
                                 tabs = tabs,
                                 selectedRoute = currentRoute ?: Routes.HOME,
                                 onSelect = { tab ->
-                                    val targetRoute = if (tab.route == Routes.HADITH) Routes.hadith() else tab.route
-                                    navController.navigate(targetRoute) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                    if (tab.route != currentRoute) {
+                                        val targetRoute = if (tab.route == Routes.HADITH) Routes.hadith() else tab.route
+                                        runCatching {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(Routes.HOME) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
                                     }
                                 }
                             )

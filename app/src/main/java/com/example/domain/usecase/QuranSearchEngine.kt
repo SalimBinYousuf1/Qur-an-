@@ -539,7 +539,9 @@ object QuranSearchEngine {
         val referenceRangeEnd = referenceWithEnd?.third
         val hadithIntent = parseHadithReference(cleaned)
         val isSajdah = lower.contains("sajdah") || lower.contains("sajda") ||
-            lower.contains("sujood") || lower.contains("prostration") || cleaned.contains("سجدة")
+            lower.contains("sujood") || lower.contains("prostrat") || lower.contains("tilawat") ||
+            cleaned.contains("سجدة") || cleaned.contains("سجدہ") || cleaned.contains("سجدے") ||
+            cleaned.contains("सजदा")
 
         val surahMatches = if (hadithIntent == null && (cleaned.length >= 2 || cleaned.toIntOrNull() != null)) {
             matchSurahs(cleaned, surahs)
@@ -638,7 +640,11 @@ object QuranSearchEngine {
     }
 
     private fun parsePageJump(lower: String, maxPage: Int = 604): Int? {
-        val m = Regex("^(?:page|pg|p\\.?|safha|صفحة|صفحہ)\\s*(\\d{1,3})$").matchEntire(lower)
+        val stripped = lower
+            .replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|turn\\s+to|flip\\s+to|find|goto)\\s+"), "")
+            .trim()
+        val m = Regex("^(?:page|pg|p\\.?|safha|safah|صفحة|صفحہ|صفحه|पृष्ठ|सफा|پہج)\\s*(?:no\\.?\\s*|number\\s*|#|num\\.?\\s*)?(\\d{1,3})$")
+            .matchEntire(stripped)
         if (m != null) {
             val n = m.groupValues[1].toIntOrNull() ?: return null
             if (n in 1..maxPage) return n
@@ -647,10 +653,19 @@ object QuranSearchEngine {
     }
 
     private fun parseJuzJump(lower: String): Int? {
-        if (lower.contains("amma") && (lower.contains("juz") || lower.contains("para") || lower.contains("sipara") || lower.contains("جزء"))) {
+        val stripped = lower
+            .replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|find|goto)\\s+"), "")
+            .trim()
+        if ((stripped.contains("amma") || stripped.contains("عم")) &&
+            (stripped.contains("juz") || stripped.contains("para") || stripped.contains("sipara") ||
+                stripped.contains("پارہ") || stripped.contains("جزء"))
+        ) {
             return 30
         }
-        val m = Regex("^(?:juz|juzz|para|parah|sipara|part|الجزء|جزء)\\s*(\\d{1,2})$").matchEntire(lower)
+        if (Regex("^(?:last|final)\\s+(?:juz|juzz|para|parah|sipara|siparah)$").matches(stripped)) return 30
+        if (Regex("^(?:first|1st|opening)\\s+(?:juz|juzz|para|parah|sipara|siparah)$").matches(stripped)) return 1
+        val m = Regex("^(?:juz|juzz|juz'|juze|para|parah|sipara|siparah|sp|part|الجزء|جزء|پارہ|پاره|سپارہ|سپاره|पारा|सुपारा)\\s*(?:no\\.?\\s*|number\\s*|#|num\\.?\\s*)?(\\d{1,2})$")
+            .matchEntire(stripped)
         if (m != null) {
             val n = m.groupValues[1].toIntOrNull() ?: return null
             if (n in 1..30) return n
@@ -674,13 +689,17 @@ object QuranSearchEngine {
             return Triple(surahId, ayahStart, endClamped)
         }
 
+        val strippedLower = lower
+            .replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|find|goto|please|plz)\\s+"), "")
+            .trim()
+
         // 1) Compact & symbolic numeric references:
-        // "2:255", "2.255", "2/255", "2-255", "2,255", "2|255", "2 255",
-        // "[2:255]", "(2:255)", "#2:255", "q2:255", "s2:255", "s2a255", "2:285-286"
+        // "2:255", "2.255", "2/255", "2-255", "2,255", "2|255", "2 255", "2:285 to 286",
+        // "[2:255]", "(2:255)", "#2:255", "q2:255", "quran 2:255", "s2:255", "s2a255", "2:285-286"
         val compactRegex = Regex(
-            "^(?:[\\[(#]|q(?:uran)?\\.?\\s*|s\\.?\\s*)?(\\d{1,3})\\s*(?:[:：./\\-,|\\s]|a|v)\\s*#?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?[\\])]?$"
+            "^(?:[\\[(#]|q(?:uran)?\\.?\\s*|s\\.?\\s*)?(\\d{1,3})\\s*(?:[:：./\\-,|\\s]|a|v)\\s*#?(\\d{1,3})(?:\\s*(?:[-–—]|to)\\s*(\\d{1,3}))?[\\])]?$"
         )
-        compactRegex.matchEntire(lower)?.let { m ->
+        compactRegex.matchEntire(strippedLower)?.let { m ->
             val s = m.groupValues[1].toIntOrNull()
             val a = m.groupValues[2].toIntOrNull()
             val end = m.groupValues[3].toIntOrNull()
@@ -690,11 +709,11 @@ object QuranSearchEngine {
         }
 
         // 2) Verbose numeric forward:
-        // "surah 2 ayah 255", "surah #2 verse #255", "ch 2 v 255", "سورة 2 آية 255"
+        // "surah 2 ayah 255", "surah #2 verse #255", "ch 2 v 255", "سورة 2 آية 255", "سورہ 2 آیت 255"
         val verboseNumeric = Regex(
-            "^(?:surah|sura|surat|ch|chapter|سورة)\\s*(?:no\\.?\\s*|number\\s*|#)?(\\d{1,3})\\s*(?:ayah|ayat|aya|verse|v|a|آية|اية|[:：./\\-,|\\s])+\\s*(?:no\\.?\\s*|#)?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?$"
+            "^(?:surah|sura|surat|ch|chapter|سورة|سوره|سورہ|سورۃ)\\s*(?:no\\.?\\s*|number\\s*|#)?(\\d{1,3})\\s*(?:ayah|ayat|aya|aayat|verse|ver|v|a|آية|اية|آیت|ايت|[:：./\\-,|\\s])+\\s*(?:no\\.?\\s*|#)?(\\d{1,3})(?:\\s*(?:[-–—]|to)\\s*(\\d{1,3}))?$"
         )
-        verboseNumeric.matchEntire(lower)?.let { m ->
+        verboseNumeric.matchEntire(strippedLower)?.let { m ->
             val s = m.groupValues[1].toIntOrNull()
             val a = m.groupValues[2].toIntOrNull()
             val end = m.groupValues[3].toIntOrNull()
@@ -704,11 +723,11 @@ object QuranSearchEngine {
         }
 
         // 3) Reversed ayah-first format:
-        // "ayah 255 of baqarah", "verse 255 surah 2", "ayat 13 in rahman", "آية 255 سورة البقرة"
+        // "ayah 255 of baqarah", "verse 255 surah 2", "ayat 13 in rahman", "آية 255 سورة البقرة", "آیت 255 سورہ البقرہ"
         val reversedRegex = Regex(
-            "^(?:ayah|ayat|aya|verse|v|a|آية|اية)\\s*(?:no\\.?\\s*|#)?(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?\\s+(?:(?:of|in|from|من)\\s+)?(?:(?:surah|sura|surat|ch|chapter|سورة)\\s*(?:no\\.?\\s*|#)?)?(.+?)$"
+            "^(?:ayah|ayat|aya|aayat|verse|ver|v|a|آية|اية|آیت|ايت)\\s*(?:no\\.?\\s*|number\\s*|#)?(\\d{1,3})(?:\\s*(?:[-–—]|to)\\s*(\\d{1,3}))?\\s+(?:(?:of|in|from|on|من|في|کی|کا)\\s+)?(?:(?:surah|sura|surat|ch|chapter|سورة|سوره|سورہ|سورۃ)\\s*(?:no\\.?\\s*|#)?)?(.+?)$"
         )
-        reversedRegex.matchEntire(lower)?.let { m ->
+        reversedRegex.matchEntire(strippedLower)?.let { m ->
             val ayahNum = m.groupValues[1].toIntOrNull()
             val ayahEnd = m.groupValues[2].toIntOrNull()
             val targetSurahRaw = m.groupValues[3].trim()
@@ -725,26 +744,31 @@ object QuranSearchEngine {
             }
         }
 
-        // 4) Positional start/end of surah: "last ayah of baqarah", "first verse of yasin"
+        // 4) Positional start/middle/end of surah:
+        // "last ayah of baqarah", "first verse of yasin", "middle ayah of baqarah", "2nd last ayah of baqarah"
         val ordinalRegex = Regex(
-            "^(last|final|end|first|opening|start)\\s+(?:ayah|ayat|aya|verse|آية|اية)?\\s*(?:(?:of|in|from|من)\\s+)?(.+?)$"
+            "^(last|final|end|closing|first|opening|start|1st|middle|mid|center|centre|half|آخری|اخری|پہلی|पहली|आखिरी)\\s+(?:ayah|ayat|aya|aayat|verse|آية|اية|آیت)?\\s*(?:(?:of|in|from|من|کی|کا)\\s+)?(.+?)$"
         )
-        ordinalRegex.matchEntire(lower)?.let { m ->
+        ordinalRegex.matchEntire(strippedLower)?.let { m ->
             val pos = m.groupValues[1]
             val surahPart = m.groupValues[2].trim()
             val matched = matchSurahs(surahPart, surahs).firstOrNull()
             if (matched != null) {
-                val targetAyah = if (pos in setOf("last", "final", "end")) matched.surah.ayahCount else 1
+                val targetAyah = when (pos) {
+                    "last", "final", "end", "closing", "آخری", "اخری", "आखिरी" -> matched.surah.ayahCount
+                    "middle", "mid", "center", "centre", "half" -> ((matched.surah.ayahCount + 1) / 2).coerceAtLeast(1)
+                    else -> 1
+                }
                 validate(matched.surah.id, targetAyah, targetAyah)?.let { return it }
             }
         }
 
         // 5) Named Surah + separator / ayah keyword + number:
-        // "baqarah 255", "baqarah:255", "surah al-baqarah ayah 255", "البقرة 255", "سورة البقرة:٢٥٥"
+        // "baqarah 255", "baqarah:255", "surah al-baqarah ayah 255", "البقرة 255", "سورة البقرة:٢٥٥", "baqarah 285 to 286"
         val namedRegex = Regex(
-            "^(.+?)(?:\\s*(?:[:：./\\-,|]|#|(?:ayah|ayat|aya|verse|v|a|آية|اية)\\s*(?:no\\.?\\s*|#)?)\\s*|\\s+)(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?$"
+            "^(.+?)(?:\\s*(?:[:：./\\-,|]|#|(?:ayah|ayat|aya|aayat|verse|ver|v|a|آية|اية|آیت|ايت)\\s*(?:no\\.?\\s*|number\\s*|#)?)\\s*|\\s+)(\\d{1,3})(?:\\s*(?:[-–—]|to)\\s*(\\d{1,3}))?$"
         )
-        namedRegex.matchEntire(normalizedInput)?.let { m ->
+        namedRegex.matchEntire(normalizedInput.replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|find|goto|please)\\s+", RegexOption.IGNORE_CASE), "").trim())?.let { m ->
             val prefix = m.groupValues[1].trim()
             val ayahNum = m.groupValues[2].toIntOrNull()
             val ayahEnd = m.groupValues[3].toIntOrNull()
@@ -838,7 +862,8 @@ object QuranSearchEngine {
 
     internal fun matchSurahs(query: String, surahs: List<SurahEntity>): List<SurahMatch> {
         val cleaned = toLatinDigits(query).trim()
-            .replace(Regex("^(?:surah|sura|surat|chapter|ch|سورة|سوره)\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|find|goto|please)\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(?:surah|sura|surat|chapter|ch|سورة|سوره|سورہ|سورۃ)\\s+", RegexOption.IGNORE_CASE), "")
             .trim()
         val numeric = cleaned.removePrefix("surah").removePrefix("sura").trim().toIntOrNull()
         if (numeric != null && numeric in 1..114) {
@@ -1071,8 +1096,11 @@ object QuranSearchEngine {
     }
 
     private val NON_SURAH_KEYWORDS = setOf(
-        "page", "pg", "p", "safha", "juz", "juzz", "para", "parah", "sipara", "part",
-        "surah", "sura", "surat", "chapter", "ch", "ayah", "ayat", "aya", "verse",
+        "page", "pg", "p", "safha", "safah", "صفحة", "صفحہ",
+        "juz", "juzz", "juz'", "juze", "para", "parah", "sipara", "siparah", "sp", "part", "پارہ", "پاره", "جزء",
+        "ruku", "rukoo", "rukuh", "manzil", "hizb", "rub",
+        "surah", "sura", "surat", "chapter", "ch", "سورہ", "سورۃ", "سورة",
+        "ayah", "ayat", "aya", "aayat", "verse", "آیت", "آية",
         "hadith", "hadees", "hadis", "h"
     )
 

@@ -27,6 +27,8 @@ import com.example.domain.usecase.ArabicNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -159,6 +161,48 @@ class HdPageManager(private val context: Context) {
     fun isIndoPakJuzCached(juz: Int): Boolean {
         val file = indoPakJuzPdfFile(juz)
         return file.exists() && file.length() >= MIN_VALID_PDF_BYTES
+    }
+
+    fun areAllIndoPakJuzCached(): Boolean = (1..30).all { isIndoPakJuzCached(it) }
+
+    fun missingIndoPakJuzList(): List<Int> = (1..30).filterNot { isIndoPakJuzCached(it) }
+
+    /**
+     * Issues parallel HTTP HEAD requests across missing Juz PDFs (1..30) on islamicstudies.info
+     * to compute exact remaining download bytes. Returns null if offline or server omits Content-Length.
+     */
+    suspend fun calculateRemainingIndoPakSizeBytes(): Long? = withContext(Dispatchers.IO) {
+        val missing = missingIndoPakJuzList()
+        if (missing.isEmpty()) return@withContext 0L
+        val headClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val lengths = coroutineScope {
+            missing.map { juz ->
+                async {
+                    runCatching {
+                        val req = Request.Builder()
+                            .url(IndoPakPageCatalog.juzPdfUrl(juz))
+                            .head()
+                            .header("User-Agent", INDOPAK_USER_AGENT)
+                            .build()
+                        headClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) -1L
+                            else resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        }
+                    }.getOrDefault(-1L)
+                }
+            }.map { it.await() }
+        }
+        val valid = lengths.filter { it > 0L }
+        if (valid.isEmpty()) return@withContext null
+        val totalBytes = valid.sum()
+        if (valid.size < missing.size) {
+            ((totalBytes.toDouble() / valid.size) * missing.size).toLong()
+        } else {
+            totalBytes
+        }
     }
 
     fun hdPageFile(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File =

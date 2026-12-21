@@ -138,6 +138,7 @@ val PopupChipClassicDark = Color(0xFF262B34)
 
 // Reader & Overlay constants
 val AyahHighlightColor = Color(0x384D7CFE) // Accent at ~22% alpha so highlight covers ayah clearly
+val AyahLandingHighlightColor = Color(0x6B4FC3F7) // Crisp light-blue highlight for 5-second jump/search landing
 val NightOverlayColor = Color(0x59000000)  // #000000 at 35% alpha
 val ReaderNightNeutral = Color(0xFF1B1E24)
 val ScrimColor = Color(0x9912151E)         // 60% opaque deep slate scrim

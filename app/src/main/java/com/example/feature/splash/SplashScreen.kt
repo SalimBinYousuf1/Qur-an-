@@ -45,10 +45,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val SplashStartReadingRect = ExactImageHotspotMath.RectF(
-    left = 0.252f,
-    top = 0.535f,
-    right = 0.748f,
-    bottom = 0.595f
+    left = 0.220f,
+    top = 0.544f,
+    right = 0.780f,
+    bottom = 0.612f
 )
 
 @Composable
@@ -138,7 +138,7 @@ fun SplashScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Exact interactive hitbox directly over the "Start Reading ->" glass pill
+        // Exact interactive hitbox directly over the "Start Reciting ->" glass pill
         ExactImageHotspot(
             normalizedRect = SplashStartReadingRect,
             containerWidthPx = containerW,

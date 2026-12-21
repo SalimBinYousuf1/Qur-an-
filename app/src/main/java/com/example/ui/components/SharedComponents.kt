@@ -1,10 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,13 +57,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -1644,151 +1657,345 @@ fun BottomTabBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
-    val isNeu = colors.isNeumorphic
+    val isDark = colors.isDark
     val selectedIndex = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val resolvedBarBg = if (!colors.isAtmospheric) colors.surface.copy(alpha = 1f) else colors.surface
-    val rimBorder = when {
+
+    // Strictly app-themed claymorphism surfaces derived from LocalQuranColors
+    val barTopColor = when {
+        colors.isRainGlass -> colors.surface.copy(alpha = 0.88f)
+        colors.isDayNight -> colors.surface.copy(alpha = 0.94f)
+        isDark -> androidx.compose.ui.graphics.lerp(colors.surface, Color.White, 0.08f)
+        else -> androidx.compose.ui.graphics.lerp(colors.surface, Color.White, 0.65f)
+    }
+    val barBottomColor = when {
+        colors.isRainGlass -> colors.surface.copy(alpha = 0.78f)
+        colors.isDayNight -> androidx.compose.ui.graphics.lerp(colors.surface, colors.background, 0.35f)
+        isDark -> androidx.compose.ui.graphics.lerp(colors.surface, Color.Black, 0.18f)
+        else -> androidx.compose.ui.graphics.lerp(colors.surface, colors.primarySoft, 0.38f)
+    }
+    val barRimTop = when {
+        colors.isRainGlass -> Color(0x70B7D5FF)
+        isDark -> Color.White.copy(alpha = 0.18f)
+        else -> Color.White.copy(alpha = 0.92f)
+    }
+    val barRimBottom = when {
+        isDark || colors.isRainGlass -> Color.Black.copy(alpha = 0.42f)
+        else -> colors.primary.copy(alpha = 0.12f)
+    }
+    val barBorder = when {
         colors.isRainGlass -> BorderStroke(0.9.dp, Color(0x528BB8F0))
         colors.isDayNight -> BorderStroke(0.9.dp, colors.divider)
-        isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-        else -> BorderStroke(0.85.dp, colors.divider)
+        isDark -> BorderStroke(0.85.dp, colors.divider)
+        else -> BorderStroke(0.85.dp, colors.divider.copy(alpha = 0.9f))
     }
+
+    val selTopColor = when {
+        colors.isRainGlass -> colors.primary.copy(alpha = 0.28f)
+        isDark -> androidx.compose.ui.graphics.lerp(colors.primarySoft, Color.White, 0.08f)
+        else -> Color.White
+    }
+    val selBottomColor = when {
+        colors.isRainGlass -> colors.primary.copy(alpha = 0.16f)
+        isDark -> colors.primarySoft
+        else -> androidx.compose.ui.graphics.lerp(colors.primarySoft, colors.surface, 0.35f)
+    }
+    val selRimTop = when {
+        colors.isRainGlass -> Color(0x77CFE5FF)
+        isDark -> Color.White.copy(alpha = 0.20f)
+        else -> Color.White
+    }
+    val selRimBottom = when {
+        isDark || colors.isRainGlass -> Color.Black.copy(alpha = 0.30f)
+        else -> colors.primary.copy(alpha = 0.14f)
+    }
+
+    // Track per-tab formation trigger safely using mutableStateListOf
+    val tabFormationKeys = remember(tabs.size) {
+        androidx.compose.runtime.mutableStateListOf<Int>().apply {
+            repeat(tabs.size) { add(0) }
+        }
+    }
+    var hasInitialized by remember { mutableStateOf(false) }
+
+    // Selection capsule squash-and-stretch settle physics
+    val capsuleScaleX = remember { Animatable(1f) }
+    val capsuleScaleY = remember { Animatable(1f) }
+    val glideEase = remember { CubicBezierEasing(0.32f, 0.72f, 0f, 1f) }
+    val settleEase = remember { CubicBezierEasing(0.34f, 1.32f, 0.64f, 1f) }
+    val pressReleaseEase = remember { CubicBezierEasing(0.34f, 1.25f, 0.64f, 1f) }
+
+    LaunchedEffect(selectedIndex, tabs.size) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        if (selectedIndex in 0 until tabFormationKeys.size) {
+            tabFormationKeys[selectedIndex] = tabFormationKeys[selectedIndex] + 1
+        }
+        delay(170L)
+        launch {
+            capsuleScaleX.snapTo(1.10f)
+            capsuleScaleX.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 560
+                    1.10f at 0 using settleEase
+                    0.96f at 200 using settleEase
+                    1.0f at 560
+                }
+            )
+        }
+        launch {
+            capsuleScaleY.snapTo(0.88f)
+            capsuleScaleY.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 560
+                    0.88f at 0 using settleEase
+                    1.04f at 200 using settleEase
+                    1.0f at 560
+                }
+            )
+        }
+    }
+
+    val barShape = RoundedCornerShape(999.dp)
+    val barHeight = 68.dp
+    val innerPad = 6.dp
+    val itemGap = 2.dp
+    val capsuleCorner = 26.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(QuranDimens.BottomTabBarHeight)
-                .then(
-                    if (isNeu) {
-                        Modifier.neumorphicExtruded(
-                            cornerRadius = 32.dp,
-                            isDark = colors.isDark,
-                            offset = 4.5.dp,
-                            blurRadius = 8.dp
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
+                .height(barHeight),
+            shape = barShape,
+            color = Color.Transparent,
+            border = barBorder,
+            shadowElevation = if (isDark || colors.isRainGlass) 12.dp else 8.dp,
+            tonalElevation = 0.dp
         ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(32.dp),
-                color = resolvedBarBg,
-                contentColor = colors.textPrimary,
-                border = rimBorder,
-                shadowElevation = if (isNeu) 0.dp else if (colors.isAtmospheric) 10.dp else 6.dp,
-                tonalElevation = 0.dp
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            when {
-                                isNeu -> Modifier.background(neumorphicFaceBrush(colors, resolvedBarBg))
-                                !colors.isAtmospheric -> Modifier.background(resolvedBarBg)
-                                else -> Modifier
-                            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(barTopColor, barBottomColor)
                         )
-                        .padding(5.dp)
-                ) {
-                    val count = tabs.size.coerceAtLeast(1)
-                    val tabWidth = maxWidth / count
-                    val activeOffset by animateDpAsState(
-                        targetValue = tabWidth * selectedIndex,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                        label = "floating_tab_pill_offset"
                     )
-
-                    // Sliding active capsule (depressed inset slot in Soft Neumorphic)
-                    val pillBg = when {
-                        colors.isDayNight && !colors.isDark -> colors.primarySoft
-                        colors.isAtmospheric -> Color(0x3670B5FF)
-                        isNeu -> neumorphicRecessedColor(colors)
-                        else -> colors.primarySoft
+                    // Inner molded clay bevel: top highlight + bottom subtle tint
+                    .drawWithContent {
+                        drawContent()
+                        val r = size.height / 2f
+                        val insetPath = Path().apply {
+                            addRoundRect(
+                                RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r))
+                            )
+                        }
+                        clipPath(insetPath) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(barRimTop, Color.Transparent),
+                                    startY = 0f,
+                                    endY = 4.dp.toPx()
+                                ),
+                                size = Size(size.width, 4.dp.toPx())
+                            )
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, barRimBottom),
+                                    startY = size.height - 6.dp.toPx(),
+                                    endY = size.height
+                                ),
+                                topLeft = Offset(0f, size.height - 6.dp.toPx()),
+                                size = Size(size.width, 6.dp.toPx())
+                            )
+                        }
                     }
+                    .padding(innerPad)
+            ) {
+                val count = tabs.size.coerceAtLeast(1)
+                val totalGap = itemGap * (count - 1)
+                val tabWidth = ((maxWidth - totalGap) / count).coerceAtLeast(0.dp)
+                val activeOffset by animateDpAsState(
+                    targetValue = (tabWidth + itemGap) * selectedIndex,
+                    animationSpec = tween(durationMillis = 480, easing = glideEase),
+                    label = "clay_capsule_offset"
+                )
+
+                // Gliding sculpted clay selection capsule (hardware-safe Compose elevation)
+                Surface(
+                    modifier = Modifier
+                        .offset(x = activeOffset)
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = capsuleScaleX.value.coerceIn(0.85f, 1.2f)
+                            scaleY = capsuleScaleY.value.coerceIn(0.80f, 1.15f)
+                        },
+                    shape = RoundedCornerShape(capsuleCorner),
+                    color = Color.Transparent,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (isDark || colors.isRainGlass) colors.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.9f)
+                    ),
+                    shadowElevation = if (isDark || colors.isRainGlass) 2.dp else 4.dp,
+                    tonalElevation = 0.dp
+                ) {
                     Box(
                         modifier = Modifier
-                            .offset(x = activeOffset)
-                            .width(tabWidth)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(27.dp))
-                            .background(pillBg)
-                            .then(
-                                if (isNeu) {
-                                    Modifier.neumorphicInset(
-                                        cornerRadius = 27.dp,
-                                        isDark = colors.isDark,
-                                        offset = 3.dp,
-                                        blurRadius = 5.dp
+                            .fillMaxSize()
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(selTopColor, selBottomColor)
+                                )
+                            )
+                            .drawWithContent {
+                                drawContent()
+                                val r = capsuleCorner.toPx()
+                                val selPath = Path().apply {
+                                    addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+                                }
+                                clipPath(selPath) {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(selRimTop, Color.Transparent),
+                                            startY = 0f,
+                                            endY = 3.5.dp.toPx()
+                                        ),
+                                        size = Size(size.width, 3.5.dp.toPx())
                                     )
-                                } else {
-                                    Modifier
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, selRimBottom),
+                                            startY = size.height - 5.dp.toPx(),
+                                            endY = size.height
+                                        ),
+                                        topLeft = Offset(0f, size.height - 5.dp.toPx()),
+                                        size = Size(size.width, 5.dp.toPx())
+                                    )
+                                }
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(itemGap),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    tabs.forEachIndexed { idx, tab ->
+                        val selected = tab.route == selectedRoute
+                        val formKey = tabFormationKeys.getOrNull(idx) ?: 0
+                        val palette = remember(tab.route, colors.primary, colors.gold, colors.textSecondary, isDark) {
+                            clayPaletteForRoute(
+                                route = tab.route,
+                                primaryColor = colors.primary,
+                                goldColor = colors.gold,
+                                mutedColor = colors.textSecondary,
+                                isDark = isDark || colors.isRainGlass
+                            )
+                        }
+                        val tabInteraction = remember { MutableInteractionSource() }
+                        val tabPressed by tabInteraction.collectIsPressedAsState()
+
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (tabPressed) 0.90f else 1.0f,
+                            animationSpec = tween(
+                                durationMillis = if (tabPressed) 110 else 420,
+                                easing = pressReleaseEase
+                            ),
+                            label = "clay_tab_press"
+                        )
+
+                        val labelOffsetY = remember { Animatable(0f) }
+                        val labelAlpha = remember { Animatable(1f) }
+                        LaunchedEffect(selected, formKey) {
+                            if (selected) {
+                                labelOffsetY.snapTo(5f)
+                                labelAlpha.snapTo(0.35f)
+                                launch {
+                                    labelOffsetY.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(460, easing = settleEase)
+                                    )
+                                }
+                                launch {
+                                    labelAlpha.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(460)
+                                    )
+                                }
+                            } else {
+                                labelOffsetY.snapTo(0f)
+                                labelAlpha.snapTo(1f)
+                            }
+                        }
+
+                        val inactiveLabelColor = colors.textSecondary
+                        val activeLabelColor = if (isDark || colors.isRainGlass) palette.activeLabelDark else palette.activeLabelLight
+                        val tintColor by animateColorAsState(
+                            targetValue = if (selected) activeLabelColor else inactiveLabelColor,
+                            animationSpec = tween(durationMillis = 280),
+                            label = "clay_tab_lbl_color"
+                        )
+
+                        val denseTabs = tabs.size >= 5
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
+                                .clip(RoundedCornerShape(capsuleCorner))
+                                .clickable(
+                                    interactionSource = tabInteraction,
+                                    indication = androidx.compose.material3.ripple(
+                                        bounded = true,
+                                        color = colors.primary.copy(alpha = 0.14f)
+                                    ),
+                                    onClick = { onSelect(tab) }
+                                )
+                                .padding(horizontal = 2.dp)
+                                .testTag("tab_${tab.route}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            BottomTab3DIcon(
+                                route = tab.route,
+                                selected = selected,
+                                pressed = tabPressed,
+                                primaryColor = colors.primary,
+                                goldColor = colors.gold,
+                                mutedColor = colors.textSecondary,
+                                isDark = isDark || colors.isRainGlass,
+                                contentDescription = stringResource(tab.labelRes),
+                                size = if (denseTabs) 29.dp else 32.dp,
+                                formationKey = formKey
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = QuranTypographyTokens.Caption.copy(
+                                    fontSize = if (denseTabs) TextUnit(10f, TextUnitType.Sp) else TextUnit(10.5f, TextUnitType.Sp),
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = tintColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = labelOffsetY.value * density
+                                    alpha = labelAlpha.value.coerceIn(0f, 1f)
                                 }
                             )
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        tabs.forEach { tab ->
-                            val selected = tab.route == selectedRoute
-                            val tabInteraction = remember { MutableInteractionSource() }
-                            val tabPressed by tabInteraction.collectIsPressedAsState()
-                            val tintColor by animateColorAsState(
-                                targetValue = if (selected) colors.primary else colors.textSecondary,
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "tab_tint"
-                            )
-                            val denseTabs = tabs.size >= 5
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(27.dp))
-                                    .clickable(
-                                        interactionSource = tabInteraction,
-                                        indication = androidx.compose.material3.ripple(
-                                            bounded = true,
-                                            color = colors.primary.copy(alpha = 0.14f)
-                                        ),
-                                        onClick = { onSelect(tab) }
-                                    )
-                                    .padding(horizontal = 2.dp)
-                                    .testTag("tab_${tab.route}"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                BottomTab3DIcon(
-                                    route = tab.route,
-                                    selected = selected,
-                                    pressed = tabPressed,
-                                    primaryColor = colors.primary,
-                                    goldColor = colors.gold,
-                                    mutedColor = colors.textSecondary,
-                                    isDark = colors.isDark,
-                                    contentDescription = stringResource(tab.labelRes),
-                                    size = if (denseTabs) 25.dp else 27.dp
-                                )
-                                Spacer(modifier = Modifier.height(1.dp))
-                                Text(
-                                    text = stringResource(tab.labelRes),
-                                    style = QuranTypographyTokens.Caption.copy(
-                                        fontSize = if (denseTabs) androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp) else QuranTypographyTokens.Caption.fontSize,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
-                                    color = tintColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip
-                                )
-                            }
                         }
                     }
                 }

@@ -125,20 +125,12 @@ fun BookmarksScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = colors.paper,
-                        border = BorderStroke(1.dp, GoldAccent),
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.size(92.dp)
-                    ) {
                     Image(
-                        painter = painterResource(R.drawable.img_quran_book_icon),
+                        painter = painterResource(R.drawable.ic_quran_app_logo),
                         contentDescription = stringResource(R.string.bookmarks_empty_title),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(92.dp)
                     )
-                }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = stringResource(R.string.bookmarks_empty_title),

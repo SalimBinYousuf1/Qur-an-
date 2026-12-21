@@ -56,7 +56,6 @@ import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
-import com.example.ui.theme.AyahHighlightColor
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.PaperLight
 import com.example.ui.theme.QuranTypographyTokens
@@ -116,6 +115,7 @@ internal fun VectorScriptMushafPage(
     scriptTexts: Map<Int, String>,
     allSurahs: List<SurahEntity>,
     highlightedAyahGlobal: Int?,
+    isLandingHighlight: Boolean = false,
     isNight: Boolean,
     isArabicUi: Boolean,
     hitTester: ScriptMushafHitTester,
@@ -424,67 +424,7 @@ internal fun VectorScriptMushafPage(
                         var textLayoutResult by remember(page, script, blockIdx, annotated) {
                             mutableStateOf<TextLayoutResult?>(null)
                         }
-                        val highlightedRange = remember(highlightedAyahGlobal, ranges) {
-                            highlightedAyahGlobal?.let { target ->
-                                ranges.firstOrNull { it.ayah.globalIndex == target }
-                            }
-                        }
-
                         Box(modifier = Modifier.fillMaxWidth()) {
-                            if (highlightedRange != null && textLayoutResult != null) {
-                                val layout = textLayoutResult!!
-                                Canvas(modifier = Modifier.matchParentSize()) {
-                                    val safeStart = highlightedRange.start.coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
-                                    val safeEnd = (highlightedRange.end - 1).coerceIn(safeStart, (annotated.length - 1).coerceAtLeast(safeStart))
-                                    val startLine = layout.getLineForOffset(safeStart)
-                                    val endLine = layout.getLineForOffset(safeEnd)
-                                    for (line in startLine..endLine) {
-                                        val lineStart = layout.getLineStart(line)
-                                        val lineEnd = layout.getLineEnd(line)
-                                        var segStart = maxOf(highlightedRange.start, lineStart)
-                                        var segEnd = minOf(highlightedRange.end, lineEnd)
-                                        while (segStart < segEnd && annotated[segStart].isWhitespace()) segStart++
-                                        while (segEnd > segStart && annotated[segEnd - 1].isWhitespace()) segEnd--
-                                        if (segEnd <= segStart) continue
-
-                                        var minLeft = Float.POSITIVE_INFINITY
-                                        var maxRight = Float.NEGATIVE_INFINITY
-                                        for (chIdx in segStart until segEnd) {
-                                            val box = layout.getBoundingBox(chIdx)
-                                            if (box.right > box.left) {
-                                                if (box.left < minLeft) minLeft = box.left
-                                                if (box.right > maxRight) maxRight = box.right
-                                            }
-                                        }
-                                        if (!minLeft.isFinite() || !maxRight.isFinite() || maxRight <= minLeft) {
-                                            val lastChar = (segEnd - 1).coerceIn(segStart, annotated.length - 1)
-                                            val h0 = layout.getHorizontalPosition(segStart, true)
-                                            val h1 = layout.getHorizontalPosition(lastChar, false)
-                                            minLeft = minOf(h0, h1)
-                                            maxRight = maxOf(h0, h1)
-                                        }
-                                        val left = minLeft.coerceIn(layout.getLineLeft(line), size.width)
-                                        val right = maxRight.coerceIn(left, minOf(layout.getLineRight(line), size.width))
-
-                                        val lineTop = layout.getLineTop(line)
-                                        val lineBottom = layout.getLineBottom(line)
-                                        val baseline = layout.getLineBaseline(line)
-                                        val ascentSpan = (baseline - lineTop).coerceAtLeast(8f)
-                                        val inkTop = (baseline - ascentSpan * 0.88f).coerceAtLeast(lineTop)
-                                        val inkBottom = (baseline + ascentSpan * 0.34f).coerceAtMost(lineBottom)
-
-                                        if (right > left && inkBottom > inkTop) {
-                                            drawRoundRect(
-                                                color = AyahHighlightColor,
-                                                topLeft = Offset(left, inkTop),
-                                                size = Size(ceil(right - left), ceil(inkBottom - inkTop)),
-                                                cornerRadius = CornerRadius(6f, 6f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
                             Text(
                                 text = annotated,
                                 style = verseTextStyle,

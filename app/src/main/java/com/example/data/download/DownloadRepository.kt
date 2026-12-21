@@ -144,6 +144,106 @@ class DownloadRepository(
         return firstOk && lastOk && manifestOk && mp3Count >= surah.ayahCount
     }
 
+    fun isAyahAudioDownloaded(reciterId: String, surahId: Int, ayahNumber: Int): Boolean {
+        val f = audioAyahFile(reciterId, surahId, ayahNumber)
+        return f.exists() && f.length() > 0L
+    }
+
+    fun translationAudioFile(langKey: String, surahId: Int, ayahNumber: Int): File =
+        File(File(context.filesDir, "audio_trans/$langKey/$surahId"), "$ayahNumber.mp3")
+
+    suspend fun downloadSingleAyahAudio(
+        reciter: Reciter,
+        surahId: Int,
+        ayahNumber: Int
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val targetFile = audioAyahFile(reciter.id, surahId, ayahNumber)
+        if (targetFile.exists() && targetFile.length() > 0L) {
+            return@withContext Result.success(targetFile)
+        }
+        when (checkNetworkPermission()) {
+            NetworkCheckResult.OFFLINE ->
+                return@withContext Result.failure(IllegalStateException("Connect to the internet to download this ayah."))
+            NetworkCheckResult.WIFI_REQUIRED ->
+                return@withContext Result.failure(IllegalStateException("Connect to Wi-Fi or allow mobile data in Settings."))
+            NetworkCheckResult.OK -> Unit
+        }
+        val dir = audioSurahDir(reciter.id, surahId)
+        dir.mkdirs()
+        val partFile = File(dir, "$ayahNumber.mp3.part")
+        val url = reciter.ayahAudioUrl(surahId, ayahNumber)
+        val key = "ayah:${reciter.id}:$surahId:$ayahNumber"
+        cancelledIds.remove(key)
+        runCatching {
+            downloadWithResume(url, partFile, targetFile, listOf(key))
+            if (!targetFile.exists() || targetFile.length() <= 0L) {
+                throw IllegalStateException("Audio file was empty.")
+            }
+            targetFile
+        }.onFailure {
+            partFile.delete()
+        }
+    }
+
+    suspend fun downloadTranslationAyahAudio(
+        translationPackId: String,
+        surahId: Int,
+        ayahNumber: Int
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val langKey = translationAudioLangKey(translationPackId)
+            ?: return@withContext Result.failure(IllegalStateException("No audio edition available for this language."))
+        val targetFile = translationAudioFile(langKey, surahId, ayahNumber)
+        if (targetFile.exists() && targetFile.length() > 0L) {
+            return@withContext Result.success(targetFile)
+        }
+        val url = translationAudioUrlForPack(translationPackId, surahId, ayahNumber)
+            ?: return@withContext Result.failure(IllegalStateException("No audio URL available."))
+        when (checkNetworkPermission()) {
+            NetworkCheckResult.OFFLINE ->
+                return@withContext Result.failure(IllegalStateException("Connect to the internet to stream or download translation audio."))
+            NetworkCheckResult.WIFI_REQUIRED ->
+                return@withContext Result.failure(IllegalStateException("Connect to Wi-Fi or allow mobile data in Settings."))
+            NetworkCheckResult.OK -> Unit
+        }
+        targetFile.parentFile?.mkdirs()
+        val partFile = File(targetFile.parentFile, "$ayahNumber.mp3.part")
+        val key = "tr_audio:$langKey:$surahId:$ayahNumber"
+        cancelledIds.remove(key)
+        runCatching {
+            downloadWithResume(url, partFile, targetFile, listOf(key))
+            if (!targetFile.exists() || targetFile.length() <= 0L) {
+                throw IllegalStateException("Translation audio was empty.")
+            }
+            targetFile
+        }.onFailure {
+            partFile.delete()
+        }
+    }
+
+    suspend fun fetchOrCacheTranslationForAyah(
+        translationId: String,
+        surahId: Int,
+        ayahNumber: Int,
+        globalIndex: Int
+    ): String? = withContext(Dispatchers.IO) {
+        if (translationId == "none") return@withContext null
+        val local = quranRepo.getTranslationText(translationId, globalIndex)
+        if (!local.isNullOrBlank()) return@withContext local
+        if (translationId == "en.sahih") return@withContext null
+        val pack = catalogRepo.getPack(translationId) ?: return@withContext null
+        if (!pack.url.contains("api.alquran.cloud/v1/quran/")) return@withContext null
+        if (checkNetworkPermission() == NetworkCheckResult.OFFLINE) return@withContext null
+        val text = runCatching {
+            fetchAlQuranCloudSingleAyah(translationId, surahId, ayahNumber)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        runCatching {
+            downloadDao.insertTranslationAyahs(
+                listOf(DownloadedTranslationAyahEntity(translationId, globalIndex, text))
+            )
+        }
+        text
+    }
+
     suspend fun isSurahDownloading(reciterId: String, surahId: Int): Boolean {
         val packId = audioPackId(reciterId, surahId)
         if (activeJobs[packId]?.isActive == true) return true
@@ -1495,6 +1595,7 @@ class DownloadRepository(
     private fun quranComTafsirId(packId: String): String? = when (packId) {
         "en.ibnkathir" -> "169"
         "en.maarif" -> "168"
+        "ur.ibnkathir" -> "ur-tafsir-ibn-kathir"
         "ar.muyassar" -> "16"
         "ar.jalalayn" -> "ar-tafseer-al-jalalayn"
         "ar.saadi" -> "91"
@@ -1505,6 +1606,7 @@ class DownloadRepository(
     private fun spa5kTafsirSlug(packId: String): String? = when (packId) {
         "en.ibnkathir" -> "en-tafisr-ibn-kathir"
         "en.maarif" -> "en-tafsir-maarif-ul-quran"
+        "ur.ibnkathir" -> "ur-tafsir-ibn-kathir"
         "ar.muyassar" -> "ar-tafsir-muyassar"
         "ar.saadi" -> "ar-tafseer-al-saddi"
         "ar.ibnkathir" -> "ar-tafsir-ibn-kathir"
@@ -1650,6 +1752,26 @@ class DownloadRepository(
     }
 
     companion object {
+        fun translationAudioLangKey(packId: String): String? = when {
+            packId.startsWith("ur.") -> "ur"
+            packId.startsWith("en.") -> "en"
+            else -> null
+        }
+
+        fun translationAudioUrlForPack(packId: String, surahId: Int, ayahNumber: Int): String? {
+            val s = surahId.toString().padStart(3, '0')
+            val a = ayahNumber.toString().padStart(3, '0')
+            return when {
+                packId.startsWith("ur.") ->
+                    "https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/$s$a.mp3"
+                packId.startsWith("en.") ->
+                    "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/$s$a.mp3"
+                else -> null
+            }
+        }
+
+        fun hasTranslationAudio(packId: String): Boolean = translationAudioLangKey(packId) != null
+
         internal fun buildQuranComTafsirPageUrl(baseUrl: String, surahId: Int, page: Int): String {
             val resourceId = baseUrl.substringBefore("?").trimEnd('/').substringAfterLast('/')
             return "https://api.quran.com/api/v4/tafsirs/$resourceId/by_chapter/$surahId?per_page=50&page=$page"
