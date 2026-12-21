@@ -870,11 +870,7 @@ fun CircleIconButton(
     val colors = LocalQuranColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
-        label = "circle_btn_scale"
-    )
+    TactileHapticOnPress(interactionSource)
     val isNeu = colors.isNeumorphic
     val resolvedContainer = if (colors.isPopup || !colors.isAtmospheric) {
         containerColor.copy(alpha = 1f)
@@ -895,10 +891,7 @@ fun CircleIconButton(
     Box(
         modifier = modifier
             .size(QuranDimens.IconCircleSize)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .tactile3DPress(pressed = pressed, depthScale = 0.89f, tiltXDeg = 14f, pressDropDp = 2.0f)
             .then(
                 if (isNeu) {
                     Modifier.neumorphicExtruded(
@@ -1709,39 +1702,43 @@ fun BottomTabBar(
         else -> colors.primary.copy(alpha = 0.14f)
     }
 
-    // Track per-tab formation trigger safely using mutableStateListOf
+    // Track per-tab formation trigger strictly on real tab transitions (never on back-navigation!)
     val tabFormationKeys = remember(tabs.size) {
         androidx.compose.runtime.mutableStateListOf<Int>().apply {
             repeat(tabs.size) { add(0) }
         }
     }
-    var hasInitialized by remember { mutableStateOf(false) }
 
     // Selection capsule squash-and-stretch settle physics
     val capsuleScaleX = remember { Animatable(1f) }
     val capsuleScaleY = remember { Animatable(1f) }
     val glideEase = remember { CubicBezierEasing(0.32f, 0.72f, 0f, 1f) }
     val settleEase = remember { CubicBezierEasing(0.34f, 1.32f, 0.64f, 1f) }
-    val pressReleaseEase = remember { CubicBezierEasing(0.34f, 1.25f, 0.64f, 1f) }
 
-    LaunchedEffect(selectedIndex, tabs.size) {
-        if (!hasInitialized) {
-            hasInitialized = true
+    LaunchedEffect(selectedRoute, tabs.size) {
+        val prevRoute = ClayTabBarSession.lastSelectedRoute
+        val isActualTabTransition = ClayTabBarSession.consumeAnimationFor(selectedRoute) ||
+            (ClayTabBarSession.hasRenderedOnce && prevRoute != null && prevRoute != selectedRoute)
+
+        ClayTabBarSession.hasRenderedOnce = true
+        ClayTabBarSession.lastSelectedRoute = selectedRoute
+
+        if (!isActualTabTransition) {
             return@LaunchedEffect
         }
         if (selectedIndex in 0 until tabFormationKeys.size) {
             tabFormationKeys[selectedIndex] = tabFormationKeys[selectedIndex] + 1
         }
-        delay(170L)
+        delay(120L)
         launch {
             capsuleScaleX.snapTo(1.10f)
             capsuleScaleX.animateTo(
                 targetValue = 1f,
                 animationSpec = keyframes {
-                    durationMillis = 560
+                    durationMillis = 520
                     1.10f at 0 using settleEase
-                    0.96f at 200 using settleEase
-                    1.0f at 560
+                    0.96f at 190 using settleEase
+                    1.0f at 520
                 }
             )
         }
@@ -1750,10 +1747,10 @@ fun BottomTabBar(
             capsuleScaleY.animateTo(
                 targetValue = 1f,
                 animationSpec = keyframes {
-                    durationMillis = 560
+                    durationMillis = 520
                     0.88f at 0 using settleEase
-                    1.04f at 200 using settleEase
-                    1.0f at 560
+                    1.04f at 190 using settleEase
+                    1.0f at 520
                 }
             )
         }
@@ -1904,20 +1901,12 @@ fun BottomTabBar(
                         }
                         val tabInteraction = remember { MutableInteractionSource() }
                         val tabPressed by tabInteraction.collectIsPressedAsState()
-
-                        val pressScale by animateFloatAsState(
-                            targetValue = if (tabPressed) 0.90f else 1.0f,
-                            animationSpec = tween(
-                                durationMillis = if (tabPressed) 110 else 420,
-                                easing = pressReleaseEase
-                            ),
-                            label = "clay_tab_press"
-                        )
+                        TactileHapticOnPress(tabInteraction)
 
                         val labelOffsetY = remember { Animatable(0f) }
                         val labelAlpha = remember { Animatable(1f) }
                         LaunchedEffect(selected, formKey) {
-                            if (selected) {
+                            if (selected && formKey > 0) {
                                 labelOffsetY.snapTo(5f)
                                 labelAlpha.snapTo(0.35f)
                                 launch {
@@ -1951,10 +1940,7 @@ fun BottomTabBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .graphicsLayer {
-                                    scaleX = pressScale
-                                    scaleY = pressScale
-                                }
+                                .tactile3DPress(pressed = tabPressed, depthScale = 0.89f, tiltXDeg = 14f, pressDropDp = 2.0f)
                                 .clip(RoundedCornerShape(capsuleCorner))
                                 .clickable(
                                     interactionSource = tabInteraction,
@@ -1962,7 +1948,12 @@ fun BottomTabBar(
                                         bounded = true,
                                         color = colors.primary.copy(alpha = 0.14f)
                                     ),
-                                    onClick = { onSelect(tab) }
+                                    onClick = {
+                                        if (tab.route != selectedRoute) {
+                                            ClayTabBarSession.markTabTransition(tab.route)
+                                        }
+                                        onSelect(tab)
+                                    }
                                 )
                                 .padding(horizontal = 2.dp)
                                 .testTag("tab_${tab.route}"),

@@ -29,7 +29,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import com.example.ui.components.tactile3DPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -70,6 +72,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import com.example.ui.components.MushafPremiumIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -230,6 +233,12 @@ fun ReaderScreen(
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
     val narrationPlayer = remember(context) { NarrationAudioPlayer(context.applicationContext) }
     val narrationState by narrationPlayer.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(narrationState.error) {
+        val err = narrationState.error ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(err)
+        narrationPlayer.clearError()
+    }
 
     DisposableEffect(narrationPlayer) {
         onDispose { narrationPlayer.release() }
@@ -611,7 +620,7 @@ fun ReaderScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircleIconButton(
-                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            icon = MushafPremiumIcons.Back,
                             contentDescription = stringResource(R.string.action_back),
                             onClick = onBack,
                             containerColor = barBg,
@@ -659,7 +668,7 @@ fun ReaderScreen(
                                 if (state.isFocusLocked) R.string.reader_unlock_focus else R.string.reader_lock_focus
                             )
                             CircleIconButton(
-                                icon = if (state.isFocusLocked) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                icon = if (state.isFocusLocked) MushafPremiumIcons.EyeLocked else MushafPremiumIcons.EyeOpen,
                                 contentDescription = eyeDesc,
                                 onClick = { viewModel.setFocusLocked(!state.isFocusLocked) },
                                 containerColor = if (state.isFocusLocked) activeGreenColor.copy(alpha = 0.18f) else barBg,
@@ -668,7 +677,7 @@ fun ReaderScreen(
                                 modifier = Modifier.testTag(if (state.isFocusLocked) "reader_unlock_button" else "reader_lock_button")
                             )
                             CircleIconButton(
-                                icon = Icons.Outlined.Translate,
+                                icon = MushafPremiumIcons.Translation,
                                 contentDescription = stringResource(R.string.sheet_translation),
                                 onClick = { viewModel.setShowLiveTranslation(!state.showLiveTranslation) },
                                 containerColor = if (state.showLiveTranslation) colors.primarySoft else barBg,
@@ -677,7 +686,7 @@ fun ReaderScreen(
                                 modifier = Modifier.testTag("reader_translation_button")
                             )
                             CircleIconButton(
-                                icon = Icons.Outlined.Search,
+                                icon = MushafPremiumIcons.Search,
                                 contentDescription = stringResource(R.string.reader_search),
                                 onClick = { onOpenSearchForSurah(state.currentSurah?.id ?: 1) },
                                 containerColor = barBg,
@@ -756,7 +765,7 @@ fun ReaderScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             ReaderBottomAction(
-                                icon = Icons.Outlined.ScreenRotation,
+                                icon = MushafPremiumIcons.Rotate,
                                 label = stringResource(R.string.reader_rotate),
                                 tint = if (isLandscapeNow || requestedLandscape) colors.primary else barText,
                                 onClick = {
@@ -775,7 +784,7 @@ fun ReaderScreen(
                                     .testTag("reader_rotate_button")
                             )
                             ReaderBottomAction(
-                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                icon = MushafPremiumIcons.Tafsir,
                                 label = stringResource(R.string.sheet_tafsir),
                                 tint = barText,
                                 onClick = { viewModel.openTafsir() },
@@ -840,7 +849,7 @@ fun ReaderScreen(
                             }
 
                             ReaderBottomAction(
-                                icon = Icons.Outlined.GridView,
+                                icon = MushafPremiumIcons.GoToGrid,
                                 label = stringResource(R.string.reader_go_to),
                                 tint = barText,
                                 onClick = { viewModel.setShowGoToPage(true) },
@@ -849,7 +858,7 @@ fun ReaderScreen(
                                     .testTag("reader_go_to_button")
                             )
                             ReaderBottomAction(
-                                icon = Icons.Outlined.MoreHoriz,
+                                icon = MushafPremiumIcons.MoreDots,
                                 label = stringResource(R.string.tab_more),
                                 tint = barText,
                                 onClick = { viewModel.setShowReaderSheet(true) },
@@ -908,7 +917,7 @@ fun ReaderScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (state.isFocusLocked) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            imageVector = if (state.isFocusLocked) MushafPremiumIcons.EyeLocked else MushafPremiumIcons.EyeOpen,
                             contentDescription = eyeDesc,
                             tint = eyeTint,
                             modifier = Modifier.size(18.dp)
@@ -972,6 +981,7 @@ fun ReaderScreen(
                             container.downloadRepository.translationAudioFile(it, item.surahId, item.number)
                         }
                         val url = DownloadRepository.translationAudioUrlForPack(effectiveTrId, item.surahId, item.number)
+                        if (audioState.isPlaying) container.audioController.pause()
                         narrationPlayer.playAudioSource(key = key, localFile = cached, streamUrl = url)
                     },
                     onSelectTranslation = { packId ->
@@ -1037,7 +1047,11 @@ fun ReaderScreen(
                 viewModel.setShowJumpToSurah(true)
             },
             onTogglePageView = { viewModel.togglePageView() },
-            onSelectArabicScript = { viewModel.setArabicScript(it) }
+            onSelectArabicScript = { viewModel.setArabicScript(it) },
+            onToggleHifzMode = { viewModel.toggleHifzHideText() },
+            onToggleTajweedHints = { viewModel.toggleTajweedHints() },
+            playbackSpeed = audioState.speed,
+            onSelectPlaybackSpeed = { speed -> container.audioController.setSpeed(speed) }
         )
     }
 
@@ -1078,6 +1092,7 @@ fun ReaderScreen(
                     container.downloadRepository.translationAudioFile(it, sel.ayah.surahId, sel.ayah.number)
                 }
                 val url = DownloadRepository.translationAudioUrlForPack(effectiveTrId, sel.ayah.surahId, sel.ayah.number)
+                if (audioState.isPlaying) container.audioController.pause()
                 narrationPlayer.playAudioSource(key = ayahTrAudioKey, localFile = cached, streamUrl = url)
             },
             onDownloadAyah = {
@@ -1166,6 +1181,7 @@ fun ReaderScreen(
             isTafsirAudioPlaying = isTafsirAudioPlaying,
             isTafsirAudioLoading = isTafsirAudioLoading,
             onToggleTafsirAudio = {
+                if (audioState.isPlaying) container.audioController.pause()
                 narrationPlayer.speakText(
                     key = tafsirAudioKey,
                     text = tafsirState.tafsirBody,
@@ -1203,11 +1219,19 @@ private fun ReaderBottomAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    com.example.ui.components.TactileHapticOnPress(interactionSource)
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .tactile3DPress(pressed = pressed, depthScale = 0.88f, tiltXDeg = 16f, pressDropDp = 2.2f)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = true, color = tint.copy(alpha = 0.14f)),
+                onClick = onClick
+            )
             .padding(horizontal = 2.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -1216,7 +1240,7 @@ private fun ReaderBottomAction(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
@@ -1673,6 +1697,43 @@ private fun MushafPageCard(
                 }
             }
         }
+
+        // Transient Zoom % readout pill while zooming in/out
+        var showZoomBadge by remember(page, script) { mutableStateOf(false) }
+        LaunchedEffect(scale) {
+            if (scale > 1.02f) {
+                showZoomBadge = true
+                kotlinx.coroutines.delay(1100L)
+                showZoomBadge = false
+            } else {
+                showZoomBadge = false
+            }
+        }
+        AnimatedVisibility(
+            visible = showZoomBadge && scale > 1.02f,
+            enter = fadeIn(animationSpec = tween(140)),
+            exit = fadeOut(animationSpec = tween(260)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
+        ) {
+            val pct = kotlin.math.round(scale * 100f).toInt()
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isNight) Color(0xD91A202C) else Color(0xD9111827),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
+                tonalElevation = 0.dp,
+                shadowElevation = 2.dp
+            ) {
+                Text(
+                    text = if (pct >= 395) "$pct% max" else "$pct%",
+                    style = QuranTypographyTokens.Caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1719,6 +1780,9 @@ private fun TextModeReaderContent(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
+    val revealedAyahs = remember(state.currentSurah?.id, state.settings.hifzHideText) {
+        androidx.compose.runtime.mutableStateMapOf<Int, Boolean>()
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1777,39 +1841,130 @@ private fun TextModeReaderContent(
             }
         }
 
+        if (state.settings.hifzHideText) {
+            item(key = "hifz_mode_banner") {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.primarySoft,
+                    border = BorderStroke(0.8.dp, colors.primary.copy(alpha = 0.35f)),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Hifz Hide Mode active — tap any ayah to reveal or hide it while reciting.",
+                        style = QuranTypographyTokens.Caption,
+                        color = if (isNight) Color(0xFFE5F7EE) else colors.primaryDark,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        if (state.settings.showTajweedHints) {
+            item(key = "tajweed_legend_banner") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val ghunnahCol = if (isNight || colors.isDark) Color(0xFF4FD1C5) else Color(0xFF0E7C66)
+                    val qalqalahCol = if (isNight || colors.isDark) Color(0xFF63B3ED) else Color(0xFF1D62A6)
+                    val maddCol = if (isNight || colors.isDark) Color(0xFFF6AD55) else Color(0xFFB45309)
+                    Text("• Ghunnah", style = QuranTypographyTokens.Caption, color = ghunnahCol)
+                    Text("• Qalqalah", style = QuranTypographyTokens.Caption, color = qalqalahCol)
+                    Text("• Madd", style = QuranTypographyTokens.Caption, color = maddCol)
+                }
+            }
+        }
+
         items(state.textModeAyahs, key = { it.globalIndex }) { ayah: AyahWithTranslation ->
+            val isHiddenByHifz = state.settings.hifzHideText && revealedAyahs[ayah.globalIndex] != true
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Transparent)
-                    .clickable { onTapAyah(ayah.globalIndex) }
+                    .clickable {
+                        if (state.settings.hifzHideText && revealedAyahs[ayah.globalIndex] != true) {
+                            revealedAyahs[ayah.globalIndex] = true
+                        } else {
+                            onTapAyah(ayah.globalIndex)
+                        }
+                    }
                     .padding(horizontal = 8.dp, vertical = 10.dp)
                     .testTag("text_ayah_${ayah.surahId}_${ayah.number}")
             ) {
-                val ornamentNum = ArabicNormalizer.toArabicIndic(ayah.number)
-                val cachedOrFormatted = state.textModeScriptTexts[ayah.globalIndex]
-                val polishedArabic = remember(ayah.textUthmani, activeScript, cachedOrFormatted) {
-                    cachedOrFormatted ?: ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, activeScript)
-                }
-                Text(
-                    text = "$polishedArabic  \uFD3F$ornamentNum\uFD3E",
-                    style = QuranTypographyTokens.quranText(state.settings.fontSize.arabicSp, activeScript),
-                    color = inkColor,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (state.settings.showTranslationInTextMode &&
-                    state.settings.selectedTranslationId != "none" &&
-                    !ayah.translationText.isNullOrBlank()
-                ) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = ayah.translationText,
-                        style = QuranTypographyTokens.translationText(state.settings.fontSize.translationSp),
-                        color = secondaryInk,
+                if (isHiddenByHifz) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isNight) Color(0xFF282E3A) else colors.primarySoft.copy(alpha = 0.65f),
+                        border = BorderStroke(0.9.dp, colors.divider),
+                        tonalElevation = 0.dp,
                         modifier = Modifier.fillMaxWidth()
-                    )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ayah ${ayah.number} hidden",
+                                style = QuranTypographyTokens.Label,
+                                color = secondaryInk
+                            )
+                            Text(
+                                text = "Tap to reveal",
+                                style = QuranTypographyTokens.Caption,
+                                color = colors.primary
+                            )
+                        }
+                    }
+                } else {
+                    val ornamentNum = ArabicNormalizer.toArabicIndic(ayah.number)
+                    val cachedOrFormatted = state.textModeScriptTexts[ayah.globalIndex]
+                    val polishedArabic = remember(ayah.textUthmani, activeScript, cachedOrFormatted) {
+                        cachedOrFormatted ?: ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, activeScript)
+                    }
+                    val fullArabic = "$polishedArabic  \uFD3F$ornamentNum\uFD3E"
+                    if (state.settings.showTajweedHints) {
+                        val tajweedAnnotated = remember(fullArabic, isNight, colors.isDark) {
+                            com.example.domain.usecase.TajweedHighlighter.buildAnnotatedText(
+                                fullArabic,
+                                isDark = isNight || colors.isDark
+                            )
+                        }
+                        Text(
+                            text = tajweedAnnotated,
+                            style = QuranTypographyTokens.quranText(state.settings.fontSize.arabicSp, activeScript),
+                            color = inkColor,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            text = fullArabic,
+                            style = QuranTypographyTokens.quranText(state.settings.fontSize.arabicSp, activeScript),
+                            color = inkColor,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (state.settings.showTranslationInTextMode &&
+                        state.settings.selectedTranslationId != "none" &&
+                        !ayah.translationText.isNullOrBlank()
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = ayah.translationText,
+                            style = QuranTypographyTokens.translationText(state.settings.fontSize.translationSp),
+                            color = secondaryInk,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = colors.divider)

@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
 import com.example.audio.AudioRepeatMode
+import com.example.audio.SleepTimerOption
 import com.example.data.download.NetworkCheckResult
 import com.example.data.prefs.UserSettings
 import com.example.data.quran.SurahEntity
@@ -88,6 +89,7 @@ import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.PlaybackSpeedPopupMenu
 import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranOpaqueBottomSheet
 import com.example.ui.components.QuranOpaqueDialog
@@ -96,6 +98,7 @@ import com.example.ui.components.QuranSheetDragHandle
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
 import com.example.ui.components.SurahRow
+import com.example.ui.components.formatPlaybackSpeed
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicFaceBrush
@@ -724,14 +727,30 @@ fun AudioPlayerScreen(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_quran_app_logo),
-                            contentDescription = audioState.surahName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
                         val activeScript = LocalArabicScript.current
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
+                            border = BorderStroke(0.9.dp, colors.primary.copy(alpha = if (colors.isDark) 0.32f else 0.22f)),
+                            tonalElevation = 0.dp
+                        ) {
+                            val looksArabic = audioState.surahName.any { it in '\u0600'..'\u06FF' }
+                            Text(
+                                text = audioState.surahName,
+                                style = if (looksArabic) {
+                                    QuranTypographyTokens.calligraphy(activeScript).copy(
+                                        fontSize = androidx.compose.ui.unit.TextUnit(24f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                        lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                } else {
+                                    QuranTypographyTokens.SectionTitle
+                                },
+                                color = colors.primary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = if (audioState.currentAyahText.isEmpty()) "—" else ArabicDiacriticsHelper.formatForScript(audioState.currentAyahText, activeScript),
                             style = QuranTypographyTokens.quranText(26, activeScript),
@@ -866,16 +885,182 @@ fun AudioPlayerScreen(
                     )
                 }
 
-                TextButton(
-                    onClick = { container.audioController.cycleSpeed() },
-                    modifier = Modifier.size(width = 56.dp, height = 48.dp)
-                ) {
-                    Text(
-                        text = "${audioState.speed}x",
-                        style = QuranTypographyTokens.Label,
-                        color = colors.primary
+                var showSpeedMenu by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(
+                        onClick = { showSpeedMenu = true },
+                        modifier = Modifier
+                            .size(width = 64.dp, height = 48.dp)
+                            .testTag("audio_player_speed_button")
+                    ) {
+                        Text(
+                            text = formatPlaybackSpeed(audioState.speed),
+                            style = QuranTypographyTokens.Label,
+                            color = colors.primary
+                        )
+                    }
+                    PlaybackSpeedPopupMenu(
+                        expanded = showSpeedMenu,
+                        selectedSpeed = audioState.speed,
+                        onSelectSpeed = { speed -> container.audioController.setSpeed(speed) },
+                        onDismiss = { showSpeedMenu = false },
+                        extendedColors = colors.asPopup(),
+                        testTagPrefix = "audio_speed_popup"
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Hifz Loop, Ayah Repeat Count & Sleep Timer row
+            var showSleepPicker by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = { container.audioController.cycleAyahRepeatCount() },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (audioState.ayahRepeatTarget > 1) colors.primarySoft else colors.surface,
+                    border = BorderStroke(0.9.dp, if (audioState.ayahRepeatTarget > 1) colors.primary else colors.divider),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("audio_repeat_count_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                        Text(
+                            text = if (audioState.ayahRepeatTarget <= 1) "Repeat: 1x" else "Repeat: ${audioState.ayahRepeatTarget}x",
+                            style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (audioState.ayahRepeatTarget > 1) colors.primary else colors.textPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                val abLabel = when {
+                    audioState.loopStartAyah != null && audioState.loopEndAyah != null -> "A-B: ${audioState.loopStartAyah}–${audioState.loopEndAyah}"
+                    audioState.loopStartAyah != null -> "A: ${audioState.loopStartAyah} → B?"
+                    else -> "A-B Loop"
+                }
+                val abActive = audioState.loopStartAyah != null
+                Surface(
+                    onClick = { container.audioController.toggleABLoopMarker() },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (abActive) colors.primarySoft else colors.surface,
+                    border = BorderStroke(0.9.dp, if (abActive) colors.primary else colors.divider),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("audio_ab_loop_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                        Text(
+                            text = abLabel,
+                            style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (abActive) colors.primary else colors.textPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                val sleepActive = audioState.sleepTimerOption != SleepTimerOption.OFF
+                val sleepLabel = when {
+                    audioState.sleepTimerRemainingSec > 0 -> {
+                        val m = audioState.sleepTimerRemainingSec / 60
+                        val s = audioState.sleepTimerRemainingSec % 60
+                        String.format("%02d:%02d", m, s)
+                    }
+                    audioState.sleepTimerOption == SleepTimerOption.END_OF_SURAH -> "End Surah"
+                    else -> "Sleep: Off"
+                }
+                Surface(
+                    onClick = { showSleepPicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (sleepActive) colors.primarySoft else colors.surface,
+                    border = BorderStroke(0.9.dp, if (sleepActive) colors.primary else colors.divider),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("audio_sleep_timer_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                        Text(
+                            text = sleepLabel,
+                            style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (sleepActive) colors.primary else colors.textPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (showSleepPicker) {
+                com.example.ui.components.QuranOpaqueDialog(
+                    onDismissRequest = { showSleepPicker = false },
+                    title = {
+                        Text(
+                            text = "Sleep Timer",
+                            style = QuranTypographyTokens.SectionTitle,
+                            color = colors.textPrimary
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("audio_sleep_timer_dialog"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SleepTimerOption.entries.forEach { option ->
+                                val selected = audioState.sleepTimerOption == option
+                                Surface(
+                                    onClick = {
+                                        container.audioController.setSleepTimer(option)
+                                        showSleepPicker = false
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) colors.primarySoft else colors.background,
+                                    border = BorderStroke(0.9.dp, if (selected) colors.primary else colors.divider),
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = option.label,
+                                            style = QuranTypographyTokens.Body,
+                                            color = if (selected) colors.primary else colors.textPrimary
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showSleepPicker = false }) {
+                            Text(stringResource(R.string.action_close), color = colors.primary)
+                        }
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1114,6 +1299,46 @@ fun DownloadsScreen(
                                     TextButton(onClick = { showClearAllConfirm = true }) {
                                         Text(stringResource(R.string.clear_all_label), color = colors.primary)
                                     }
+                                }
+                            }
+                            val totalStorageBytes = (bundledBytes + audioBytes + packsBytes).coerceAtLeast(1L)
+                            val bundledFrac = (bundledBytes.toFloat() / totalStorageBytes.toFloat()).coerceIn(0.04f, 1f)
+                            val audioFrac = (audioBytes.toFloat() / totalStorageBytes.toFloat()).coerceIn(0f, 1f)
+                            val packsFrac = (packsBytes.toFloat() / totalStorageBytes.toFloat()).coerceIn(0f, 1f)
+                            Text(
+                                text = "Total Offline Footprint: ${formatBytesReadable(bundledBytes + audioBytes + packsBytes)}",
+                                style = QuranTypographyTokens.Label.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.textPrimary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.divider.copy(alpha = 0.45f)),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(bundledFrac)
+                                        .fillMaxSize()
+                                        .background(colors.primary)
+                                )
+                                if (audioBytes > 0L) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(audioFrac.coerceAtLeast(0.03f))
+                                            .fillMaxSize()
+                                            .background(Color(0xFF0EA5E9))
+                                    )
+                                }
+                                if (packsBytes > 0L) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(packsFrac.coerceAtLeast(0.03f))
+                                            .fillMaxSize()
+                                            .background(Color(0xFFF59E0B))
+                                    )
                                 }
                             }
                             Text(

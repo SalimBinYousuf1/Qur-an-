@@ -1018,4 +1018,147 @@ class QuranLogicUnitTest {
         val uniqueBodies = setOf(home.bodyBottom, quran.bodyBottom, hadith.bodyBottom, qibla.bodyBottom, more.bodyBottom)
         assertEquals(5, uniqueBodies.size)
     }
+
+    @Test
+    fun `khatam planner computes targets streaks and tajweed cues cleanly`() {
+        assertEquals(21, com.example.domain.usecase.KhatamPlanner.pagesPerDayForTarget(30, 604))
+        assertEquals(11, com.example.domain.usecase.KhatamPlanner.pagesPerDayForTarget(60, 604))
+        assertEquals(0.5f, com.example.domain.usecase.KhatamPlanner.dailyProgressFraction(2, 4), 0.001f)
+        assertEquals(1.0f, com.example.domain.usecase.KhatamPlanner.dailyProgressFraction(8, 4), 0.001f)
+
+        val sameDay = com.example.domain.usecase.KhatamPlanner.recordPageRead(
+            storedPagesToday = 2,
+            lastReadDateKey = "2026-12-21",
+            storedStreak = 3,
+            todayKey = "2026-12-21",
+            yesterdayKey = "2026-12-20"
+        )
+        assertEquals(3, sameDay.pagesReadToday)
+        assertEquals(3, sameDay.readingStreakDays)
+
+        val nextDay = com.example.domain.usecase.KhatamPlanner.recordPageRead(
+            storedPagesToday = 5,
+            lastReadDateKey = "2026-12-20",
+            storedStreak = 3,
+            todayKey = "2026-12-21",
+            yesterdayKey = "2026-12-20"
+        )
+        assertEquals(1, nextDay.pagesReadToday)
+        assertEquals(4, nextDay.readingStreakDays)
+
+        val afterGap = com.example.domain.usecase.KhatamPlanner.recordPageRead(
+            storedPagesToday = 5,
+            lastReadDateKey = "2026-12-10",
+            storedStreak = 7,
+            todayKey = "2026-12-21",
+            yesterdayKey = "2026-12-20"
+        )
+        assertEquals(1, afterGap.pagesReadToday)
+        assertEquals(1, afterGap.readingStreakDays)
+
+        val annotated = com.example.domain.usecase.TajweedHighlighter.buildAnnotatedText("إِنَّ قَدْ آمَنُوا", isDark = false)
+        assertTrue("Expected Tajweed color spans for Ghunnah/Qalqalah/Madd", annotated.spanStyles.size >= 3)
+    }
+
+    @Test
+    fun `offline islamic hub datasets, zakat math, and speed popup options are complete and accurate`() {
+        val names = com.example.feature.hub.IslamicHubData.allahNames
+        assertEquals(99, names.size)
+        assertEquals((1..99).toList(), names.map { it.number })
+        assertTrue(names.all { it.arabic.isNotBlank() && it.transliteration.isNotBlank() && it.meaning.isNotBlank() })
+
+        assertTrue(com.example.feature.hub.IslamicHubData.duroods.size >= 6)
+        assertTrue(com.example.feature.hub.IslamicHubData.tasbihPresets.size >= 6)
+        assertEquals(4, com.example.feature.hub.IslamicHubData.wallpapers.size)
+        assertEquals(5, com.example.feature.hub.IslamicHubData.ringtones.size)
+
+        val upcoming = com.example.feature.hub.IslamicHubData.computeUpcomingEvents(LocalDate.of(2026, 5, 15))
+        assertTrue(upcoming.isNotEmpty())
+        assertTrue(upcoming.all { it.daysAway >= 0L })
+
+        val eligibleZakat = com.example.feature.hub.ZakatCalculator.calculate(
+            cash = 10000.0, goldValue = 2000.0, silverValue = 0.0,
+            investments = 3000.0, businessStock = 0.0, receivables = 0.0,
+            debts = 5000.0, nisabThreshold = 650.0
+        )
+        assertTrue(eligibleZakat.isEligible)
+        assertEquals(10000.0, eligibleZakat.netZakatableWealth, 0.001)
+        assertEquals(250.0, eligibleZakat.zakatDue, 0.001)
+
+        val belowNisab = com.example.feature.hub.ZakatCalculator.calculate(
+            cash = 300.0, goldValue = 0.0, silverValue = 0.0,
+            investments = 0.0, businessStock = 0.0, receivables = 0.0,
+            debts = 100.0, nisabThreshold = 650.0
+        )
+        assertFalse(belowNisab.isEligible)
+        assertEquals(0.0, belowNisab.zakatDue, 0.001)
+
+        val speeds = com.example.ui.components.PLAYBACK_SPEED_OPTIONS
+        assertTrue(speeds.contains(1.0f) && speeds.contains(1.25f) && speeds.contains(2.0f))
+        assertEquals("1.0x", com.example.ui.components.formatPlaybackSpeed(1.0f))
+        assertEquals("1.25x", com.example.ui.components.formatPlaybackSpeed(1.25f))
+    }
+
+    @Test
+    fun `34 wallpapers, daily duas, real audio library, and transition-only clay tab animation behave accurately`() {
+        val wallpapers = com.example.feature.hub.IslamicWallpaperCatalog.all
+        assertTrue("Expected at least 34 wallpapers, got ${wallpapers.size}", wallpapers.size >= 34)
+        assertEquals("Wallpaper IDs must be unique", wallpapers.size, wallpapers.map { it.id }.toSet().size)
+
+        val duas = com.example.feature.hub.DailyDuasData.duas
+        assertTrue(duas.size >= 12)
+        assertTrue(duas.all { it.arabic.isNotBlank() && it.english.isNotBlank() && it.urdu.isNotBlank() })
+
+        val realAudio = com.example.feature.hub.IslamicAudioLibrary.curatedTracks
+        assertTrue(realAudio.size >= 6)
+        assertTrue(realAudio.all { it.remoteUrl?.startsWith("https://") == true })
+
+        // Verify ClayTabBarSession only animates on an actual tab transition, never on returning from a sub-screen
+        com.example.ui.components.ClayTabBarSession.resetForTests()
+        assertFalse(com.example.ui.components.ClayTabBarSession.consumeAnimationFor(Routes.HOME))
+        // Returning to HOME (same route) must NOT animate
+        assertFalse(com.example.ui.components.ClayTabBarSession.consumeAnimationFor(Routes.HOME))
+        // Switching to MORE marks transition and animates strictly MORE once
+        com.example.ui.components.ClayTabBarSession.markTabTransition(Routes.MORE)
+        assertFalse(com.example.ui.components.ClayTabBarSession.consumeAnimationFor(Routes.HOME))
+        assertTrue(com.example.ui.components.ClayTabBarSession.consumeAnimationFor(Routes.MORE))
+        assertFalse(com.example.ui.components.ClayTabBarSession.consumeAnimationFor(Routes.MORE))
+        com.example.ui.components.ClayTabBarSession.resetForTests()
+    }
+
+    @Test
+    fun `audio toggle state machine and corrupt mp3 guard prevent loops and radio glitching`() {
+        val ended = androidx.media3.common.Player.STATE_ENDED
+        val idle = androidx.media3.common.Player.STATE_IDLE
+        val ready = androidx.media3.common.Player.STATE_READY
+        val buffering = androidx.media3.common.Player.STATE_BUFFERING
+
+        assertEquals(
+            com.example.audio.TogglePlayAction.REPLAY_FROM_END,
+            com.example.audio.AudioController.resolveToggleAction(isPlaying = false, playWhenReady = true, playbackState = ended)
+        )
+        assertEquals(
+            com.example.audio.TogglePlayAction.PREPARE_AND_PLAY,
+            com.example.audio.AudioController.resolveToggleAction(isPlaying = false, playWhenReady = false, playbackState = idle)
+        )
+        assertEquals(
+            com.example.audio.TogglePlayAction.PAUSE,
+            com.example.audio.AudioController.resolveToggleAction(isPlaying = false, playWhenReady = true, playbackState = buffering)
+        )
+        assertEquals(
+            com.example.audio.TogglePlayAction.PAUSE,
+            com.example.audio.AudioController.resolveToggleAction(isPlaying = true, playWhenReady = true, playbackState = ready)
+        )
+        assertEquals(
+            com.example.audio.TogglePlayAction.PLAY,
+            com.example.audio.AudioController.resolveToggleAction(isPlaying = false, playWhenReady = false, playbackState = ready)
+        )
+
+        val validMp3Header = byteArrayOf(0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00) // "ID3"
+        assertTrue(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes(validMp3Header, 12_000L))
+        assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes(validMp3Header, 64L))
+        assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes("<html>404</html>".toByteArray(), 2048L))
+        assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes("{\"error\":1}".toByteArray(), 2048L))
+    }
 }
+

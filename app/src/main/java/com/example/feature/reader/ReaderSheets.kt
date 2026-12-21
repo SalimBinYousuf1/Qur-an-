@@ -47,8 +47,11 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.VolumeUp
+import com.example.ui.components.PlaybackSpeedCompactPopup
+import com.example.ui.components.formatPlaybackSpeed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -132,7 +135,11 @@ fun ReaderMoreBottomSheet(
     onOpenGoToPage: () -> Unit,
     onOpenJumpToSurah: () -> Unit,
     onTogglePageView: () -> Unit,
-    onSelectArabicScript: (ArabicScript) -> Unit = {}
+    onSelectArabicScript: (ArabicScript) -> Unit = {},
+    onToggleHifzMode: () -> Unit = {},
+    onToggleTajweedHints: () -> Unit = {},
+    playbackSpeed: Float = state.settings.playbackSpeed,
+    onSelectPlaybackSpeed: (Float) -> Unit = {}
 ) {
     val baseColors = LocalQuranColors.current
     val colors = baseColors.forReaderOverlay(isNightMode)
@@ -141,6 +148,7 @@ fun ReaderMoreBottomSheet(
     val activeScript = state.settings.arabicScript
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showScriptPicker by remember { mutableStateOf(false) }
+    var showSpeedPopup by remember { mutableStateOf(false) }
     val assetName = "file:///android_asset/pages/page${state.currentPage.toString().padStart(3, '0')}.png"
     val surahName = state.currentSurah?.let {
         if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript) else it.nameTransliteration
@@ -330,6 +338,30 @@ fun ReaderMoreBottomSheet(
                 onClick = { showScriptPicker = true },
                 modifier = Modifier.testTag("sheet_row_arabic_script")
             )
+            HorizontalDivider(color = colors.divider)
+            ReaderSheetListRow(
+                icon = Icons.Outlined.ChromeReaderMode,
+                label = "Hifz Hide Mode (Text)",
+                value = if (state.settings.hifzHideText) "On" else "Off",
+                onClick = onToggleHifzMode,
+                modifier = Modifier.testTag("sheet_row_hifz_mode")
+            )
+            HorizontalDivider(color = colors.divider)
+            ReaderSheetListRow(
+                icon = Icons.Outlined.Language,
+                label = "Tajweed Color Cues",
+                value = if (state.settings.showTajweedHints) "On" else "Off",
+                onClick = onToggleTajweedHints,
+                modifier = Modifier.testTag("sheet_row_tajweed_hints")
+            )
+            HorizontalDivider(color = colors.divider)
+            ReaderSheetListRow(
+                icon = Icons.Outlined.Speed,
+                label = stringResource(R.string.setting_playback_speed),
+                value = formatPlaybackSpeed(playbackSpeed),
+                onClick = { showSpeedPopup = true },
+                modifier = Modifier.testTag("sheet_row_playback_speed")
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -369,6 +401,16 @@ fun ReaderMoreBottomSheet(
                 showScriptPicker = false
             },
             onDismiss = { showScriptPicker = false }
+        )
+    }
+
+    if (showSpeedPopup) {
+        PlaybackSpeedCompactPopup(
+            selectedSpeed = playbackSpeed,
+            onSelectSpeed = onSelectPlaybackSpeed,
+            onDismiss = { showSpeedPopup = false },
+            extendedColors = colors,
+            testTagPrefix = "reader_speed_popup"
         )
     }
 }

@@ -454,11 +454,15 @@ fun HomeScreen(
                 val savedSurah = state.continueSurah
                 val activeScript = LocalArabicScript.current
                 val surahTitle = if (savedSurah != null) {
-                    val formattedArabic = ArabicDiacriticsHelper.formatForScript(savedSurah.nameArabic, activeScript)
-                    if (isArabic) formattedArabic
-                    else "${savedSurah.nameTransliteration}  $formattedArabic"
+                    if (isArabic) {
+                        val rawAr = ArabicDiacriticsHelper.formatForScript(savedSurah.nameArabic, activeScript)
+                        if (rawAr.startsWith("سورة") || rawAr.startsWith("سُورَة")) rawAr else "سورة $rawAr"
+                    } else {
+                        val rawEn = savedSurah.nameTransliteration.trim()
+                        if (rawEn.startsWith("Surah ", ignoreCase = true)) rawEn else "Surah $rawEn"
+                    }
                 } else {
-                    "Al-Fatiha"
+                    if (isArabic) "سورة الفاتحة" else "Surah Al-Fatiha"
                 }
 
                 val isNeu = colors.isNeumorphic
@@ -667,6 +671,31 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            // Daily reading goal & Khatam planner card
+            item(key = "khatam_goal") {
+                val activeScript = LocalArabicScript.current
+                val totalContinuePages = IndoPakPageCatalog.totalPagesFor(activeScript)
+                val savedPage = state.progress?.lastPage ?: 1
+                val displaySavedPage = if (activeScript == ArabicScript.INDOPAK) {
+                    IndoPakPageCatalog.uthmaniToIndoPakPage(
+                        uthmaniPage = savedPage,
+                        surahIdHint = state.continueSurah?.id,
+                        juzHint = state.continueJuz
+                    )
+                } else {
+                    savedPage
+                }
+                KhatamGoalCard(
+                    settings = state.settings,
+                    currentPage = displaySavedPage,
+                    totalPages = totalContinuePages,
+                    horizontalPad = horizontalPad,
+                    onSetDailyGoal = { goal -> scope.launch { container.preferences.setDailyPageGoal(goal) } },
+                    onSelectTargetDays = { days -> scope.launch { container.preferences.setKhatamTargetDays(days) } },
+                    onResetToday = { scope.launch { container.preferences.resetPagesReadToday() } }
+                )
             }
 
             // Quick Access
@@ -1028,7 +1057,7 @@ fun HomeScreen(
             extendedColors = popupColors,
             title = {
                 Text(
-                    text = "Indo-Pak 13-Line Mushaf",
+                    text = "Do you want to download?",
                     style = QuranTypographyTokens.SectionTitle,
                     color = popupColors.textPrimary
                 )
@@ -1036,7 +1065,11 @@ fun HomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "First-time internet connection is required to download all 30 Juz PDF pages of the authentic 13-line Indo-Pak Mushaf for offline reading.",
+                        text = if (sizeLabel != null) {
+                            "Download the offline reading pages (~$sizeLabel) for full access anytime?"
+                        } else {
+                            "Download the offline reading pages for full access anytime?"
+                        },
                         style = QuranTypographyTokens.Body,
                         color = popupColors.textSecondary
                     )
@@ -1060,16 +1093,16 @@ fun HomeScreen(
                                     color = popupColors.primary
                                 )
                                 Text(
-                                    text = "Calculating download size…",
+                                    text = "Checking download size…",
                                     style = QuranTypographyTokens.Caption,
                                     color = popupColors.textPrimary
                                 )
                             } else {
                                 Text(
                                     text = if (sizeLabel != null) {
-                                        "Estimated download size: $sizeLabel (847 pages)"
+                                        "Size: $sizeLabel • Saved on your device for offline reading."
                                     } else {
-                                        "Unable to reach server right now. You can use Imla'i script offline anytime."
+                                        "No connection right now. You can continue offline with built-in pages."
                                     },
                                     style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
                                     color = popupColors.primary
@@ -1078,7 +1111,7 @@ fun HomeScreen(
                         }
                     }
                     Text(
-                        text = "If you skip or stay offline, the app will switch to Imla'i Mushaf by default so you never need internet to read.",
+                        text = "If you choose Not Now, built-in offline pages will be set as default so you can read without internet.",
                         style = QuranTypographyTokens.Caption,
                         color = popupColors.textSecondary
                     )
@@ -1111,7 +1144,7 @@ fun HomeScreen(
                     },
                     modifier = Modifier.testTag("indopak_prompt_use_imlaei")
                 ) {
-                    Text("Use Imla'i (Offline)", color = popupColors.textSecondary)
+                    Text("Not Now", color = popupColors.textSecondary)
                 }
             }
         )

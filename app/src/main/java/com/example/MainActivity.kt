@@ -60,6 +60,16 @@ import com.example.feature.audio.ReciterScreen
 import com.example.feature.bookmarks.BookmarksScreen
 import com.example.feature.hadith.HadithScreen
 import com.example.feature.home.HomeScreen
+import com.example.feature.hub.DailyDuasScreen
+import com.example.feature.hub.DuroodsScreen
+import com.example.feature.hub.HijriCalendarScreen
+import com.example.feature.hub.NamesOfAllahScreen
+import com.example.feature.hub.QadaTrackerScreen
+import com.example.feature.hub.RingtonesScreen
+import com.example.feature.hub.SehriIftarScreen
+import com.example.feature.hub.TasbihScreen
+import com.example.feature.hub.WallpapersScreen
+import com.example.feature.hub.ZakatCalculatorScreen
 import com.example.feature.more.MoreScreen
 import com.example.feature.notes.NotesScreen
 import com.example.feature.qibla.QiblaScreen
@@ -120,6 +130,16 @@ object Routes {
     const val TRANSLATION = "translation"
     const val CALCULATION_METHOD = "calculation_method"
     const val ABOUT = "about"
+    const val SEHRI_IFTAR = "sehri_iftar"
+    const val NAMES_OF_ALLAH = "names_of_allah"
+    const val DUROODS = "duroods"
+    const val DAILY_DUAS = "daily_duas"
+    const val TASBIH = "tasbih"
+    const val QADA_TRACKER = "qada_tracker"
+    const val WALLPAPERS = "wallpapers"
+    const val RINGTONES = "ringtones"
+    const val HIJRI_CALENDAR = "hijri_calendar"
+    const val ZAKAT = "zakat"
 
     fun hadith(bookId: String? = null, num: Int? = null) =
         "hadith?bookId=${android.net.Uri.encode(bookId ?: "")}&num=${num ?: -1}"
@@ -341,7 +361,17 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenNotes = { navController.navigate(Routes.NOTES) },
                                 onOpenSearch = { navController.navigate(Routes.search()) },
                                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                                onOpenAbout = { navController.navigate(Routes.ABOUT) }
+                                onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                                onOpenSehriIftar = { navController.navigate(Routes.SEHRI_IFTAR) },
+                                onOpenNamesOfAllah = { navController.navigate(Routes.NAMES_OF_ALLAH) },
+                                onOpenDuroods = { navController.navigate(Routes.DUROODS) },
+                                onOpenDailyDuas = { navController.navigate(Routes.DAILY_DUAS) },
+                                onOpenTasbih = { navController.navigate(Routes.TASBIH) },
+                                onOpenQadaTracker = { navController.navigate(Routes.QADA_TRACKER) },
+                                onOpenWallpapers = { navController.navigate(Routes.WALLPAPERS) },
+                                onOpenRingtones = { navController.navigate(Routes.RINGTONES) },
+                                onOpenHijriCalendar = { navController.navigate(Routes.HIJRI_CALENDAR) },
+                                onOpenZakat = { navController.navigate(Routes.ZAKAT) }
                             )
                         }
 
@@ -488,6 +518,55 @@ fun QuranRootApp(container: AppContainer) {
                                 container = container,
                                 onBack = { navController.popBackStack() }
                             )
+                        }
+
+                        composable(Routes.SEHRI_IFTAR) {
+                            SehriIftarScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.NAMES_OF_ALLAH) {
+                            NamesOfAllahScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.DUROODS) {
+                            DuroodsScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.DAILY_DUAS) {
+                            DailyDuasScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.TASBIH) {
+                            TasbihScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.QADA_TRACKER) {
+                            QadaTrackerScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Routes.WALLPAPERS) {
+                            WallpapersScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.RINGTONES) {
+                            RingtonesScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.HIJRI_CALENDAR) {
+                            HijriCalendarScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(Routes.ZAKAT) {
+                            ZakatCalculatorScreen(onBack = { navController.popBackStack() })
                         }
                     }
                 }

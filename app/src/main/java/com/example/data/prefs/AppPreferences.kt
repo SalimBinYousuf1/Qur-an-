@@ -66,7 +66,25 @@ data class UserSettings(
     val selectedLat: Double = 34.0837,
     val selectedLon: Double = 74.7973,
     val selectedTimezone: String = "Asia/Kolkata",
-    val usingDeviceLocation: Boolean = false
+    val usingDeviceLocation: Boolean = false,
+    val dailyPageGoal: Int = 4,
+    val khatamTargetDays: Int = 30,
+    val pagesReadToday: Int = 0,
+    val lastReadDateKey: String = "",
+    val readingStreakDays: Int = 0,
+    val hifzHideText: Boolean = false,
+    val showTajweedHints: Boolean = false,
+    val tasbihCount: Int = 0,
+    val tasbihTarget: Int = 33,
+    val tasbihPresetIndex: Int = 0,
+    val hapticsEnabled: Boolean = true,
+    val qadaFajr: Int = 0,
+    val qadaDhuhr: Int = 0,
+    val qadaAsr: Int = 0,
+    val qadaMaghrib: Int = 0,
+    val qadaIsha: Int = 0,
+    val qadaWitr: Int = 0,
+    val qadaFasts: Int = 0
 ) {
     fun resolveUnifiedTheme(isSystemDark: Boolean = false): UnifiedTheme = when (themeMode) {
         ThemeMode.RAIN_GLASS -> UnifiedTheme.RAIN_GLASS
@@ -110,6 +128,24 @@ class AppPreferences(private val context: Context) {
         val LON = doublePreferencesKey("lon")
         val TIMEZONE = stringPreferencesKey("timezone")
         val USING_DEVICE_LOCATION = booleanPreferencesKey("using_device_location")
+        val DAILY_PAGE_GOAL = intPreferencesKey("daily_page_goal")
+        val KHATAM_TARGET_DAYS = intPreferencesKey("khatam_target_days")
+        val PAGES_READ_TODAY = intPreferencesKey("pages_read_today")
+        val LAST_READ_DATE_KEY = stringPreferencesKey("last_read_date_key")
+        val READING_STREAK_DAYS = intPreferencesKey("reading_streak_days")
+        val HIFZ_HIDE_TEXT = booleanPreferencesKey("hifz_hide_text")
+        val SHOW_TAJWEED_HINTS = booleanPreferencesKey("show_tajweed_hints")
+        val TASBIH_COUNT = intPreferencesKey("tasbih_count")
+        val TASBIH_TARGET = intPreferencesKey("tasbih_target")
+        val TASBIH_PRESET_INDEX = intPreferencesKey("tasbih_preset_index")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val QADA_FAJR = intPreferencesKey("qada_fajr")
+        val QADA_DHUHR = intPreferencesKey("qada_dhuhr")
+        val QADA_ASR = intPreferencesKey("qada_asr")
+        val QADA_MAGHRIB = intPreferencesKey("qada_maghrib")
+        val QADA_ISHA = intPreferencesKey("qada_isha")
+        val QADA_WITR = intPreferencesKey("qada_witr")
+        val QADA_FASTS = intPreferencesKey("qada_fasts")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -154,7 +190,25 @@ class AppPreferences(private val context: Context) {
             selectedLat = prefs[Keys.LAT] ?: 34.0837,
             selectedLon = prefs[Keys.LON] ?: 74.7973,
             selectedTimezone = prefs[Keys.TIMEZONE] ?: "Asia/Kolkata",
-            usingDeviceLocation = prefs[Keys.USING_DEVICE_LOCATION] ?: false
+            usingDeviceLocation = prefs[Keys.USING_DEVICE_LOCATION] ?: false,
+            dailyPageGoal = (prefs[Keys.DAILY_PAGE_GOAL] ?: 4).coerceIn(1, 50),
+            khatamTargetDays = (prefs[Keys.KHATAM_TARGET_DAYS] ?: 30).coerceIn(7, 365),
+            pagesReadToday = (prefs[Keys.PAGES_READ_TODAY] ?: 0).coerceAtLeast(0),
+            lastReadDateKey = prefs[Keys.LAST_READ_DATE_KEY] ?: "",
+            readingStreakDays = (prefs[Keys.READING_STREAK_DAYS] ?: 0).coerceAtLeast(0),
+            hifzHideText = prefs[Keys.HIFZ_HIDE_TEXT] ?: false,
+            showTajweedHints = prefs[Keys.SHOW_TAJWEED_HINTS] ?: false,
+            tasbihCount = (prefs[Keys.TASBIH_COUNT] ?: 0).coerceAtLeast(0),
+            tasbihTarget = (prefs[Keys.TASBIH_TARGET] ?: 33).coerceIn(1, 10000),
+            tasbihPresetIndex = (prefs[Keys.TASBIH_PRESET_INDEX] ?: 0).coerceAtLeast(0),
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            qadaFajr = (prefs[Keys.QADA_FAJR] ?: 0).coerceAtLeast(0),
+            qadaDhuhr = (prefs[Keys.QADA_DHUHR] ?: 0).coerceAtLeast(0),
+            qadaAsr = (prefs[Keys.QADA_ASR] ?: 0).coerceAtLeast(0),
+            qadaMaghrib = (prefs[Keys.QADA_MAGHRIB] ?: 0).coerceAtLeast(0),
+            qadaIsha = (prefs[Keys.QADA_ISHA] ?: 0).coerceAtLeast(0),
+            qadaWitr = (prefs[Keys.QADA_WITR] ?: 0).coerceAtLeast(0),
+            qadaFasts = (prefs[Keys.QADA_FASTS] ?: 0).coerceAtLeast(0)
         )
     }
 
@@ -300,6 +354,115 @@ class AppPreferences(private val context: Context) {
             it[Keys.LON] = lon
             it[Keys.TIMEZONE] = timezone
             it[Keys.USING_DEVICE_LOCATION] = usingDeviceLocation
+        }
+    }
+
+    suspend fun setDailyPageGoal(pagesPerDay: Int) {
+        context.dataStore.edit { it[Keys.DAILY_PAGE_GOAL] = pagesPerDay.coerceIn(1, 50) }
+    }
+
+    suspend fun setKhatamTargetDays(days: Int) {
+        val safeDays = days.coerceIn(7, 365)
+        val computedGoal = com.example.domain.usecase.KhatamPlanner.pagesPerDayForTarget(safeDays)
+        context.dataStore.edit {
+            it[Keys.KHATAM_TARGET_DAYS] = safeDays
+            it[Keys.DAILY_PAGE_GOAL] = computedGoal
+        }
+    }
+
+    suspend fun recordDailyPageRead() {
+        context.dataStore.edit { prefs ->
+            val updated = com.example.domain.usecase.KhatamPlanner.recordPageRead(
+                storedPagesToday = prefs[Keys.PAGES_READ_TODAY] ?: 0,
+                lastReadDateKey = prefs[Keys.LAST_READ_DATE_KEY] ?: "",
+                storedStreak = prefs[Keys.READING_STREAK_DAYS] ?: 0
+            )
+            prefs[Keys.PAGES_READ_TODAY] = updated.pagesReadToday
+            prefs[Keys.LAST_READ_DATE_KEY] = updated.lastReadDateKey
+            prefs[Keys.READING_STREAK_DAYS] = updated.readingStreakDays
+        }
+    }
+
+    suspend fun resetPagesReadToday() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PAGES_READ_TODAY] = 0
+        }
+    }
+
+    suspend fun setHifzHideText(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.HIFZ_HIDE_TEXT] = enabled }
+    }
+
+    suspend fun setShowTajweedHints(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_TAJWEED_HINTS] = enabled }
+    }
+
+    suspend fun setTasbihCount(count: Int) {
+        context.dataStore.edit { it[Keys.TASBIH_COUNT] = count.coerceAtLeast(0) }
+    }
+
+    suspend fun setTasbihTarget(target: Int) {
+        context.dataStore.edit { it[Keys.TASBIH_TARGET] = target.coerceIn(1, 10000) }
+    }
+
+    suspend fun setTasbihPresetIndex(index: Int) {
+        context.dataStore.edit { it[Keys.TASBIH_PRESET_INDEX] = index.coerceAtLeast(0) }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun adjustQada(prayerKey: String, delta: Int) {
+        context.dataStore.edit { prefs ->
+            val key = when (prayerKey) {
+                "FAJR" -> Keys.QADA_FAJR
+                "DHUHR" -> Keys.QADA_DHUHR
+                "ASR" -> Keys.QADA_ASR
+                "MAGHRIB" -> Keys.QADA_MAGHRIB
+                "ISHA" -> Keys.QADA_ISHA
+                "WITR" -> Keys.QADA_WITR
+                "FASTS" -> Keys.QADA_FASTS
+                else -> return@edit
+            }
+            val next = ((prefs[key] ?: 0) + delta).coerceIn(0, 99999)
+            prefs[key] = next
+        }
+    }
+
+    suspend fun addQadaFullDay() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.QADA_FAJR] = ((prefs[Keys.QADA_FAJR] ?: 0) + 1).coerceAtMost(99999)
+            prefs[Keys.QADA_DHUHR] = ((prefs[Keys.QADA_DHUHR] ?: 0) + 1).coerceAtMost(99999)
+            prefs[Keys.QADA_ASR] = ((prefs[Keys.QADA_ASR] ?: 0) + 1).coerceAtMost(99999)
+            prefs[Keys.QADA_MAGHRIB] = ((prefs[Keys.QADA_MAGHRIB] ?: 0) + 1).coerceAtMost(99999)
+            prefs[Keys.QADA_ISHA] = ((prefs[Keys.QADA_ISHA] ?: 0) + 1).coerceAtMost(99999)
+            prefs[Keys.QADA_WITR] = ((prefs[Keys.QADA_WITR] ?: 0) + 1).coerceAtMost(99999)
+        }
+    }
+
+    suspend fun resetAllQada() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.QADA_FAJR] = 0
+            prefs[Keys.QADA_DHUHR] = 0
+            prefs[Keys.QADA_ASR] = 0
+            prefs[Keys.QADA_MAGHRIB] = 0
+            prefs[Keys.QADA_ISHA] = 0
+            prefs[Keys.QADA_WITR] = 0
+            prefs[Keys.QADA_FASTS] = 0
+        }
+    }
+
+    suspend fun resetAllHubCounters() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.TASBIH_COUNT] = 0
+            prefs[Keys.QADA_FAJR] = 0
+            prefs[Keys.QADA_DHUHR] = 0
+            prefs[Keys.QADA_ASR] = 0
+            prefs[Keys.QADA_MAGHRIB] = 0
+            prefs[Keys.QADA_ISHA] = 0
+            prefs[Keys.QADA_WITR] = 0
+            prefs[Keys.QADA_FASTS] = 0
         }
     }
 }

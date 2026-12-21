@@ -113,6 +113,7 @@ class ReaderViewModel(
     private var scriptPrefetchJob: Job? = null
     private var liveTranslationJob: Job? = null
     private var landingHighlightJob: Job? = null
+    private val countedPagesThisSession = mutableSetOf<Int>()
 
     fun triggerLandingHighlight(ayahGlobalIndex: Int, durationMs: Long = 5000L) {
         landingHighlightJob?.cancel()
@@ -277,6 +278,23 @@ class ReaderViewModel(
         if (page !in 1..maxPage || page == _uiState.value.currentPage) return
         viewModelScope.launch {
             loadPage(page)
+            if (countedPagesThisSession.add(page)) {
+                container.preferences.recordDailyPageRead()
+            }
+        }
+    }
+
+    fun toggleHifzHideText() {
+        val next = !_uiState.value.settings.hifzHideText
+        viewModelScope.launch {
+            container.preferences.setHifzHideText(next)
+        }
+    }
+
+    fun toggleTajweedHints() {
+        val next = !_uiState.value.settings.showTajweedHints
+        viewModelScope.launch {
+            container.preferences.setShowTajweedHints(next)
         }
     }
 

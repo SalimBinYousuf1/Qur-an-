@@ -182,8 +182,41 @@ private fun buildClayPathsForRoute(route: String): List<Path> = when {
 }
 
 /**
+ * Tracks whether the bottom tab bar has rendered once and which tab index (if any)
+ * is actively being navigated TO so 3D claymorphism formation plays strictly on that
+ * transition tab—never replaying all 5 icons when returning from a sub-screen.
+ */
+object ClayTabBarSession {
+    var hasRenderedOnce: Boolean = false
+    var lastSelectedRoute: String? = null
+    var pendingAnimateRoute: String? = null
+
+    fun markTabTransition(targetRoute: String) {
+        if (targetRoute != lastSelectedRoute) {
+            pendingAnimateRoute = targetRoute
+        }
+    }
+
+    fun consumeAnimationFor(route: String): Boolean {
+        if (pendingAnimateRoute == route) {
+            pendingAnimateRoute = null
+            return true
+        }
+        return false
+    }
+
+    internal fun resetForTests() {
+        hasRenderedOnce = false
+        lastSelectedRoute = null
+        pendingAnimateRoute = null
+    }
+}
+
+/**
  * App-themed 3D claymorphism tube-stroke icon with progressive stroke draw-on,
  * 3D formIn entrance (depth/rotateX/rotateZ/scale/alpha), and specular sheen sweep.
+ * Plays formation strictly when `formationKey > 0` (active tab transition) or when
+ * explicitly requested—staying instantly settled when returning from sub-screens.
  */
 @Composable
 fun BottomTab3DIcon(
@@ -213,13 +246,14 @@ fun BottomTab3DIcon(
         paths.map { path -> PathMeasure().apply { setPath(path, false) } }
     }
     val segmentPaths = remember(paths) { List(paths.size) { Path() } }
-    val strokeProgress = remember(paths) { List(paths.size) { Animatable(0f) } }
+    // Start settled (1f, flat, visible) so returning from child screens never flashes/re-animates all 5 tabs.
+    val strokeProgress = remember(paths) { List(paths.size) { Animatable(1f) } }
     val sheenAlpha = remember { Animatable(0.7f) }
 
-    val rotX = remember { Animatable(38f) }
-    val rotZ = remember { Animatable(-10f) }
-    val formScale = remember { Animatable(0.72f) }
-    val formAlpha = remember { Animatable(0f) }
+    val rotX = remember { Animatable(0f) }
+    val rotZ = remember { Animatable(0f) }
+    val formScale = remember { Animatable(1f) }
+    val formAlpha = remember { Animatable(1f) }
 
     val selectedWeight by animateFloatAsState(
         targetValue = if (selected) 1.0f else 0.88f,
@@ -227,14 +261,23 @@ fun BottomTab3DIcon(
         label = "clay_selected_weight"
     )
 
-    // Initial load draws every icon once; subsequent selection changes re-form that tab cleanly
+    // Only animate when formationKey > 0 (triggered strictly for the destination tab of a real transition).
     LaunchedEffect(formationKey) {
-        val startDelay = if (formationKey == 0) 120L else 60L
+        if (formationKey <= 0) {
+            strokeProgress.forEach { it.snapTo(1f) }
+            formAlpha.snapTo(1f)
+            formScale.snapTo(1f)
+            rotX.snapTo(0f)
+            rotZ.snapTo(0f)
+            sheenAlpha.snapTo(0.7f)
+            return@LaunchedEffect
+        }
+        val startDelay = 40L
         strokeProgress.forEach { it.snapTo(0f) }
         formAlpha.snapTo(0f)
         formScale.snapTo(0.72f)
-        rotX.snapTo(38f)
-        rotZ.snapTo(-10f)
+        rotX.snapTo(34f)
+        rotZ.snapTo(-8f)
         sheenAlpha.snapTo(0.7f)
 
         delay(startDelay)

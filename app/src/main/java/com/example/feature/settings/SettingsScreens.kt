@@ -50,10 +50,12 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -117,10 +119,12 @@ import com.example.feature.qibla.PrayerScheduler
 import com.example.ui.components.ActiveDownloadsCard
 import com.example.ui.components.CardSection
 import com.example.ui.components.CircleIconButton
+import com.example.ui.components.PlaybackSpeedPopupMenu
 import com.example.ui.components.QuranCard
 import com.example.ui.components.QuranOpaqueDialog
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
+import com.example.ui.components.formatPlaybackSpeed
 import com.example.ui.components.appBackdropBrush
 import com.example.ui.components.neumorphicBevelBorder
 import com.example.ui.components.neumorphicExtruded
@@ -162,6 +166,7 @@ fun SettingsScreen(
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showPrayerAlertPicker by remember { mutableStateOf(false) }
+    var showResetHubConfirm by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -507,12 +512,25 @@ fun SettingsScreen(
                 }
                 val speedTitle = stringResource(R.string.setting_playback_speed)
                 if (matchesFilter("Playback Speed", speedTitle)) {
-                    SettingsNavRow(
-                        icon = Icons.Outlined.Speed,
-                        label = speedTitle,
-                        value = "${settings.playbackSpeed}x",
-                        onClick = { pickerDialog = "speed" }
-                    )
+                    var showSpeedPopup by remember { mutableStateOf(false) }
+                    Box {
+                        SettingsNavRow(
+                            icon = Icons.Outlined.Speed,
+                            label = speedTitle,
+                            value = formatPlaybackSpeed(settings.playbackSpeed),
+                            onClick = { showSpeedPopup = true }
+                        )
+                        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp)) {
+                            PlaybackSpeedPopupMenu(
+                                expanded = showSpeedPopup,
+                                selectedSpeed = settings.playbackSpeed,
+                                onSelectSpeed = { s -> container.audioController.setSpeed(s) },
+                                onDismiss = { showSpeedPopup = false },
+                                extendedColors = colors.asPopup(),
+                                testTagPrefix = "settings_speed_popup"
+                            )
+                        }
+                    }
                     SettingsDivider()
                 }
                 val followTitle = stringResource(R.string.setting_follow_audio)
@@ -710,6 +728,26 @@ fun SettingsScreen(
                         value = "${formatBytesReadable(pagesBytes)} • ${formatBytesReadable(totalDownloadedBytes)}",
                         onClick = { showClearCacheConfirm = true }
                     )
+                    SettingsDivider()
+                }
+                if (matchesFilter("Haptic Feedback Vibration Touch Physics")) {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Vibration,
+                        label = "Haptic Feedback",
+                        checked = settings.hapticsEnabled,
+                        onCheckedChange = { v -> scope.launch { container.preferences.setHapticsEnabled(v) } },
+                        modifier = Modifier.testTag("setting_haptics")
+                    )
+                    SettingsDivider()
+                }
+                if (matchesFilter("Reset Hub Counters Tasbih Qada")) {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.RestartAlt,
+                        label = "Reset Hub Counters",
+                        value = "Tasbih & Qada",
+                        onClick = { showResetHubConfirm = true },
+                        modifier = Modifier.testTag("setting_reset_hub")
+                    )
                 }
             }
 
@@ -786,16 +824,6 @@ fun SettingsScreen(
             selected = settings.arabicScript,
             onSelect = { s ->
                 scope.launch { container.preferences.setArabicScript(s) }
-                pickerDialog = null
-            },
-            onDismiss = { pickerDialog = null }
-        )
-        "speed" -> OptionPickerDialog(
-            title = stringResource(R.string.setting_playback_speed),
-            options = listOf(0.75f to "0.75x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x"),
-            selected = settings.playbackSpeed,
-            onSelect = { s ->
-                container.audioController.setSpeed(s)
                 pickerDialog = null
             },
             onDismiss = { pickerDialog = null }
@@ -977,6 +1005,36 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showPrayerAlertPicker = false }) {
                     Text(stringResource(R.string.action_close), color = popupColors.primary)
+                }
+            }
+        )
+    }
+
+    if (showResetHubConfirm) {
+        val popupColors = colors.asPopup()
+        QuranOpaqueDialog(
+            onDismissRequest = { showResetHubConfirm = false },
+            extendedColors = popupColors,
+            title = { Text("Reset Hub Counters?", style = QuranTypographyTokens.SectionTitle, color = popupColors.textPrimary) },
+            text = {
+                Text(
+                    "This resets your Digital Tasbih count and all Qada prayer and fast counters back to 0.",
+                    style = QuranTypographyTokens.Body,
+                    color = popupColors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        container.preferences.resetAllHubCounters()
+                        showResetHubConfirm = false
+                        snackbarHostState.showSnackbar("Tasbih and Qada counters reset.")
+                    }
+                }) { Text("Reset", color = popupColors.primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetHubConfirm = false }) {
+                    Text("Cancel", color = popupColors.textSecondary)
                 }
             }
         )
