@@ -22,6 +22,7 @@
 
 # Room
 -keep class * extends androidx.room.RoomDatabase
+-keep class com.example.data.** { *; }
 -dontwarn androidx.room.paging.**
 
 # Media3 / ExoPlayer
@@ -32,10 +33,22 @@
 -keep class * extends androidx.work.Worker
 -keep class * extends androidx.work.CoroutineWorker
 
-# OkHttp / Okio
+# OkHttp / Okio / Coil
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
+-dontwarn coil.**
+
+# Coroutines & DataStore
+-dontwarn kotlinx.coroutines.**
+-keepclassmembers class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepclassmembers class * extends java.lang.Enum {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# org.json
+-dontwarn org.json.**
 
 # Keep BuildConfig and @Keep entries
 -keep class com.example.BuildConfig { *; }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,6 +35,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +82,9 @@ fun QuranTabScreen(
     container: AppContainer,
     onOpenSearch: () -> Unit,
     onOpenReader: (surahId: Int, ayah: Int, page: Int) -> Unit,
-    onOpenPage: (page: Int) -> Unit
+    onOpenPage: (page: Int) -> Unit,
+    onScrollStateChanged: (Boolean) -> Unit = {},
+    scrollToTopSignal: Int = 0
 ) {
     val colors = LocalQuranColors.current
     val surahs by container.quranRepository.observeAllSurahs().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -92,6 +98,40 @@ fun QuranTabScreen(
     var selectedSegment by remember { mutableIntStateOf(0) }
     var pageInput by remember { mutableStateOf("") }
     var pageError by remember { mutableStateOf(false) }
+
+    val surahListState = rememberLazyListState()
+    val juzListState = rememberLazyListState()
+
+    val isScrolledDown by remember(selectedSegment, surahListState, juzListState) {
+        derivedStateOf {
+            when (selectedSegment) {
+                0 -> surahListState.firstVisibleItemIndex > 0 || surahListState.firstVisibleItemScrollOffset > 24
+                1 -> juzListState.firstVisibleItemIndex > 0 || juzListState.firstVisibleItemScrollOffset > 24
+                else -> false
+            }
+        }
+    }
+
+    LaunchedEffect(isScrolledDown) {
+        onScrollStateChanged(isScrolledDown)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onScrollStateChanged(false) }
+    }
+
+    var lastScrollSignal by remember { mutableIntStateOf(scrollToTopSignal) }
+    LaunchedEffect(scrollToTopSignal) {
+        if (scrollToTopSignal > lastScrollSignal) {
+            lastScrollSignal = scrollToTopSignal
+            when (selectedSegment) {
+                0 -> surahListState.animateScrollToItem(0)
+                1 -> juzListState.animateScrollToItem(0)
+            }
+        } else {
+            lastScrollSignal = scrollToTopSignal
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -138,28 +178,67 @@ fun QuranTabScreen(
 
         when (selectedSegment) {
             0 -> {
-                LazyColumn(
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .widthIn(max = 840.dp)
-                        .navigationBarsPadding(),
-                    contentPadding = PaddingValues(
-                        start = QuranDimens.ScreenHorizontalPadding,
-                        end = QuranDimens.ScreenHorizontalPadding,
-                        top = 10.dp,
-                        bottom = 20.dp + bottomChromePad
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .navigationBarsPadding()
+                        .padding(
+                            start = QuranDimens.ScreenHorizontalPadding + 4.dp,
+                            end = QuranDimens.ScreenHorizontalPadding + 4.dp,
+                            top = 10.dp,
+                            bottom = 12.dp + bottomChromePad
+                        )
                 ) {
-                    itemsIndexed(surahs, key = { _, s -> s.id }) { _, surah ->
-                        QuranCard(
-                            shape = RoundedCornerShape(20.dp),
-                            shadowElevation = 4.dp
-                        ) {
-                            SurahRow(
-                                surah = surah,
+                    QuranCard(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("quran_surah_container"),
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 4.dp
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = surahListState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("quran_surah_inner_list"),
+                                contentPadding = PaddingValues(vertical = 6.dp)
+                            ) {
+                                itemsIndexed(surahs, key = { _, s -> s.id }) { idx, surah ->
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        SurahRow(
+                                            surah = surah,
+                                            isArabicUi = isArabic,
+                                            onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                                            startPadding = 14.dp,
+                                            endPadding = 64.dp
+                                        )
+                                        if (idx < surahs.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 66.dp, end = 64.dp),
+                                                color = colors.divider
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val dialSurahNames = remember(surahs, isArabic, activeScript) {
+                                surahs.map { s ->
+                                    if (isArabic) {
+                                        ArabicDiacriticsHelper.formatForScript(s.nameArabic, activeScript)
+                                    } else {
+                                        s.nameTransliteration
+                                    }
+                                }
+                            }
+                            SurahClockDialSidebar(
+                                listState = surahListState,
+                                totalCount = surahs.size,
                                 isArabicUi = isArabic,
-                                onClick = { onOpenReader(surah.id, 1, surah.startPage) }
+                                surahNames = dialSurahNames,
+                                modifier = Modifier.align(Alignment.CenterEnd)
                             )
                         }
                     }
@@ -168,120 +247,142 @@ fun QuranTabScreen(
 
             1 -> {
                 val surahMap = remember(surahs) { surahs.associateBy { it.id } }
-                LazyColumn(
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .widthIn(max = 840.dp)
-                        .navigationBarsPadding(),
-                    contentPadding = PaddingValues(
-                        start = QuranDimens.ScreenHorizontalPadding,
-                        end = QuranDimens.ScreenHorizontalPadding,
-                        top = 10.dp,
-                        bottom = 20.dp + bottomChromePad
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .navigationBarsPadding()
+                        .padding(
+                            start = QuranDimens.ScreenHorizontalPadding + 4.dp,
+                            end = QuranDimens.ScreenHorizontalPadding + 4.dp,
+                            top = 10.dp,
+                            bottom = 12.dp + bottomChromePad
+                        )
                 ) {
-                    itemsIndexed(juzs, key = { _, j -> j.id }) { _, juz ->
-                        val surahName = surahMap[juz.startSurahId]?.let {
-                            if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript) else it.nameTransliteration
-                        } ?: ""
-
-                        QuranCard(
-                            shape = RoundedCornerShape(20.dp),
-                            shadowElevation = 4.dp
+                    QuranCard(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("quran_juz_container"),
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 4.dp
+                    ) {
+                        LazyColumn(
+                            state = juzListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("quran_juz_inner_list"),
+                            contentPadding = PaddingValues(vertical = 6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 13.dp)
-                                    .testTag("juz_row_${juz.id}"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.primarySoft)
-                                        .then(
-                                            if (colors.isNeumorphic) {
-                                                Modifier.neumorphicInset(
-                                                    cornerRadius = 20.dp,
-                                                    isDark = colors.isDark,
-                                                    offset = 3.dp,
-                                                    blurRadius = 5.dp
+                            itemsIndexed(juzs, key = { _, j -> j.id }) { idx, juz ->
+                                val surahName = surahMap[juz.startSurahId]?.let {
+                                    if (isArabic) ArabicDiacriticsHelper.formatForScript(it.nameArabic, activeScript) else it.nameTransliteration
+                                } ?: ""
+
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 13.dp)
+                                            .testTag("juz_row_${juz.id}"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.primarySoft)
+                                                .then(
+                                                    if (colors.isNeumorphic) {
+                                                        Modifier.neumorphicInset(
+                                                            cornerRadius = 20.dp,
+                                                            isDark = colors.isDark,
+                                                            offset = 3.dp,
+                                                            blurRadius = 5.dp
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = formatNumber(juz.id, isArabic),
+                                                style = QuranTypographyTokens.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                                color = colors.primary
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${stringResource(R.string.seg_juz)} ${formatNumber(juz.id, isArabic)}",
+                                                style = QuranTypographyTokens.Body,
+                                                color = colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val displayJuzPage = if (activeScript == ArabicScript.INDOPAK) {
+                                                IndoPakPageCatalog.displayPageNumber(
+                                                    IndoPakPageCatalog.juzStartPage(juz.id),
+                                                    activeScript
                                                 )
                                             } else {
-                                                Modifier
+                                                juz.startPage
                                             }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = formatNumber(juz.id, isArabic),
-                                        style = QuranTypographyTokens.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                                        color = colors.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${stringResource(R.string.seg_juz)} ${formatNumber(juz.id, isArabic)}",
-                                        style = QuranTypographyTokens.Body,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val displayJuzPage = if (activeScript == ArabicScript.INDOPAK) {
-                                        IndoPakPageCatalog.juzStartPage(juz.id)
-                                    } else {
-                                        juz.startPage
+                                            Text(
+                                                text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(displayJuzPage, isArabic)}",
+                                                style = QuranTypographyTokens.Caption,
+                                                color = colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = ArabicDiacriticsHelper.formatForScript(juz.firstAyahTextArabic, activeScript),
+                                            style = QuranTypographyTokens.arabicListName(activeScript),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 120.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
+                                                .then(
+                                                    if (colors.isNeumorphic) {
+                                                        Modifier.neumorphicInset(
+                                                            cornerRadius = 15.dp,
+                                                            isDark = colors.isDark,
+                                                            offset = 2.5.dp,
+                                                            blurRadius = 4.dp
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    Text(
-                                        text = "$surahName ${formatNumber(juz.startAyahNumber, isArabic)} • ${stringResource(R.string.seg_page)} ${formatNumber(displayJuzPage, isArabic)}",
-                                        style = QuranTypographyTokens.Caption,
-                                        color = colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = ArabicDiacriticsHelper.formatForScript(juz.firstAyahTextArabic, activeScript),
-                                    style = QuranTypographyTokens.arabicListName(activeScript),
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 120.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(if (colors.isNeumorphic) neumorphicRecessedColor(colors) else colors.chip)
-                                        .then(
-                                            if (colors.isNeumorphic) {
-                                                Modifier.neumorphicInset(
-                                                    cornerRadius = 15.dp,
-                                                    isDark = colors.isDark,
-                                                    offset = 2.5.dp,
-                                                    blurRadius = 4.dp
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    if (idx < juzs.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                                            color = colors.divider
+                                        )
+                                    }
                                 }
                             }
                         }

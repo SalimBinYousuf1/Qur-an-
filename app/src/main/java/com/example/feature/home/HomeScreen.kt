@@ -46,7 +46,6 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.EditNote
@@ -56,6 +55,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,7 +80,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -110,7 +115,6 @@ import com.example.data.hadith.HadithEntry
 import com.example.data.prefs.ArabicScript
 import com.example.data.prefs.UnifiedTheme
 import com.example.data.prefs.UserSettings
-import com.example.data.quran.AyahEntity
 import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
@@ -225,7 +229,9 @@ fun HomeScreen(
     onOpenBookmarks: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenHadith: (bookId: String?, hadithNumber: Int?) -> Unit = { _, _ -> },
-    onOpenMore: () -> Unit
+    onOpenMore: () -> Unit,
+    onScrollStateChanged: (Boolean) -> Unit = {},
+    scrollToTopSignal: Int = 0
 ) {
     val viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -237,32 +243,12 @@ fun HomeScreen(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val surahListState = rememberLazyListState()
 
     var showOpenTooltip by remember { mutableStateOf(false) }
 
-    // One-time Indo-Pak download size prompt: if user declines/neglects, switch default to Imla'i (100% offline).
-    var indopakSizeBytes by remember { mutableStateOf<Long?>(null) }
-    var indopakSizeLoading by remember { mutableStateOf(false) }
-    val showIndopakPrompt = !state.settings.indopakPromptHandled &&
-        state.settings.arabicScript == ArabicScript.INDOPAK &&
-        remember(state.settings.indopakPromptHandled, state.settings.arabicScript) {
-            !container.hdPageManager.areAllIndoPakJuzCached()
-        } &&
-        state.surahs.isNotEmpty()
-
-    LaunchedEffect(showIndopakPrompt) {
-        if (showIndopakPrompt && indopakSizeBytes == null && !indopakSizeLoading) {
-            indopakSizeLoading = true
-            indopakSizeBytes = container.hdPageManager.calculateRemainingIndoPakSizeBytes()
-            indopakSizeLoading = false
-        }
-    }
-
-    // Automatic 12-hour rotation for Random Ayah & Random Hadith reflections
+    // Automatic 12-hour rotation for Hadith reflection
     var reflectionBucket by remember { mutableLongStateOf(VerseOfTheDay.bucketFor12Hours()) }
-    var reflectionAyah by remember { mutableStateOf<AyahEntity?>(null) }
-    var reflectionSurah by remember { mutableStateOf<SurahEntity?>(null) }
-    var reflectionAyahTranslation by remember { mutableStateOf<String?>(null) }
     var reflectionHadith by remember { mutableStateOf<HadithEntry?>(null) }
     var reflectionHadithBook by remember { mutableStateOf<HadithBook?>(null) }
 
@@ -278,20 +264,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(reflectionBucket, state.settings.selectedTranslationId) {
-        val gIdx = VerseOfTheDay.ayahIndexFor12HourBucket(reflectionBucket)
-        val ayah = container.quranRepository.getAyah(gIdx)
-        reflectionAyah = ayah
-        if (ayah != null) {
-            reflectionSurah = container.quranRepository.getSurah(ayah.surahId)
-            reflectionAyahTranslation = if (state.settings.selectedTranslationId == "none") {
-                null
-            } else {
-                container.quranRepository.getTranslationText(state.settings.selectedTranslationId, ayah.globalIndex)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: container.quranRepository.getTranslationText("en.sahih", ayah.globalIndex)
-            }
-        }
+    LaunchedEffect(reflectionBucket) {
         val hIdx = VerseOfTheDay.hadithIndexFor12HourBucket(
             bucket = reflectionBucket,
             poolSize = BundledHadithSeed.starterHadiths.size
@@ -302,9 +275,51 @@ fun HomeScreen(
     }
 
     val showScrollToTop by remember {
-        derivedStateOf { listState.firstVisibleItemIndex >= 4 }
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > 80 ||
+                surahListState.firstVisibleItemIndex > 0 ||
+                surahListState.firstVisibleItemScrollOffset > 80
+        }
+    }
+    LaunchedEffect(showScrollToTop) {
+        onScrollStateChanged(showScrollToTop)
+    }
+    LaunchedEffect(scrollToTopSignal) {
+        if (scrollToTopSignal > 0) {
+            launch { surahListState.animateScrollToItem(0) }
+            launch { listState.animateScrollToItem(0) }
+        }
     }
     val swipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val surahTopSnapPx = remember(statusBarTopPx, density) {
+        statusBarTopPx + with(density) { 8.dp.toPx() }.toInt()
+    }
+    val surahNestedScrollConnection = remember(listState, surahListState, surahTopSnapPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f) {
+                    // Scroll outer Home list first until the Surah container hits the header/top.
+                    val containerItem = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == "surah_list_container" }
+                    val distanceToHeader = if (containerItem != null) {
+                        containerItem.offset - surahTopSnapPx
+                    } else {
+                        Int.MAX_VALUE
+                    }
+                    if (distanceToHeader > 0 && listState.canScrollForward) {
+                        val wantedOuter = (-available.y).coerceAtMost(distanceToHeader.toFloat())
+                        val consumedOuter = listState.dispatchRawDelta(wantedOuter)
+                        if (consumedOuter > 0f) {
+                            return Offset(0f, -consumedOuter)
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -572,21 +587,25 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.height(3.dp))
                                     val continueScript = LocalArabicScript.current
-                                    val totalContinuePages = IndoPakPageCatalog.totalPagesFor(continueScript)
+                                    val totalContinuePages = IndoPakPageCatalog.maxDisplayPageFor(continueScript)
                                     val displaySavedPage = if (continueScript == ArabicScript.INDOPAK) {
-                                        IndoPakPageCatalog.uthmaniToIndoPakPage(
-                                            uthmaniPage = savedPage,
-                                            surahIdHint = savedSurah?.id,
-                                            juzHint = state.continueJuz
+                                        IndoPakPageCatalog.displayPageNumber(
+                                            IndoPakPageCatalog.uthmaniToIndoPakPage(
+                                                uthmaniPage = savedPage,
+                                                surahIdHint = savedSurah?.id,
+                                                juzHint = state.continueJuz
+                                            ),
+                                            continueScript
                                         )
                                     } else {
                                         savedPage
                                     }
+                                    val displayStartPage = IndoPakPageCatalog.minDisplayPageFor(continueScript)
                                     Text(
                                         text = if (hasProgress) {
                                             stringResource(R.string.page_of_total, displaySavedPage, totalContinuePages, state.continueJuz)
                                         } else {
-                                            "$surahTitle • ${stringResource(R.string.page_of_total, 1, totalContinuePages, 1)}"
+                                            "$surahTitle • ${stringResource(R.string.page_of_total, displayStartPage, totalContinuePages, 1)}"
                                         },
                                         style = QuranTypographyTokens.Caption,
                                         color = colors.textSecondary,
@@ -671,31 +690,6 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
-
-            // Daily reading goal & Khatam planner card
-            item(key = "khatam_goal") {
-                val activeScript = LocalArabicScript.current
-                val totalContinuePages = IndoPakPageCatalog.totalPagesFor(activeScript)
-                val savedPage = state.progress?.lastPage ?: 1
-                val displaySavedPage = if (activeScript == ArabicScript.INDOPAK) {
-                    IndoPakPageCatalog.uthmaniToIndoPakPage(
-                        uthmaniPage = savedPage,
-                        surahIdHint = state.continueSurah?.id,
-                        juzHint = state.continueJuz
-                    )
-                } else {
-                    savedPage
-                }
-                KhatamGoalCard(
-                    settings = state.settings,
-                    currentPage = displaySavedPage,
-                    totalPages = totalContinuePages,
-                    horizontalPad = horizontalPad,
-                    onSetDailyGoal = { goal -> scope.launch { container.preferences.setDailyPageGoal(goal) } },
-                    onSelectTargetDays = { days -> scope.launch { container.preferences.setKhatamTargetDays(days) } },
-                    onResetToday = { scope.launch { container.preferences.resetPagesReadToday() } }
-                )
             }
 
             // Quick Access
@@ -793,8 +787,8 @@ fun HomeScreen(
                 }
             }
 
-            // 12-Hour Auto-Rotating Random Ayah & Random Hadith Reflections
-            if (reflectionAyah != null || reflectionHadith != null) {
+            // 12-Hour Auto-Rotating Hadith Reflection (Ayah of the Day card removed as requested)
+            if (reflectionHadith != null) {
                 item(key = "daily_reflections") {
                     val activeScript = LocalArabicScript.current
                     Box(
@@ -814,7 +808,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = stringResource(R.string.reflection_section_title),
+                                    text = stringResource(R.string.reflection_hadith_title),
                                     style = QuranTypographyTokens.SectionTitle,
                                     color = colors.textPrimary,
                                     maxLines = 1,
@@ -840,314 +834,143 @@ fun HomeScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            val rAyah = reflectionAyah
-                            val rSurah = reflectionSurah
                             val rHadith = reflectionHadith
                             val rBook = reflectionHadithBook
-
-                            if (columnCount >= 2 && rAyah != null && rHadith != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    ReflectionAyahCard(
-                                        ayah = rAyah,
-                                        surah = rSurah,
-                                        translation = reflectionAyahTranslation,
-                                        script = activeScript,
-                                        isArabicUi = isArabic,
-                                        onClick = { onOpenAyahOfDay(rAyah.surahId, rAyah.number, rAyah.page) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ReflectionHadithCard(
-                                        hadith = rHadith,
-                                        book = rBook,
-                                        script = activeScript,
-                                        onClick = { onOpenHadith(rHadith.bookId, rHadith.hadithNumber) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (rAyah != null) {
-                                        ReflectionAyahCard(
-                                            ayah = rAyah,
-                                            surah = rSurah,
-                                            translation = reflectionAyahTranslation,
-                                            script = activeScript,
-                                            isArabicUi = isArabic,
-                                            onClick = { onOpenAyahOfDay(rAyah.surahId, rAyah.number, rAyah.page) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    if (rHadith != null) {
-                                        ReflectionHadithCard(
-                                            hadith = rHadith,
-                                            book = rBook,
-                                            script = activeScript,
-                                            onClick = { onOpenHadith(rHadith.bookId, rHadith.hadithNumber) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                }
+                            if (rHadith != null) {
+                                ReflectionHadithCard(
+                                    hadith = rHadith,
+                                    book = rBook,
+                                    script = activeScript,
+                                    onClick = { onOpenHadith(rHadith.bookId, rHadith.hadithNumber) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Surah List header
-            item(key = "surah_list_header") {
+            // Surah List inside a bounded scrollable container
+            item(key = "surah_list_container") {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterStart
+                    contentAlignment = Alignment.Center
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 1040.dp)
-                            .align(Alignment.Center)
-                            .padding(horizontal = horizontalPad)
-                            .padding(top = 20.dp, bottom = 10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.surah_list),
-                            style = QuranTypographyTokens.SectionTitle,
-                            color = colors.textPrimary
-                        )
-                    }
-                }
-            }
-
-            if (columnCount > 1) {
-                val rows = state.surahs.chunked(columnCount)
-                itemsIndexed(rows, key = { idx, _ -> "grid_row_$idx" }) { _, rowItems ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                            .padding(
+                                start = (horizontalPad - 4.dp).coerceAtLeast(6.dp),
+                                end = horizontalPad + 24.dp
+                            )
+                            .padding(top = 16.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 1040.dp)
-                                .padding(horizontal = horizontalPad, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            rowItems.forEach { surah ->
-                                QuranCard(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(20.dp),
-                                    shadowElevation = 4.dp
-                                ) {
-                                    SurahRow(
-                                        surah = surah,
-                                        isArabicUi = isArabic,
-                                        onClick = { onOpenReader(surah.id, 1, surah.startPage) },
-                                        modifier = Modifier.testTag("surah_row_${surah.id}")
-                                    )
-                                }
-                            }
-                            repeat(columnCount - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(state.surahs, key = { _, item -> item.id }) { _, surah ->
-                    QuranCard(
-                        modifier = Modifier
-                            .padding(horizontal = horizontalPad, vertical = 4.5.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        shadowElevation = 4.dp
-                    ) {
-                        SurahRow(
-                            surah = surah,
-                            isArabicUi = isArabic,
-                            onClick = { onOpenReader(surah.id, 1, surah.startPage) },
-                            modifier = Modifier.testTag("surah_row_${surah.id}")
-                        )
-                    }
-                }
-            }
-        }
-
-        // Bottom floating Scroll-to-Top button when scrolled a handful of items down on Home
-        AnimatedVisibility(
-            visible = showScrollToTop,
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = horizontalPad, bottom = bottomChromePad + 14.dp)
-        ) {
-            val isNeu = colors.isNeumorphic
-            val fabBg = if (colors.isAtmospheric) colors.sheetSurface.copy(alpha = 1f) else colors.surface
-            val fabBorder = when {
-                colors.isAtmospheric -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f))
-                isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-                else -> BorderStroke(1.dp, colors.divider)
-            }
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .then(
-                        if (isNeu) {
-                            Modifier.neumorphicExtruded(
-                                cornerRadius = 25.dp,
-                                isDark = colors.isDark,
-                                offset = 3.5.dp,
-                                blurRadius = 6.5.dp
+                            Text(
+                                text = stringResource(R.string.surah_list),
+                                style = QuranTypographyTokens.SectionTitle,
+                                color = colors.textPrimary
                             )
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                Surface(
-                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                    shape = CircleShape,
-                    color = fabBg,
-                    contentColor = colors.primary,
-                    border = fabBorder,
-                    shadowElevation = if (colors.isAtmospheric || colors.isClassic) 6.dp else 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("home_scroll_to_top")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                when {
-                                    isNeu -> Modifier.background(neumorphicFaceBrush(colors, fabBg))
-                                    !colors.isAtmospheric -> Modifier.background(fabBg)
-                                    else -> Modifier
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowUp,
-                            contentDescription = stringResource(R.string.scroll_to_top),
-                            tint = colors.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showIndopakPrompt) {
-        val popupColors = colors.asPopup()
-        val sizeLabel = indopakSizeBytes?.let { bytes ->
-            val mb = bytes / (1024.0 * 1024.0)
-            String.format(java.util.Locale.US, "%.1f MB", mb)
-        }
-        QuranOpaqueDialog(
-            onDismissRequest = {
-                scope.launch {
-                    container.preferences.setArabicScript(ArabicScript.IMLAEI)
-                    container.preferences.setIndopakPromptHandled(true)
-                }
-            },
-            extendedColors = popupColors,
-            title = {
-                Text(
-                    text = "Do you want to download?",
-                    style = QuranTypographyTokens.SectionTitle,
-                    color = popupColors.textPrimary
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (sizeLabel != null) {
-                            "Download the offline reading pages (~$sizeLabel) for full access anytime?"
-                        } else {
-                            "Download the offline reading pages for full access anytime?"
-                        },
-                        style = QuranTypographyTokens.Body,
-                        color = popupColors.textSecondary
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = popupColors.primarySoft,
-                        border = BorderStroke(0.8.dp, popupColors.primary.copy(alpha = 0.25f)),
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (indopakSizeLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = popupColors.primary
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colors.primarySoft,
+                                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f))
+                            ) {
                                 Text(
-                                    text = "Checking download size…",
-                                    style = QuranTypographyTokens.Caption,
-                                    color = popupColors.textPrimary
-                                )
-                            } else {
-                                Text(
-                                    text = if (sizeLabel != null) {
-                                        "Size: $sizeLabel • Saved on your device for offline reading."
-                                    } else {
-                                        "No connection right now. You can continue offline with built-in pages."
-                                    },
-                                    style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
-                                    color = popupColors.primary
+                                    text = "${state.surahs.size}",
+                                    style = QuranTypographyTokens.Caption.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = colors.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                 )
                             }
                         }
+
+                        QuranCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp)
+                                .testTag("home_surah_container"),
+                            shape = RoundedCornerShape(24.dp),
+                            shadowElevation = 4.dp
+                        ) {
+                            LazyColumn(
+                                state = surahListState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(surahNestedScrollConnection)
+                                    .testTag("home_surah_inner_list"),
+                                contentPadding = PaddingValues(vertical = 6.dp)
+                            ) {
+                                if (columnCount > 1) {
+                                    val rows = state.surahs.chunked(columnCount)
+                                    itemsIndexed(rows, key = { idx, _ -> "grid_row_$idx" }) { rIdx, rowItems ->
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                rowItems.forEach { surah ->
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        SurahRow(
+                                                            surah = surah,
+                                                            isArabicUi = isArabic,
+                                                            onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                                                            startPadding = 10.dp,
+                                                            endPadding = 14.dp,
+                                                            modifier = Modifier.testTag("surah_row_${surah.id}")
+                                                        )
+                                                    }
+                                                }
+                                                repeat(columnCount - rowItems.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                            if (rIdx < rows.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = colors.divider
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(state.surahs, key = { _, item -> item.id }) { idx, surah ->
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            SurahRow(
+                                                surah = surah,
+                                                isArabicUi = isArabic,
+                                                onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                                                startPadding = 10.dp,
+                                                endPadding = 14.dp,
+                                                modifier = Modifier.testTag("surah_row_${surah.id}")
+                                            )
+                                            if (idx < state.surahs.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(start = 62.dp, end = 14.dp),
+                                                    color = colors.divider
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Text(
-                        text = "If you choose Not Now, built-in offline pages will be set as default so you can read without internet.",
-                        style = QuranTypographyTokens.Caption,
-                        color = popupColors.textSecondary
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            container.preferences.setIndopakPromptHandled(true)
-                            container.downloadRepository.startHdPagesDownload(ArabicScript.INDOPAK)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = popupColors.primary,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier.testTag("indopak_prompt_download")
-                ) {
-                    Text(if (sizeLabel != null) "Download ($sizeLabel)" else "Download")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            container.preferences.setArabicScript(ArabicScript.IMLAEI)
-                            container.preferences.setIndopakPromptHandled(true)
-                        }
-                    },
-                    modifier = Modifier.testTag("indopak_prompt_use_imlaei")
-                ) {
-                    Text("Not Now", color = popupColors.textSecondary)
                 }
             }
-        )
+        }
     }
 }
 
@@ -1278,89 +1101,6 @@ private fun QuickAccessTile(
                         textAlign = TextAlign.Center
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReflectionAyahCard(
-    ayah: AyahEntity,
-    surah: SurahEntity?,
-    translation: String?,
-    script: com.example.data.prefs.ArabicScript,
-    isArabicUi: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalQuranColors.current
-    val surahLabel = when {
-        surah == null -> "Surah ${ayah.surahId}"
-        isArabicUi -> ArabicDiacriticsHelper.formatForScript(surah.nameArabic, script)
-        else -> surah.nameTransliteration
-    }
-    QuranCard(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .testTag("home_reflection_ayah"),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.reflection_ayah_title),
-                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.primary
-                    )
-                }
-                Text(
-                    text = "$surahLabel • ${ayah.surahId}:${ayah.number}",
-                    style = QuranTypographyTokens.Caption,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Text(
-                    text = ArabicDiacriticsHelper.formatForScript(ayah.textUthmani, script),
-                    style = QuranTypographyTokens.quranText(20, script),
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Right,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (!translation.isNullOrBlank()) {
-                Text(
-                    text = translation,
-                    style = QuranTypographyTokens.Caption.copy(fontSize = 13.sp, lineHeight = 19.sp),
-                    color = colors.textSecondary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

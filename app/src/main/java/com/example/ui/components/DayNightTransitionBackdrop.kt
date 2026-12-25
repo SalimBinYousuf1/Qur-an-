@@ -28,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.isActive
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -150,13 +151,16 @@ fun rememberDayNightPhase(enabled: Boolean): Float {
     val isRobolectric = remember {
         runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var phase by remember { mutableFloatStateOf(DayNightCycleClock.currentPhase()) }
 
-    LaunchedEffect(enabled, isPreview, isRobolectric) {
+    LaunchedEffect(enabled, isPreview, isRobolectric, lifecycleOwner) {
         if (!enabled || isPreview || isRobolectric) return@LaunchedEffect
-        while (isActive) {
-            withFrameNanos {
-                phase = DayNightCycleClock.currentPhase()
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                withFrameNanos {
+                    phase = DayNightCycleClock.currentPhase()
+                }
             }
         }
     }
@@ -513,21 +517,32 @@ private fun GlesDayNightTransitionBackdrop(modifier: Modifier = Modifier) {
                 glViewHolder[0] = this
             }
         },
+        onRelease = { view ->
+            runCatching { view.onPause() }
+            if (glViewHolder[0] === view) {
+                glViewHolder[0] = null
+            }
+        },
         modifier = modifier
     )
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glViewHolder[0]?.onResume()
-                Lifecycle.Event.ON_PAUSE -> glViewHolder[0]?.onPause()
+                Lifecycle.Event.ON_RESUME -> runCatching { glViewHolder[0]?.onResume() }
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP,
+                Lifecycle.Event.ON_DESTROY -> runCatching { glViewHolder[0]?.onPause() }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            runCatching { glViewHolder[0]?.onPause() }
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            glViewHolder[0]?.onPause()
+            runCatching { glViewHolder[0]?.onPause() }
             glViewHolder[0] = null
         }
     }

@@ -32,7 +32,10 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
@@ -203,6 +206,10 @@ fun QuranRootApp(container: AppContainer) {
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route
+            var homeScrolledDown by remember { mutableStateOf(false) }
+            var homeScrollToTopSignal by remember { mutableIntStateOf(0) }
+            var quranScrolledDown by remember { mutableStateOf(false) }
+            var quranScrollToTopSignal by remember { mutableIntStateOf(0) }
 
             val tabs = remember {
                 listOf(
@@ -310,7 +317,9 @@ fun QuranRootApp(container: AppContainer) {
                                         launchSingleTop = true
                                         restoreState = true
                                     }
-                                }
+                                },
+                                onScrollStateChanged = { homeScrolledDown = it },
+                                scrollToTopSignal = homeScrollToTopSignal
                             )
                         }
 
@@ -323,7 +332,9 @@ fun QuranRootApp(container: AppContainer) {
                                 },
                                 onOpenPage = { page ->
                                     navController.navigate(Routes.reader(-1, 1, page))
-                                }
+                                },
+                                onScrollStateChanged = { quranScrolledDown = it },
+                                scrollToTopSignal = quranScrollToTopSignal
                             )
                         }
 
@@ -369,7 +380,6 @@ fun QuranRootApp(container: AppContainer) {
                                 onOpenTasbih = { navController.navigate(Routes.TASBIH) },
                                 onOpenQadaTracker = { navController.navigate(Routes.QADA_TRACKER) },
                                 onOpenWallpapers = { navController.navigate(Routes.WALLPAPERS) },
-                                onOpenRingtones = { navController.navigate(Routes.RINGTONES) },
                                 onOpenHijriCalendar = { navController.navigate(Routes.HIJRI_CALENDAR) },
                                 onOpenZakat = { navController.navigate(Routes.ZAKAT) }
                             )
@@ -592,8 +602,14 @@ fun QuranRootApp(container: AppContainer) {
                             BottomTabBar(
                                 tabs = tabs,
                                 selectedRoute = currentRoute ?: Routes.HOME,
+                                homeIsScrollToTop = currentRoute == Routes.HOME && homeScrolledDown,
+                                quranIsScrollToTop = currentRoute == Routes.QURAN && quranScrolledDown,
                                 onSelect = { tab ->
-                                    if (tab.route != currentRoute) {
+                                    if (tab.route == Routes.HOME && currentRoute == Routes.HOME && homeScrolledDown) {
+                                        homeScrollToTopSignal += 1
+                                    } else if (tab.route == Routes.QURAN && currentRoute == Routes.QURAN && quranScrolledDown) {
+                                        quranScrollToTopSignal += 1
+                                    } else if (tab.route != currentRoute) {
                                         val targetRoute = if (tab.route == Routes.HADITH) Routes.hadith() else tab.route
                                         runCatching {
                                             navController.navigate(targetRoute) {

@@ -262,31 +262,11 @@ class QuranRepository(
             emptyList()
         }
 
-        // Cross-script fallback: when user types English, transliteration, topics, or typos on the Arabic tab
-        val crossHits = if (!analysis.hasArabicScript) {
-            val arabicStemHits = if (analysis.arabicFallbackTerms.isNotEmpty()) {
-                runArabicStemFts(analysis.arabicFallbackTerms, limit, offset)
-            } else {
-                emptyList()
-            }
-            val translationHits = queryTranslationHits(
-                trimmed = analysis.normalizedRaw,
-                analysis = analysis,
-                translationId = translationId,
-                limit = limit,
-                offset = offset
-            )
-            (arabicStemHits + translationHits).distinctBy { it.globalIndex }
-        } else {
-            emptyList()
-        }
-
-        val combined = (directHits + ftsHits + crossHits)
+        val combined = (directHits + ftsHits)
             .distinctBy { it.globalIndex }
             .take(limit)
         val hydrated = hydrateTranslationHits(combined, effectiveTrans)
-        val usedFallback = !analysis.hasArabicScript && hydrated.isNotEmpty()
-        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = usedFallback)
+        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = false)
     }
 
     suspend fun smartSearchTranslation(
@@ -315,8 +295,7 @@ class QuranRepository(
         } else {
             hydrateTranslationHits(combined, effectiveTrans)
         }
-        val usedFallback = (analysis.curatedVerses.isNotEmpty() || analysis.translationSynonyms.isNotEmpty() || analysis.surahMatches.isNotEmpty()) && hydrated.isNotEmpty()
-        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = usedFallback)
+        SmartSearchResult(hits = hydrated, analysis = analysis, usedSmartFallback = false)
     }
 
     suspend fun searchArabic(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
@@ -342,9 +321,6 @@ class QuranRepository(
         }
         if (analysis.isSajdahQuery) {
             hits.addAll(db.searchDao().findAllSajdahHits("en.sahih"))
-        }
-        for (cv in analysis.curatedVerses) {
-            db.searchDao().findByReference(cv.surahId, cv.ayahNumber, "en.sahih")?.let { hits.add(it) }
         }
         for (sm in analysis.surahMatches.take(3)) {
             db.searchDao().findByReference(sm.surah.id, 1, "en.sahih")?.let { hits.add(it) }
@@ -413,16 +389,11 @@ class QuranRepository(
         val isBundled = translationId == "en.sahih" || translationId == "none"
         if (isBundled) {
             val words = analysis.translationKeywords.take(5)
-            val primaryHits = if (words.size >= 2) {
+            return if (words.size >= 2) {
                 searchBundledTranslationMultiWord(words, limit, offset)
             } else {
                 db.searchDao().searchTranslation("en.sahih", trimmed, limit, offset)
             }
-            if (primaryHits.size >= 5 || analysis.translationSynonyms.isEmpty()) {
-                return primaryHits
-            }
-            val synHits = searchBundledTranslationAnyWord(analysis.translationSynonyms.take(5), limit, offset)
-            return (primaryHits + synHits).distinctBy { it.globalIndex }.take(limit)
         } else {
             val words = analysis.translationKeywords.take(5)
             val anchorWord = words.maxByOrNull { it.length } ?: trimmed
@@ -432,12 +403,7 @@ class QuranRepository(
             } else {
                 candidateRows
             }
-            val finalRows = if (filtered.isNotEmpty() || analysis.translationSynonyms.isEmpty()) {
-                filtered.take(limit)
-            } else {
-                val syn = analysis.translationSynonyms.first()
-                userDb.downloadDao().searchDownloadedTranslation(translationId, syn, limit, offset)
-            }
+            val finalRows = filtered.take(limit)
             val surahs = db.surahDao().getAllSurahs().associateBy { it.id }
             return finalRows.mapNotNull { m ->
                 val ayah = db.ayahDao().getAyah(m.ayahGlobalIndex) ?: return@mapNotNull null

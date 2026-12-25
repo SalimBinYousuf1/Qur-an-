@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Clock Sidebar 1–114 Scroll Dial</title>
+<style>
+  :root {
+    --bg: #f4f3ef;
+    --surface: #ffffff;
+    --text: #1a1a1a;
+    --muted: #8a8a8e;
+    --red: #ff3b30;
+    --border: rgba(0, 0, 0, 0.08);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+
+  .app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: stretch;
+  }
+
+  /* Main scrollable reader */
+  .reader {
+    flex: 1;
+    height: 100%;
+    overflow-y: auto;
+    padding: 36px 96px 80px 28px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .reader-inner {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+
+  .badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--red);
+  }
+
+  .reader-header {
+    margin-bottom: 24px;
+  }
+
+  .reader-header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    margin-bottom: 8px;
+  }
+
+  .reader-header p {
+    font-size: 15px;
+    color: #555;
+    line-height: 1.5;
+  }
+
+  /* Numbered sections 1–114 */
+  .section-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .section-card.active {
+    border-color: rgba(255, 59, 48, 0.38);
+    box-shadow: 0 4px 18px rgba(255, 59, 48, 0.07);
+  }
+
+  .section-num {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .section-card.active .section-num {
+    color: var(--red);
+  }
+
+  .section-card p {
+    font-size: 16px;
+    line-height: 1.62;
+    color: #2b2b2e;
+  }
+
+  /* Sidebar Clock Dial */
+  .dial-sidebar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 78px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-end;
+    background: linear-gradient(to left, rgba(244, 243, 239, 0.96) 65%, rgba(244, 243, 239, 0));
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 20;
+    cursor: ns-resize;
+  }
+
+  /* Fixed center red indicator needle */
+  .dial-indicator {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .dial-indicator-line {
+    width: 28px;
+    height: 2px;
+    background: var(--red);
+    border-radius: 2px 0 0 2px;
+    box-shadow: 0 0 8px rgba(255, 59, 48, 0.35);
+  }
+
+  .dial-readout {
+    position: absolute;
+    top: 50%;
+    right: 80px;
+    transform: translateY(-50%) scale(0.92);
+    background: #1a1a1a;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 5px 10px;
+    border-radius: 8px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  }
+
+  .dial-readout span {
+    color: #ff6961;
+  }
+
+  .dial-sidebar.active .dial-readout {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+
+  /* Tick viewport */
+  .dial-viewport {
+    position: relative;
+    width: 100%;
+    height: 360px;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%);
+  }
+
+  .dial-track {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: 100%;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .tick-row {
+    position: absolute;
+    right: 0;
+    width: 100%;
+    height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .tick-label {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    transition: color 0.1s ease, transform 0.1s ease;
+    transform-origin: right center;
+  }
+
+  .tick-line {
+    height: 1.5px;
+    background: #b5b5ba;
+    border-radius: 1px;
+    transition: background-color 0.1s ease, width 0.1s ease;
+  }
+
+  .tick-row.minor .tick-line {
+    width: 10px;
+    opacity: 0.65;
+  }
+
+  .tick-row.major .tick-line {
+    width: 18px;
+    background: #636366;
+  }
+
+  .tick-row.current .tick-line {
+    width: 18px;
+    background: #636366;
+    opacity: 0.45;
+  }
+
+  .tick-row.current .tick-label {
+    color: var(--red);
+    font-weight: 700;
+    transform: scale(1.15);
+  }
+
+  /* Bottom current-number / reset pill */
+  .reset-btn {
+    position: fixed;
+    bottom: 20px;
+    left: 24px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    z-index: 15;
+  }
+
+  .reset-btn strong {
+    color: var(--red);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .reset-btn:active {
+    transform: scale(0.96);
+  }
+
+  @media (max-width: 520px) {
+    .reader {
+      padding: 28px 82px 84px 20px;
+    }
+    .dial-sidebar {
+      width: 68px;
+    }
+    .dial-readout {
+      right: 72px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <main class="reader" id="reader">
+    <div class="reader-inner">
+      <div class="badge">
+        <span class="badge-dot"></span>
+        Scroll text or drag the dial (1–114)
+      </div>
+
+      <div class="reader-header">
+        <h1>Numbered Reader (1 – 114)</h1>
+        <p>Scroll the text up or down to watch the clock sidebar dial track from <strong>1</strong> to <strong>114</strong>, or drag/scroll the dial itself to jump straight to any number.</p>
+      </div>
+
+      <div id="sectionsContainer"></div>
+    </div>
+  </main>
+
+  <button class="reset-btn" id="resetBtn" type="button">
+    No: <strong id="resetValue">1</strong> / 114 · Top
+  </button>
+
+  <aside class="dial-sidebar" id="dialSidebar" aria-label="Number dial 1 to 114">
+    <div class="dial-readout" id="dialReadout">
+      <span>1</span> / 114
+    </div>
+    <div class="dial-indicator">
+      <div class="dial-indicator-line"></div>
+    </div>
+    <div class="dial-viewport">
+      <div class="dial-track" id="dialTrack"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const MIN_NUM = 1;
+  const MAX_NUM = 114;
+  const TICK_SPACING = 18;
+  const TOTAL_STEPS = MAX_NUM - MIN_NUM; // 113 steps (indices 0..113)
+
+  const reader = document.getElementById('reader');
+  const container = document.getElementById('sectionsContainer');
+  const sidebar = document.getElementById('dialSidebar');
+  const track = document.getElementById('dialTrack');
+  const readout = document.getElementById('dialReadout');
+  const resetBtn = document.getElementById('resetBtn');
+  const resetValue = document.getElementById('resetValue');
+
+  const ticks = [];
+  const cards = [];
+
+  // Build 114 numbered sections and matching dial ticks
+  const cardFrag = document.createDocumentFragment();
+  const tickFrag = document.createDocumentFragment();
+
+  for (let i = 0; i <= TOTAL_STEPS; i++) {
+    const num = MIN_NUM + i;
+
+    // Content card
+    const card = document.createElement('section');
+    card.className = 'section-card';
+    card.dataset.num = num;
+    card.innerHTML = `
+      <span class="section-num">#${num}</span>
+      <p>Section ${num} of ${MAX_NUM}. Scroll smoothly through the text to move the clock sidebar dial in sync, or grab the red-needle dial on the right to jump straight to any section from 1 to 114.</p>
+    `;
+    cardFrag.appendChild(card);
+    cards.push(card);
+
+    // Dial tick
+    const isMajor = num === 1 || num === MAX_NUM || num % 5 === 0;
+    const row = document.createElement('div');
+    row.className = `tick-row ${isMajor ? 'major' : 'minor'}`;
+    row.style.top = `${i * TICK_SPACING}px`;
+
+    // Show label on every major tick; also dynamically show label on active tick if minor
+    const label = document.createElement('span');
+    label.className = 'tick-label';
+    label.textContent = num;
+    if (!isMajor) label.style.opacity = '0';
+    row.appendChild(label);
+
+    const line = document.createElement('span');
+    line.className = 'tick-line';
+    row.appendChild(line);
+
+    tickFrag.appendChild(row);
+    ticks.push({ row, label, num, isMajor });
+  }
+
+  container.appendChild(cardFrag);
+  track.appendChild(tickFrag);
+
+  let currentIndex = 0;
+  let velocity = 0;
+  let isDraggingDial = false;
+  let isSyncingFromDial = false;
+  let lastY = 0;
+  let lastTime = 0;
+  let rafId = null;
+  let hideTimer = null;
+  let lastActiveIdx = -1;
+
+  function clamp(val, min, max) {
+    return Math.min(Math.max(val, min), max);
+  }
+
+  function showActiveOverlay() {
+    sidebar.classList.add('active');
+    clearTimeout(hideTimer);
+    if (!isDraggingDial) {
+      hideTimer = setTimeout(() => sidebar.classList.remove('active'), 900);
+    }
+  }
+
+  function getMaxScroll() {
+    return Math.max(reader.scrollHeight - reader.clientHeight, 1);
+  }
+
+  function syncScrollToIndex(idx) {
+    const ratio = clamp(idx / TOTAL_STEPS, 0, 1);
+    reader.scrollTop = ratio * getMaxScroll();
+  }
+
+  function render() {
+    const activeIdx = clamp(Math.round(currentIndex), 0, TOTAL_STEPS);
+    const yOffset = -activeIdx * TICK_SPACING;
+    track.style.transform = `translate3d(0, ${yOffset}px, 0)`;
+    const num = MIN_NUM + activeIdx;
+
+    readout.innerHTML = `<span>${num}</span> / ${MAX_NUM}`;
+    resetValue.textContent = num;
+
+    if (activeIdx !== lastActiveIdx) {
+      if (lastActiveIdx >= 0) {
+        const prevTick = ticks[lastActiveIdx];
+        prevTick.row.classList.remove('current');
+        if (!prevTick.isMajor) prevTick.label.style.opacity = '0';
+        cards[lastActiveIdx].classList.remove('active');
+      }
+
+      const nextTick = ticks[activeIdx];
+      nextTick.row.classList.add('current');
+      nextTick.label.style.opacity = '1';
+      cards[activeIdx].classList.add('active');
+
+      lastActiveIdx = activeIdx;
+    }
+  }
+
+  // Sync dial when user scrolls the text
+  reader.addEventListener('scroll', () => {
+    if (isDraggingDial || isSyncingFromDial) return;
+    const ratio = clamp(reader.scrollTop / getMaxScroll(), 0, 1);
+    currentIndex = ratio * TOTAL_STEPS;
+    render();
+    showActiveOverlay();
+  }, { passive: true });
+
+  function animateInertia() {
+    if (isDraggingDial) return;
+
+    if (Math.abs(velocity) > 0.004) {
+      currentIndex = clamp(currentIndex + velocity, 0, TOTAL_STEPS);
+      velocity *= 0.9;
+      isSyncingFromDial = true;
+      syncScrollToIndex(currentIndex);
+      render();
+      isSyncingFromDial = false;
+      rafId = requestAnimationFrame(animateInertia);
+    } else {
+      const target = clamp(Math.round(currentIndex), 0, TOTAL_STEPS);
+      const diff = target - currentIndex;
+      if (Math.abs(diff) > 0.005) {
+        currentIndex += diff * 0.25;
+        isSyncingFromDial = true;
+        syncScrollToIndex(currentIndex);
+        render();
+        isSyncingFromDial = false;
+        rafId = requestAnimationFrame(animateInertia);
+      } else {
+        currentIndex = target;
+        velocity = 0;
+        isSyncingFromDial = true;
+        syncScrollToIndex(currentIndex);
+        render();
+        isSyncingFromDial = false;
+        rafId = null;
+      }
+    }
+  }
+
+  function startLoop() {
+    if (!rafId) rafId = requestAnimationFrame(animateInertia);
+  }
+
+  // Dragging the dial scrolls the text 1 <-> 114
+  sidebar.addEventListener('pointerdown', (e) => {
+    isDraggingDial = true;
+    velocity = 0;
+    lastY = e.clientY;
+    lastTime = performance.now();
+    sidebar.setPointerCapture(e.pointerId);
+    showActiveOverlay();
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  });
+
+  sidebar.addEventListener('pointermove', (e) => {
+    if (!isDraggingDial) return;
+    const now = performance.now();
+    const dy = e.clientY - lastY;
+    const dt = Math.max(now - lastTime, 1);
+
+    // Drag down moves toward higher numbers (like scrolling down the page)
+    const deltaIndex = -dy / TICK_SPACING;
+    currentIndex = clamp(currentIndex + deltaIndex, 0, TOTAL_STEPS);
+    velocity = deltaIndex * (16 / dt) * 0.65;
+
+    syncScrollToIndex(currentIndex);
+    lastY = e.clientY;
+    lastTime = now;
+    render();
+    showActiveOverlay();
+  });
+
+  function endDrag() {
+    if (!isDraggingDial) return;
+    isDraggingDial = false;
+    showActiveOverlay();
+    startLoop();
+  }
+
+  sidebar.addEventListener('pointerup', endDrag);
+  sidebar.addEventListener('pointercancel', endDrag);
+
+  // Mouse wheel on sidebar
+  sidebar.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const deltaIndex = e.deltaY / (TICK_SPACING * 1.4);
+    currentIndex = clamp(currentIndex + deltaIndex, 0, TOTAL_STEPS);
+    velocity = deltaIndex * 0.25;
+    isSyncingFromDial = true;
+    syncScrollToIndex(currentIndex);
+    render();
+    isSyncingFromDial = false;
+    showActiveOverlay();
+    startLoop();
+  }, { passive: false });
+
+  // Jump back to #1
+  resetBtn.addEventListener('click', () => {
+    velocity = 0;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const animateReset = () => {
+      const diff = 0 - currentIndex;
+      if (Math.abs(diff) > 0.02) {
+        currentIndex += diff * 0.22;
+        isSyncingFromDial = true;
+        syncScrollToIndex(currentIndex);
+        render();
+        isSyncingFromDial = false;
+        rafId = requestAnimationFrame(animateReset);
+      } else {
+        currentIndex = 0;
+        isSyncingFromDial = true;
+        syncScrollToIndex(0);
+        render();
+        isSyncingFromDial = false;
+        rafId = null;
+      }
+    };
+    showActiveOverlay();
+    animateReset();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

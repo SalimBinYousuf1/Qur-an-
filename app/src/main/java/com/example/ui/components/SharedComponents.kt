@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -1371,6 +1372,8 @@ fun SurahRow(
     isArabicUi: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    startPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    endPadding: androidx.compose.ui.unit.Dp = 16.dp,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalQuranColors.current
@@ -1387,7 +1390,7 @@ fun SurahRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .semantics { contentDescription = a11yDescription }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = startPadding, end = endPadding, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Badge (frosted in Rain Glass, primarySoft pill in Classic, carved inset in Soft Neumorphic)
@@ -1647,7 +1650,9 @@ fun BottomTabBar(
     tabs: List<TabItem>,
     selectedRoute: String,
     onSelect: (TabItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    homeIsScrollToTop: Boolean = false,
+    quranIsScrollToTop: Boolean = false
 ) {
     val colors = LocalQuranColors.current
     val isDark = colors.isDark
@@ -1960,21 +1965,48 @@ fun BottomTabBar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            BottomTab3DIcon(
-                                route = tab.route,
-                                selected = selected,
-                                pressed = tabPressed,
-                                primaryColor = colors.primary,
-                                goldColor = colors.gold,
-                                mutedColor = colors.textSecondary,
-                                isDark = isDark || colors.isRainGlass,
-                                contentDescription = stringResource(tab.labelRes),
-                                size = if (denseTabs) 29.dp else 32.dp,
-                                formationKey = formKey
-                            )
+                            val isScrollToTop = selected && (
+                                (tab.route == "home" && homeIsScrollToTop) ||
+                                    (tab.route == "quran" && quranIsScrollToTop)
+                                )
+                            if (isScrollToTop) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (colors.isAtmospheric) colors.sheetSurface else colors.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (colors.isAtmospheric) colors.primary.copy(alpha = 0.65f) else colors.divider
+                                    ),
+                                    shadowElevation = if (isDark || colors.isRainGlass) 2.dp else 3.dp,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier.size(if (denseTabs) 32.dp else 34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.KeyboardArrowUp,
+                                            contentDescription = stringResource(R.string.scroll_to_top),
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(if (denseTabs) 22.dp else 24.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                BottomTab3DIcon(
+                                    route = tab.route,
+                                    selected = selected,
+                                    pressed = tabPressed,
+                                    primaryColor = colors.primary,
+                                    goldColor = colors.gold,
+                                    mutedColor = colors.textSecondary,
+                                    isDark = isDark || colors.isRainGlass,
+                                    contentDescription = stringResource(tab.labelRes),
+                                    size = if (denseTabs) 29.dp else 32.dp,
+                                    formationKey = formKey
+                                )
+                            }
                             Spacer(modifier = Modifier.height(1.dp))
                             Text(
-                                text = stringResource(tab.labelRes),
+                                text = if (isScrollToTop) "Top" else stringResource(tab.labelRes),
                                 style = QuranTypographyTokens.Caption.copy(
                                     fontSize = if (denseTabs) TextUnit(10f, TextUnitType.Sp) else TextUnit(10.5f, TextUnitType.Sp),
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium

@@ -243,6 +243,9 @@ internal fun LandscapeOpenBookSpread(
     hdPageManager: HdPageManager,
     onPageSelected: (Int) -> Unit,
     onSpreadZoomChanged: (Boolean) -> Unit = {},
+    externalZoomCommand: Pair<Int, Float>? = null,
+    onSpreadZoomScaleChanged: (Float) -> Unit = {},
+    onToggleBars: () -> Unit = {},
     modifier: Modifier = Modifier,
     pageContent: @Composable (page: Int, isZoomedMode: Boolean, pageModifier: Modifier) -> Unit
 ) {
@@ -302,11 +305,50 @@ internal fun LandscapeOpenBookSpread(
     LaunchedEffect(isSpreadZoomed) {
         onSpreadZoomChanged(isSpreadZoomed)
     }
+    LaunchedEffect(spreadScale) {
+        onSpreadZoomScaleChanged(spreadScale)
+    }
+    LaunchedEffect(externalZoomCommand) {
+        val cmd = externalZoomCommand ?: return@LaunchedEffect
+        val targetScale = cmd.second.coerceIn(1f, 4f)
+        spreadZoomAnimJob?.cancel()
+        val startScale = spreadScale
+        val startOffset = spreadOffset
+        val targetOffset = if (targetScale <= 1.02f || spreadBoxSize.width <= 0 || spreadBoxSize.height <= 0) {
+            Offset.Zero
+        } else {
+            val ratio = targetScale / startScale.coerceAtLeast(1f)
+            val maxOffsetX = (spreadBoxSize.width * (targetScale - 1f)) / 2f
+            val maxOffsetY = (spreadBoxSize.height * (targetScale - 1f)) / 2f
+            Offset(
+                x = (startOffset.x * ratio).coerceIn(-maxOffsetX, maxOffsetX),
+                y = (startOffset.y * ratio).coerceIn(-maxOffsetY, maxOffsetY)
+            )
+        }
+        spreadZoomingOut = false
+        spreadZoomAnimJob = scope.launch {
+            val anim = Animatable(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 160, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            ) {
+                val t = value
+                spreadScale = startScale + (targetScale - startScale) * t
+                spreadOffset = Offset(
+                    x = startOffset.x + (targetOffset.x - startOffset.x) * t,
+                    y = startOffset.y + (targetOffset.y - startOffset.y) * t
+                )
+            }
+            spreadScale = targetScale
+            spreadOffset = targetOffset
+        }
+    }
 
     val latestSpread by rememberUpdatedState(displayedSpread)
     val latestTotalPages by rememberUpdatedState(totalPages)
     val latestSpreadCount by rememberUpdatedState(spreadCount)
     val latestOnPageSelected by rememberUpdatedState(onPageSelected)
+    val latestOnToggleBars by rememberUpdatedState(onToggleBars)
     val latestZoomed by rememberUpdatedState(isAnyZoomed || isSpreadZoomed)
 
     val bitmapPaint = remember {
@@ -398,6 +440,7 @@ internal fun LandscapeOpenBookSpread(
             .onSizeChanged { spreadBoxSize = it }
             .pointerInput(script, totalPages) {
                 detectTapGestures(
+                    onTap = { latestOnToggleBars() },
                     onDoubleTap = { tapOffset ->
                         spreadZoomAnimJob?.cancel()
                         val startScale = spreadScale
@@ -441,32 +484,82 @@ internal fun LandscapeOpenBookSpread(
                 )
             }
             .pointerInput(script, totalPages) {
+                val edgeFlipThresholdPx = 72.dp.toPx()
+                val touchSlopPx = viewConfig.touchSlop
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var edgeOverscrollX = 0f
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var movedBeyondSlop = false
+                    var usedMultiTouch = false
                     do {
                         val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
+                        if (pointerCount >= 2) {
+                            usedMultiTouch = true
+                            movedBeyondSlop = true
+                            edgeOverscrollX = 0f
+                        }
                         if (pointerCount >= 2 || spreadScale > 1.02f) {
-                            spreadZoomAnimJob?.cancel()
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
-                            val newScale = (spreadScale * zoomChange).coerceIn(1f, 4f)
-                            if (newScale > 1.02f) {
-                                spreadScale = newScale
-                                val maxOffsetX = (spreadBoxSize.width * (newScale - 1f)) / 2f
-                                val maxOffsetY = (spreadBoxSize.height * (newScale - 1f)) / 2f
-                                spreadOffset = Offset(
-                                    x = (spreadOffset.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
-                                    y = (spreadOffset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
-                                )
-                                event.changes.forEach { it.consume() }
-                            } else {
-                                spreadScale = 1f
-                                spreadZoomingOut = false
-                                spreadOffset = Offset.Zero
+                            if (pointerCount == 1) {
+                                totalDx += abs(panChange.x)
+                                totalDy += abs(panChange.y)
+                                if (totalDx > touchSlopPx || totalDy > touchSlopPx) {
+                                    movedBeyondSlop = true
+                                }
+                            }
+                            if (pointerCount >= 2 || movedBeyondSlop) {
+                                spreadZoomAnimJob?.cancel()
+                                val newScale = (spreadScale * zoomChange).coerceIn(1f, 4f)
+                                if (newScale > 1.02f) {
+                                    val maxOffsetX = (spreadBoxSize.width * (newScale - 1f)) / 2f
+                                    val maxOffsetY = (spreadBoxSize.height * (newScale - 1f)) / 2f
+                                    val prevX = spreadOffset.x
+                                    val clampedX = (prevX + panChange.x).coerceIn(-maxOffsetX, maxOffsetX)
+                                    val clampedY = (spreadOffset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                    if (!usedMultiTouch && pointerCount == 1) {
+                                        val overflowRight = (prevX + panChange.x) - maxOffsetX
+                                        val overflowLeft = (prevX + panChange.x) + maxOffsetX
+                                        when {
+                                            overflowRight > 0f -> edgeOverscrollX += overflowRight
+                                            overflowLeft < 0f -> edgeOverscrollX += overflowLeft
+                                            abs(panChange.x) > 0f &&
+                                                ((edgeOverscrollX > 0f && panChange.x < 0f) ||
+                                                    (edgeOverscrollX < 0f && panChange.x > 0f)) -> {
+                                                edgeOverscrollX += panChange.x
+                                            }
+                                        }
+                                    }
+                                    spreadScale = newScale
+                                    spreadOffset = Offset(x = clampedX, y = clampedY)
+                                    event.changes.forEach { it.consume() }
+                                } else {
+                                    spreadScale = 1f
+                                    spreadZoomingOut = false
+                                    spreadOffset = Offset.Zero
+                                }
                             }
                         }
                     } while (event.changes.any { it.pressed })
+                    val _unusedDown = down
+                    if (!usedMultiTouch &&
+                        abs(edgeOverscrollX) >= edgeFlipThresholdPx &&
+                        abs(edgeOverscrollX) > totalDy * 0.9f
+                    ) {
+                        val turnDir = if (edgeOverscrollX > 0f) BookTurnDir.NEXT else BookTurnDir.PREV
+                        val canTurn = (turnDir == BookTurnDir.NEXT && latestSpread < latestSpreadCount - 1) ||
+                            (turnDir == BookTurnDir.PREV && latestSpread > 0)
+                        if (canTurn) {
+                            spreadScale = 1f
+                            spreadZoomingOut = false
+                            spreadOffset = Offset.Zero
+                            onSpreadZoomChanged(false)
+                            startAnimatedTurn(turnDir, 0.5f)
+                        }
+                    }
                 }
             }
             .testTag("mushaf_spread_pager"),
@@ -524,9 +617,6 @@ internal fun LandscapeOpenBookSpread(
                         val isLeftSide = down.position.x < spineX
                         val canNext = latestSpread < latestSpreadCount - 1
                         val canPrev = latestSpread > 0
-                        val outerStripWidth = max(44f, pageW * 0.16f)
-                        val onLeftOuterEdge = down.position.x <= spineX - pageW + outerStripWidth
-                        val onRightOuterEdge = down.position.x >= spineX + pageW - outerStripWidth
 
                         var totalDx = 0f
                         var totalDy = 0f
@@ -557,16 +647,8 @@ internal fun LandscapeOpenBookSpread(
                                         dir = dragDir!!
                                     )
                                     finishDrag(target)
-                                } else if (abs(totalDx) < viewConfig.touchSlop && abs(totalDy) < viewConfig.touchSlop) {
-                                    // Quick outer-edge tap turns the page cleanly
-                                    if (onLeftOuterEdge && canNext) {
-                                        change.consume()
-                                        startAnimatedTurn(BookTurnDir.NEXT, lastDragCornerY)
-                                    } else if (onRightOuterEdge && canPrev) {
-                                        change.consume()
-                                        startAnimatedTurn(BookTurnDir.PREV, lastDragCornerY)
-                                    }
                                 }
+                                // Quick taps anywhere in landscape fall through to toggle header & pill.
                                 break
                             }
 

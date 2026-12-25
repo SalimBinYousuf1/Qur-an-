@@ -62,11 +62,13 @@ class HdPageManager(private val context: Context) {
         const val HD_PACK_ID_INDOPAK = "hd_mushaf_indopak"
         const val HD_PACK_ID_IMLAEI = "hd_mushaf_imlaei"
 
-        private const val MIN_VALID_PNG_BYTES = 4096L
+        private const val MIN_VALID_PNG_BYTES = 2048L
         private const val MIN_VALID_PDF_BYTES = 32L * 1024L
-        private const val MAX_CACHED_INDOPAK_PNGS = 160
+        private const val MAX_CACHED_INDOPAK_PNGS = 240
         private const val PAGE_WIDTH_PX = 1440
         private const val PAGE_HEIGHT_PX = 2328
+        private const val INDOPAK_RENDER_WIDTH_PX = 1280
+        private const val WEBP_QUALITY = 82
         private const val INDOPAK_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
@@ -92,6 +94,9 @@ class HdPageManager(private val context: Context) {
         fun hdPageFileName(page: Int): String =
             "page${page.coerceIn(1, INDOPAK_TOTAL_PAGES).toString().padStart(3, '0')}.png"
 
+        fun hdCompressedPageFileName(page: Int): String =
+            "page${page.coerceIn(1, INDOPAK_TOTAL_PAGES).toString().padStart(3, '0')}.webp"
+
         fun hasPngMagicHeader(bytes: ByteArray): Boolean =
             bytes.size >= 8 &&
                 bytes[0] == 0x89.toByte() &&
@@ -103,6 +108,17 @@ class HdPageManager(private val context: Context) {
                 bytes[6] == 0x1A.toByte() &&
                 bytes[7] == 0x0A.toByte()
 
+        fun hasWebpMagicHeader(bytes: ByteArray): Boolean =
+            bytes.size >= 12 &&
+                bytes[0] == 'R'.code.toByte() &&
+                bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte() &&
+                bytes[8] == 'W'.code.toByte() &&
+                bytes[9] == 'E'.code.toByte() &&
+                bytes[10] == 'B'.code.toByte() &&
+                bytes[11] == 'P'.code.toByte()
+
         fun hasPdfMagicHeader(bytes: ByteArray): Boolean =
             bytes.size >= 5 &&
                 bytes[0] == '%'.code.toByte() &&
@@ -110,6 +126,16 @@ class HdPageManager(private val context: Context) {
                 bytes[2] == 'D'.code.toByte() &&
                 bytes[3] == 'F'.code.toByte() &&
                 bytes[4] == '-'.code.toByte()
+
+        @Suppress("DEPRECATION")
+        private fun compressBitmapToWebp(bitmap: Bitmap, out: FileOutputStream, quality: Int = WEBP_QUALITY): Boolean {
+            val format = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                Bitmap.CompressFormat.WEBP
+            }
+            return bitmap.compress(format, quality, out)
+        }
 
         private const val SCRIPT_FONT_MARKER = ".amiri_font_v2"
         private const val INDOPAK_13LINE_MARKER = ".indopak_13line_v1"
@@ -208,6 +234,9 @@ class HdPageManager(private val context: Context) {
     fun hdPageFile(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File =
         File(hdDirFor(script), hdPageFileName(page.coerceIn(1, totalPagesFor(script))))
 
+    fun hdCompressedPageFile(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File =
+        File(hdDirFor(script), hdCompressedPageFileName(page.coerceIn(1, totalPagesFor(script))))
+
     fun hdBoxFile(page: Int, script: ArabicScript): File =
         File(
             hdDirFor(script),
@@ -219,6 +248,8 @@ class HdPageManager(private val context: Context) {
 
     fun cachedFileOrNull(page: Int, script: ArabicScript = ArabicScript.UTHMANI): File? {
         if (page !in 1..totalPagesFor(script)) return null
+        val webp = hdCompressedPageFile(page, script)
+        if (webp.exists() && webp.length() >= MIN_VALID_PNG_BYTES) return webp
         val file = hdPageFile(page, script)
         if (file.exists() && file.length() >= MIN_VALID_PNG_BYTES) return file
         if (script == ArabicScript.UTHMANI) {
@@ -264,18 +295,18 @@ class HdPageManager(private val context: Context) {
             return count.coerceIn(0, INDOPAK_TOTAL_PAGES)
         }
         val primaryCount = hdDirFor(script).listFiles { f ->
-            f.isFile && f.name.endsWith(".png") && f.length() >= MIN_VALID_PNG_BYTES
-        }?.size ?: 0
+            f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png")) && f.length() >= MIN_VALID_PNG_BYTES
+        }?.map { it.name.substringBeforeLast('.') }?.distinct()?.size ?: 0
         if (script != ArabicScript.UTHMANI) return primaryCount
         val legacyCount = hdDir.listFiles { f ->
-            f.isFile && f.name.endsWith(".png") && f.length() >= MIN_VALID_PNG_BYTES
+            f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png")) && f.length() >= MIN_VALID_PNG_BYTES
         }?.size ?: 0
         return maxOf(primaryCount, legacyCount)
     }
 
     fun cachedSizeBytes(script: ArabicScript = ArabicScript.UTHMANI): Long {
         val dirBytes = hdDirFor(script).listFiles { f ->
-            f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".json"))
+            f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png") || f.name.endsWith(".json"))
         }?.sumOf { it.length() } ?: 0L
         if (script == ArabicScript.INDOPAK) {
             val pdfBytes = indoPakJuzDir().listFiles { f ->
@@ -285,7 +316,7 @@ class HdPageManager(private val context: Context) {
         }
         if (script != ArabicScript.UTHMANI) return dirBytes
         val legacyBytes = hdDir.listFiles { f ->
-            f.isFile && f.name.endsWith(".png")
+            f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png"))
         }?.sumOf { it.length() } ?: 0L
         return dirBytes + legacyBytes
     }
@@ -465,8 +496,8 @@ class HdPageManager(private val context: Context) {
         if (!inFlightKeys.add(flightKey)) return cachedFileOrNull(page, ArabicScript.INDOPAK) != null
 
         val destDir = hdDirFor(ArabicScript.INDOPAK)
-        val destPng = hdPageFile(page, ArabicScript.INDOPAK)
-        val tmpPng = File(destDir, "${destPng.name}.part")
+        val destFile = hdCompressedPageFile(page, ArabicScript.INDOPAK)
+        val tmpFile = File(destDir, "${destFile.name}.part")
         return try {
             destDir.mkdirs()
             val bitmap: Bitmap = synchronized(pdfRenderLock) {
@@ -476,7 +507,7 @@ class HdPageManager(private val context: Context) {
                             throw IllegalStateException("PDF page ${loc.pageIndexInJuz} out of ${renderer.pageCount}")
                         }
                         renderer.openPage(loc.pageIndexInJuz).use { pdfPage ->
-                            val targetW = PAGE_WIDTH_PX
+                            val targetW = INDOPAK_RENDER_WIDTH_PX
                             val targetH = ((targetW.toFloat() * pdfPage.height) / pdfPage.width.coerceAtLeast(1))
                                 .toInt()
                                 .coerceAtLeast(1)
@@ -489,26 +520,26 @@ class HdPageManager(private val context: Context) {
                 }
             }
             try {
-                FileOutputStream(tmpPng).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                FileOutputStream(tmpFile).use { out ->
+                    compressBitmapToWebp(bitmap, out, WEBP_QUALITY)
                     out.flush()
                 }
             } finally {
                 bitmap.recycle()
             }
-            if (tmpPng.length() < MIN_VALID_PNG_BYTES) {
-                tmpPng.delete()
+            if (tmpFile.length() < MIN_VALID_PNG_BYTES) {
+                tmpFile.delete()
                 return false
             }
-            if (destPng.exists()) destPng.delete()
-            val renamed = tmpPng.renameTo(destPng)
+            if (destFile.exists()) destFile.delete()
+            val renamed = tmpFile.renameTo(destFile)
             if (renamed) {
-                pruneOldIndoPakRenderedPngsIfNeeded(keepFileName = destPng.name)
+                pruneOldIndoPakRenderedPngsIfNeeded(keepFileName = destFile.name)
                 notifyCacheUpdated()
             }
             renamed
         } catch (_: Throwable) {
-            tmpPng.delete()
+            tmpFile.delete()
             false
         } finally {
             inFlightKeys.remove(flightKey)
@@ -517,10 +548,12 @@ class HdPageManager(private val context: Context) {
 
     private fun pruneOldIndoPakRenderedPngsIfNeeded(keepFileName: String) {
         val dir = hdDirFor(ArabicScript.INDOPAK)
-        val pngs = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: return
-        if (pngs.size <= MAX_CACHED_INDOPAK_PNGS) return
-        val excess = pngs.size - MAX_CACHED_INDOPAK_PNGS
-        pngs.asSequence()
+        val cached = dir.listFiles { f ->
+            f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png"))
+        } ?: return
+        if (cached.size <= MAX_CACHED_INDOPAK_PNGS) return
+        val excess = cached.size - MAX_CACHED_INDOPAK_PNGS
+        cached.asSequence()
             .filter { it.name != keepFileName }
             .sortedBy { it.lastModified() }
             .take(excess)
@@ -538,8 +571,10 @@ class HdPageManager(private val context: Context) {
         if (!inFlightKeys.add(flightKey)) return cachedFileOrNull(page, ArabicScript.UTHMANI) != null
 
         val destDir = hdDirFor(ArabicScript.UTHMANI)
-        val dest = hdPageFile(page, ArabicScript.UTHMANI)
-        val tmp = File(destDir, "${dest.name}.part")
+        val destPng = hdPageFile(page, ArabicScript.UTHMANI)
+        val destWebp = hdCompressedPageFile(page, ArabicScript.UTHMANI)
+        val tmp = File(destDir, "${destPng.name}.part")
+        val tmpWebp = File(destDir, "${destWebp.name}.part")
         var call: Call? = null
         return try {
             destDir.mkdirs()
@@ -571,15 +606,45 @@ class HdPageManager(private val context: Context) {
                     tmp.delete()
                     return false
                 }
-                if (dest.exists()) dest.delete()
-                val renamed = tmp.renameTo(dest)
-                if (renamed) {
-                    notifyCacheUpdated()
+                // Transcode downloaded 1920px PNG into sharp compressed WebP (saving ~65-80% disk space)
+                val compressedOk = runCatching {
+                    val decoded = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath) ?: return@runCatching false
+                    val targetBmp = if (decoded.width > PAGE_WIDTH_PX) {
+                        val scaledH = ((decoded.height.toFloat() * PAGE_WIDTH_PX) / decoded.width).toInt().coerceAtLeast(1)
+                        val s = Bitmap.createScaledBitmap(decoded, PAGE_WIDTH_PX, scaledH, true)
+                        if (s !== decoded) decoded.recycle()
+                        s
+                    } else {
+                        decoded
+                    }
+                    try {
+                        FileOutputStream(tmpWebp).use { out ->
+                            compressBitmapToWebp(targetBmp, out, WEBP_QUALITY)
+                            out.flush()
+                        }
+                    } finally {
+                        targetBmp.recycle()
+                    }
+                    tmpWebp.length() >= MIN_VALID_PNG_BYTES && tmpWebp.length() < tmp.length()
+                }.getOrDefault(false)
+
+                if (compressedOk) {
+                    tmp.delete()
+                    if (destWebp.exists()) destWebp.delete()
+                    val renamed = tmpWebp.renameTo(destWebp)
+                    if (renamed) notifyCacheUpdated()
+                    renamed
+                } else {
+                    tmpWebp.delete()
+                    if (destPng.exists()) destPng.delete()
+                    val renamed = tmp.renameTo(destPng)
+                    if (renamed) notifyCacheUpdated()
+                    renamed
                 }
-                renamed
             }
         } catch (_: Throwable) {
             tmp.delete()
+            tmpWebp.delete()
             false
         } finally {
             call?.let { unregisterCall?.invoke(it) }
@@ -616,7 +681,7 @@ class HdPageManager(private val context: Context) {
             return cachedFileOrNull(page, script) != null
         }
         val destDir = hdDirFor(script)
-        val destPng = hdPageFile(page, script)
+        val destPng = hdCompressedPageFile(page, script)
         val tmpPng = File(destDir, "${destPng.name}.part")
         val destBoxes = hdBoxFile(page, script)
 
@@ -932,7 +997,7 @@ class HdPageManager(private val context: Context) {
             }
 
             FileOutputStream(tmpPng).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                compressBitmapToWebp(bitmap, out, WEBP_QUALITY)
                 out.flush()
             }
             bitmap.recycle()
@@ -961,7 +1026,7 @@ class HdPageManager(private val context: Context) {
             hdDirFor(script).deleteRecursively()
             hdDirFor(script).mkdirs()
             if (script == ArabicScript.UTHMANI) {
-                hdDir.listFiles { f -> f.isFile && f.name.endsWith(".png") }?.forEach { it.delete() }
+                hdDir.listFiles { f -> f.isFile && (f.name.endsWith(".webp") || f.name.endsWith(".png")) }?.forEach { it.delete() }
             }
         }
         notifyCacheUpdated()

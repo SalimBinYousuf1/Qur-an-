@@ -97,6 +97,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -190,7 +191,7 @@ internal fun nextStepUpThenResetZoom(
     step: Float = DOUBLE_TAP_ZOOM_STEP,
     maxScale: Float = DOUBLE_TAP_MAX_ZOOM
 ): Float {
-    if (currentScale >= maxScale - 0.05f) return 1.0f
+    if (currentScale >= maxScale - 0.01f) return 1.0f
     val currentStepIndex = kotlin.math.floor(((currentScale - 1.0f) / step) + 0.01f).toInt().coerceAtLeast(0)
     val next = 1.0f + (currentStepIndex + 1) * step
     val rounded = kotlin.math.round(next * 100f) / 100f
@@ -326,6 +327,12 @@ fun ReaderScreen(
     val hdVersion by container.hdPageManager.cachedVersion.collectAsStateWithLifecycle()
 
     var spreadZoomed by remember { mutableStateOf(false) }
+    var currentMushafZoom by remember(state.currentPage, activeScript) { mutableFloatStateOf(1f) }
+    var crownZoomCommand by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    var crownCommandSeq by remember { mutableStateOf(0) }
+    LaunchedEffect(state.currentPage, activeScript) {
+        crownZoomCommand = null
+    }
     val isAnyZoomed = state.settings.readingMode == ReadingMode.MUSHAF && (zoomedPage != null || spreadZoomed)
 
     Scaffold(
@@ -354,6 +361,9 @@ fun ReaderScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { viewModel.toggleBars() })
+                        }
                         .then(
                             if (isAnyZoomed) {
                                 Modifier
@@ -389,6 +399,9 @@ fun ReaderScreen(
                                 }
                             },
                             onSpreadZoomChanged = { zoomed -> spreadZoomed = zoomed },
+                            externalZoomCommand = crownZoomCommand,
+                            onSpreadZoomScaleChanged = { s -> currentMushafZoom = s },
+                            onToggleBars = { viewModel.toggleBars() },
                             modifier = Modifier.fillMaxSize()
                         ) { pg, pageIsZoomedMode, pageMod ->
                             val pgBoxes = when (pg) {
@@ -421,11 +434,7 @@ fun ReaderScreen(
                                     isArabicUi = isArabic,
                                     hdPageManager = container.hdPageManager,
                                     onToggleBars = { viewModel.toggleBars() },
-                                    onTapPageNormalized = { nx, ny ->
-                                        if (!viewModel.selectAyahByTapOnPage(pg, nx, ny)) {
-                                            viewModel.toggleBars()
-                                        }
-                                    },
+                                    onTapPageNormalized = { _, _ -> viewModel.toggleBars() },
                                     onLongPressNormalized = { nx, ny ->
                                         viewModel.selectAyahByTapOnPage(pg, nx, ny)
                                     },
@@ -508,11 +517,7 @@ fun ReaderScreen(
                                             isArabicUi = isArabic,
                                             hdPageManager = container.hdPageManager,
                                             onToggleBars = { viewModel.toggleBars() },
-                                            onTapPageNormalized = { nx, ny ->
-                                                if (!viewModel.selectAyahByTap(nx, ny)) {
-                                                    viewModel.toggleBars()
-                                                }
-                                            },
+                                            onTapPageNormalized = { _, _ -> viewModel.toggleBars() },
                                             onLongPressNormalized = { nx, ny ->
                                                 viewModel.selectAyahByTap(nx, ny)
                                             },
@@ -520,6 +525,19 @@ fun ReaderScreen(
                                             onZoomStateChanged = { zoomed ->
                                                 if (zoomed) zoomedPage = pg
                                                 else if (zoomedPage == pg) zoomedPage = null
+                                            },
+                                            externalZoomCommand = if (pg == state.currentPage) crownZoomCommand else null,
+                                            onZoomScaleChanged = { s ->
+                                                if (pg == state.currentPage) currentMushafZoom = s
+                                            },
+                                            onSwipeFlipPage = { delta ->
+                                                val targetPage = (pg + delta).coerceIn(1, totalPages)
+                                                if (targetPage != pg) {
+                                                    zoomedPage = null
+                                                    scope.launch {
+                                                        singlePagerState.animateScrollToPage(targetPage - 1)
+                                                    }
+                                                }
                                             },
                                             modifier = pageCardModifier
                                         )
@@ -588,7 +606,33 @@ fun ReaderScreen(
                     },
                     isNight = isNight,
                     isArabic = isArabic,
-                    maxPage = state.totalPages
+                    maxPage = state.totalPages,
+                    displayOffset = IndoPakPageCatalog.displayOffsetFor(activeScript)
+                )
+            }
+
+            // Watch Winding Crown zoom dial pinned on right edge at the exact level of the page number trigger
+            val crownBottomPadding by animateDpAsState(
+                targetValue = if (state.isFocusLocked) 2.dp else (dialBottomPadding - 24.dp).coerceAtLeast(0.dp),
+                label = "crown_bottom_pad"
+            )
+            AnimatedVisibility(
+                visible = (state.barsVisible || state.isFocusLocked) && state.settings.readingMode == ReadingMode.MUSHAF,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(AbsoluteAlignment.BottomRight)
+                    .navigationBarsPadding()
+                    .padding(bottom = crownBottomPadding)
+            ) {
+                MushafZoomCrown(
+                    currentScale = currentMushafZoom,
+                    compactHeight = state.isFocusLocked,
+                    onStepToScale = { targetScale ->
+                        currentMushafZoom = targetScale
+                        crownCommandSeq += 1
+                        crownZoomCommand = crownCommandSeq to targetScale
+                    }
                 )
             }
 
@@ -609,6 +653,10 @@ fun ReaderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(topBarFill)
+                        .pointerInput(Unit) {
+                            // Absorb blank taps on header so tapping header never hides it.
+                            detectTapGestures(onTap = {})
+                        }
                         .testTag("reader_top_bar")
                 ) {
                     Row(
@@ -655,7 +703,12 @@ fun ReaderScreen(
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.page_of_total, state.currentPage, state.totalPages, state.currentJuz),
+                                text = stringResource(
+                                    R.string.page_of_total,
+                                    IndoPakPageCatalog.displayPageNumber(state.currentPage, activeScript),
+                                    IndoPakPageCatalog.maxDisplayPageFor(activeScript),
+                                    state.currentJuz
+                                ),
                                 style = QuranTypographyTokens.Caption,
                                 color = barSubText,
                                 maxLines = 1
@@ -747,6 +800,10 @@ fun ReaderScreen(
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                // Absorb blank taps inside bottom pill so tapping pill never hides it.
+                                detectTapGestures(onTap = {})
+                            }
                             .testTag("reader_bottom_bar")
                     ) {
                         Row(
@@ -1143,6 +1200,7 @@ fun ReaderScreen(
         GoToPageDialog(
             currentPage = state.currentPage,
             maxPage = state.totalPages,
+            displayOffset = IndoPakPageCatalog.displayOffsetFor(activeScript),
             isNightMode = isNight,
             onConfirm = { pg ->
                 viewModel.setShowGoToPage(false)
@@ -1273,6 +1331,9 @@ private fun MushafPageCard(
     onLongPressNormalized: (Float, Float) -> Unit,
     onSelectAyah: (AyahEntity) -> Unit,
     onZoomStateChanged: (Boolean) -> Unit,
+    externalZoomCommand: Pair<Int, Float>? = null,
+    onZoomScaleChanged: (Float) -> Unit = {},
+    onSwipeFlipPage: ((Int) -> Unit)? = null,
     inBookSpread: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -1301,6 +1362,45 @@ private fun MushafPageCard(
     val isZoomed = scale > 1.02f
     LaunchedEffect(isZoomed) {
         onZoomStateChanged(isZoomed)
+    }
+    LaunchedEffect(scale) {
+        onZoomScaleChanged(scale)
+    }
+    LaunchedEffect(externalZoomCommand) {
+        val cmd = externalZoomCommand ?: return@LaunchedEffect
+        if (inBookSpread) return@LaunchedEffect
+        val targetScale = cmd.second.coerceIn(1f, 4f)
+        zoomAnimJob?.cancel()
+        val startScale = scale
+        val startOffset = offset
+        val targetOffset = if (targetScale <= 1.02f || boxSize.width <= 0 || boxSize.height <= 0) {
+            Offset.Zero
+        } else {
+            val ratio = targetScale / startScale.coerceAtLeast(1f)
+            val maxOffsetX = (boxSize.width * (targetScale - 1f)) / 2f
+            val maxOffsetY = (boxSize.height * (targetScale - 1f)) / 2f
+            Offset(
+                x = (startOffset.x * ratio).coerceIn(-maxOffsetX, maxOffsetX),
+                y = (startOffset.y * ratio).coerceIn(-maxOffsetY, maxOffsetY)
+            )
+        }
+        zoomingOut = false
+        zoomAnimJob = scope.launch {
+            val anim = Animatable(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 160, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            ) {
+                val t = value
+                scale = startScale + (targetScale - startScale) * t
+                offset = Offset(
+                    x = startOffset.x + (targetOffset.x - startOffset.x) * t,
+                    y = startOffset.y + (targetOffset.y - startOffset.y) * t
+                )
+            }
+            scale = targetScale
+            offset = targetOffset
+        }
     }
 
     LaunchedEffect(page, script, surahMap, retryTick) {
@@ -1440,138 +1540,227 @@ private fun MushafPageCard(
             .clipToBounds()
             .background(outerPaperColor)
             .onSizeChanged { boxSize = it }
-            .pointerInput(page, script, usingScanImage, activePainter) {
-                detectTapGestures(
-                    onTap = { tapOffset ->
-                        if (boxSize.width > 0 && boxSize.height > 0) {
-                            val localUnscaled = toUnscaledOffset(tapOffset)
-                            if (usingScanImage) {
-                                val intr = activePainter?.intrinsicSize ?: Size.Unspecified
-                                val fitted = computeFittedPageRect(
-                                    containerWidth = boxSize.width.toFloat(),
-                                    containerHeight = boxSize.height.toFloat(),
-                                    intrinsicWidth = intr.width,
-                                    intrinsicHeight = intr.height
-                                )
-                                if (fitted.width > 1f && fitted.height > 1f &&
-                                    localUnscaled.x in fitted.left..fitted.right &&
-                                    localUnscaled.y in fitted.top..fitted.bottom
-                                ) {
-                                    val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
-                                    val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
-                                    onTapPageNormalized(nx, ny)
-                                } else {
-                                    onToggleBars()
-                                }
-                            } else {
-                                val hitAyah = hitTester.findAyahAtRootOffset(localUnscaled)
-                                if (hitAyah != null) {
-                                    onSelectAyah(hitAyah)
-                                } else {
-                                    onToggleBars()
+            .then(
+                if (inBookSpread) {
+                    // Let LandscapeOpenBookSpread own ALL single taps (hide/show bars) and double-taps (zoom)
+                    // uniformly across both pages, spine, margins, and zoomed view.
+                    // Only detect long-press here without consuming short taps.
+                    Modifier.pointerInput(page, script, usingScanImage, activePainter) {
+                        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                        val touchSlopPx = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val longPressResult = withTimeoutOrNull(longPressTimeoutMs) {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.count { it.pressed } >= 2) return@withTimeoutOrNull false
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                                    if (!change.pressed) return@withTimeoutOrNull false
+                                    if ((change.position - down.position).getDistance() > touchSlopPx) {
+                                        return@withTimeoutOrNull false
+                                    }
                                 }
                             }
-                        } else {
-                            onToggleBars()
-                        }
-                    },
-                    onDoubleTap = if (inBookSpread) null else ({ tapOffset ->
-                        zoomAnimJob?.cancel()
-                        val startScale = scale
-                        val startOffset = offset
-                        val (targetScale, nextZoomingOut) = nextBidirectionalDoubleTapStep(startScale, zoomingOut)
-                        zoomingOut = nextZoomingOut
-                        val targetOffset = if (targetScale <= 1.02f || boxSize.width <= 0 || boxSize.height <= 0) {
-                            Offset.Zero
-                        } else {
-                            val cx = boxSize.width / 2f
-                            val cy = boxSize.height / 2f
-                            val ratio = targetScale / startScale.coerceAtLeast(1f)
-                            val dx = tapOffset.x - cx
-                            val dy = tapOffset.y - cy
-                            val rawX = dx - (dx - startOffset.x) * ratio
-                            val rawY = dy - (dy - startOffset.y) * ratio
-                            val maxOffsetX = (boxSize.width * (targetScale - 1f)) / 2f
-                            val maxOffsetY = (boxSize.height * (targetScale - 1f)) / 2f
-                            Offset(
-                                x = rawX.coerceIn(-maxOffsetX, maxOffsetX),
-                                y = rawY.coerceIn(-maxOffsetY, maxOffsetY)
-                            )
-                        }
-                        zoomAnimJob = scope.launch {
-                            val anim = Animatable(0f)
-                            anim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
-                            ) {
-                                val t = value
-                                scale = startScale + (targetScale - startScale) * t
-                                offset = Offset(
-                                    x = startOffset.x + (targetOffset.x - startOffset.x) * t,
-                                    y = startOffset.y + (targetOffset.y - startOffset.y) * t
-                                )
-                            }
-                            scale = targetScale
-                            offset = targetOffset
-                        }
-                    }),
-                    onLongPress = { tapOffset ->
-                        if (boxSize.width > 0 && boxSize.height > 0) {
-                            val localUnscaled = toUnscaledOffset(tapOffset)
-                            if (usingScanImage) {
-                                val intr = activePainter?.intrinsicSize ?: Size.Unspecified
-                                val fitted = computeFittedPageRect(
-                                    containerWidth = boxSize.width.toFloat(),
-                                    containerHeight = boxSize.height.toFloat(),
-                                    intrinsicWidth = intr.width,
-                                    intrinsicHeight = intr.height
-                                )
-                                if (fitted.width > 1f && fitted.height > 1f &&
-                                    localUnscaled.x in fitted.left..fitted.right &&
-                                    localUnscaled.y in fitted.top..fitted.bottom
-                                ) {
-                                    val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
-                                    val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
-                                    onLongPressNormalized(nx, ny)
+                            if (longPressResult == null && boxSize.width > 0 && boxSize.height > 0) {
+                                val localUnscaled = toUnscaledOffset(down.position)
+                                if (usingScanImage) {
+                                    val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                                    val fitted = computeFittedPageRect(
+                                        containerWidth = boxSize.width.toFloat(),
+                                        containerHeight = boxSize.height.toFloat(),
+                                        intrinsicWidth = intr.width,
+                                        intrinsicHeight = intr.height
+                                    )
+                                    if (fitted.width > 1f && fitted.height > 1f &&
+                                        localUnscaled.x in fitted.left..fitted.right &&
+                                        localUnscaled.y in fitted.top..fitted.bottom
+                                    ) {
+                                        val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
+                                        val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
+                                        onLongPressNormalized(nx, ny)
+                                    }
+                                } else {
+                                    hitTester.findAyahAtRootOffset(localUnscaled)?.let(onSelectAyah)
                                 }
-                            } else {
-                                hitTester.findAyahAtRootOffset(localUnscaled)?.let(onSelectAyah)
+                                do {
+                                    val rel = awaitPointerEvent()
+                                    rel.changes.forEach { it.consume() }
+                                } while (rel.changes.any { it.pressed })
                             }
                         }
                     }
-                )
-            }
+                } else {
+                    Modifier.pointerInput(page, script, usingScanImage, activePainter) {
+                        detectTapGestures(
+                            onTap = { tapOffset ->
+                                if (boxSize.width > 0 && boxSize.height > 0) {
+                                    val localUnscaled = toUnscaledOffset(tapOffset)
+                                    if (usingScanImage) {
+                                        val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                                        val fitted = computeFittedPageRect(
+                                            containerWidth = boxSize.width.toFloat(),
+                                            containerHeight = boxSize.height.toFloat(),
+                                            intrinsicWidth = intr.width,
+                                            intrinsicHeight = intr.height
+                                        )
+                                        if (fitted.width > 1f && fitted.height > 1f &&
+                                            localUnscaled.x in fitted.left..fitted.right &&
+                                            localUnscaled.y in fitted.top..fitted.bottom
+                                        ) {
+                                            val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
+                                            val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
+                                            onTapPageNormalized(nx, ny)
+                                        } else {
+                                            onToggleBars()
+                                        }
+                                    } else {
+                                        val hitAyah = hitTester.findAyahAtRootOffset(localUnscaled)
+                                        if (hitAyah != null) {
+                                            onSelectAyah(hitAyah)
+                                        } else {
+                                            onToggleBars()
+                                        }
+                                    }
+                                } else {
+                                    onToggleBars()
+                                }
+                            },
+                            onDoubleTap = { tapOffset ->
+                                zoomAnimJob?.cancel()
+                                val startScale = scale
+                                val startOffset = offset
+                                val (targetScale, nextZoomingOut) = nextBidirectionalDoubleTapStep(startScale, zoomingOut)
+                                zoomingOut = nextZoomingOut
+                                val targetOffset = if (targetScale <= 1.02f || boxSize.width <= 0 || boxSize.height <= 0) {
+                                    Offset.Zero
+                                } else {
+                                    val cx = boxSize.width / 2f
+                                    val cy = boxSize.height / 2f
+                                    val ratio = targetScale / startScale.coerceAtLeast(1f)
+                                    val dx = tapOffset.x - cx
+                                    val dy = tapOffset.y - cy
+                                    val rawX = dx - (dx - startOffset.x) * ratio
+                                    val rawY = dy - (dy - startOffset.y) * ratio
+                                    val maxOffsetX = (boxSize.width * (targetScale - 1f)) / 2f
+                                    val maxOffsetY = (boxSize.height * (targetScale - 1f)) / 2f
+                                    Offset(
+                                        x = rawX.coerceIn(-maxOffsetX, maxOffsetX),
+                                        y = rawY.coerceIn(-maxOffsetY, maxOffsetY)
+                                    )
+                                }
+                                zoomAnimJob = scope.launch {
+                                    val anim = Animatable(0f)
+                                    anim.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                                    ) {
+                                        val t = value
+                                        scale = startScale + (targetScale - startScale) * t
+                                        offset = Offset(
+                                            x = startOffset.x + (targetOffset.x - startOffset.x) * t,
+                                            y = startOffset.y + (targetOffset.y - startOffset.y) * t
+                                        )
+                                    }
+                                    scale = targetScale
+                                    offset = targetOffset
+                                }
+                            },
+                            onLongPress = { tapOffset ->
+                                if (boxSize.width > 0 && boxSize.height > 0) {
+                                    val localUnscaled = toUnscaledOffset(tapOffset)
+                                    if (usingScanImage) {
+                                        val intr = activePainter?.intrinsicSize ?: Size.Unspecified
+                                        val fitted = computeFittedPageRect(
+                                            containerWidth = boxSize.width.toFloat(),
+                                            containerHeight = boxSize.height.toFloat(),
+                                            intrinsicWidth = intr.width,
+                                            intrinsicHeight = intr.height
+                                        )
+                                        if (fitted.width > 1f && fitted.height > 1f &&
+                                            localUnscaled.x in fitted.left..fitted.right &&
+                                            localUnscaled.y in fitted.top..fitted.bottom
+                                        ) {
+                                            val nx = ((localUnscaled.x - fitted.left) / fitted.width).coerceIn(0f, 1f)
+                                            val ny = ((localUnscaled.y - fitted.top) / fitted.height).coerceIn(0f, 1f)
+                                            onLongPressNormalized(nx, ny)
+                                        }
+                                    } else {
+                                        hitTester.findAyahAtRootOffset(localUnscaled)?.let(onSelectAyah)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            )
             .then(
                 if (inBookSpread) {
                     Modifier
                 } else {
-                    Modifier.pointerInput(page, script) {
+                    Modifier.pointerInput(page, script, onSwipeFlipPage) {
+                        val edgeFlipThresholdPx = 68.dp.toPx()
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
+                            var edgeOverscrollX = 0f
+                            var totalDy = 0f
+                            var usedMultiTouch = false
+                            var didFlip = false
                             do {
                                 val event = awaitPointerEvent()
-                        val pointerCount = event.changes.count { it.pressed }
-                        if (pointerCount >= 2 || scale > 1.02f) {
-                            zoomAnimJob?.cancel()
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
-                            if (newScale > 1.02f) {
-                                scale = newScale
-                                val maxOffsetX = (boxSize.width * (newScale - 1f)) / 2f
-                                val maxOffsetY = (boxSize.height * (newScale - 1f)) / 2f
-                                offset = Offset(
-                                    x = (offset.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
-                                    y = (offset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
-                                )
-                                event.changes.forEach { it.consume() }
-                            } else {
+                                val pointerCount = event.changes.count { it.pressed }
+                                if (pointerCount >= 2) {
+                                    usedMultiTouch = true
+                                    edgeOverscrollX = 0f
+                                }
+                                if (pointerCount >= 2 || scale > 1.02f) {
+                                    zoomAnimJob?.cancel()
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                    if (newScale > 1.02f) {
+                                        val maxOffsetX = (boxSize.width * (newScale - 1f)) / 2f
+                                        val maxOffsetY = (boxSize.height * (newScale - 1f)) / 2f
+                                        val prevOffsetX = offset.x
+                                        val clampedX = (prevOffsetX + panChange.x).coerceIn(-maxOffsetX, maxOffsetX)
+                                        val clampedY = (offset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                        // Accumulate horizontal overscroll at zoomed edges so single-finger swipes flip pages cleanly
+                                        if (!usedMultiTouch && pointerCount == 1 && onSwipeFlipPage != null) {
+                                            totalDy += kotlin.math.abs(panChange.y)
+                                            val overflowRight = (prevOffsetX + panChange.x) - maxOffsetX
+                                            val overflowLeft = (prevOffsetX + panChange.x) + maxOffsetX
+                                            when {
+                                                overflowRight > 0f -> edgeOverscrollX += overflowRight
+                                                overflowLeft < 0f -> edgeOverscrollX += overflowLeft
+                                                kotlin.math.abs(panChange.x) > 0f &&
+                                                    ((edgeOverscrollX > 0f && panChange.x < 0f) ||
+                                                        (edgeOverscrollX < 0f && panChange.x > 0f)) -> {
+                                                    edgeOverscrollX += panChange.x
+                                                }
+                                            }
+                                        }
+                                        scale = newScale
+                                        offset = Offset(x = clampedX, y = clampedY)
+                                        event.changes.forEach { it.consume() }
+                                    } else {
+                                        scale = 1f
+                                        zoomingOut = false
+                                        offset = Offset.Zero
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            if (!usedMultiTouch && !didFlip && onSwipeFlipPage != null &&
+                                kotlin.math.abs(edgeOverscrollX) >= edgeFlipThresholdPx &&
+                                kotlin.math.abs(edgeOverscrollX) > totalDy * 0.9f
+                            ) {
+                                didFlip = true
+                                // RTL Mushaf: dragging finger right (+overscroll) goes to next page (+1), left (-overscroll) goes to previous page (-1)
+                                val delta = if (edgeOverscrollX > 0f) 1 else -1
                                 scale = 1f
                                 zoomingOut = false
                                 offset = Offset.Zero
+                                onZoomStateChanged(false)
+                                onSwipeFlipPage(delta)
                             }
-                        }
-                                } while (event.changes.any { it.pressed })
                         }
                     }
                 }

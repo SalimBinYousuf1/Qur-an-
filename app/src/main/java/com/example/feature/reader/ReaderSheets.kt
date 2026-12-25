@@ -190,7 +190,10 @@ fun ReaderMoreBottomSheet(
                         )
                     } else {
                         Text(
-                            text = formatNumber(state.currentPage, isArabic),
+                            text = formatNumber(
+                                com.example.data.quran.IndoPakPageCatalog.displayPageNumber(state.currentPage, activeScript),
+                                isArabic
+                            ),
                             style = QuranTypographyTokens.arabicListName(activeScript),
                             color = colors.textPrimary,
                             maxLines = 1
@@ -205,7 +208,11 @@ fun ReaderMoreBottomSheet(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = stringResource(R.string.page_juz_short, state.currentPage, state.currentJuz),
+                        text = stringResource(
+                            R.string.page_juz_short,
+                            com.example.data.quran.IndoPakPageCatalog.displayPageNumber(state.currentPage, activeScript),
+                            state.currentJuz
+                        ),
                         style = QuranTypographyTokens.Caption,
                         color = colors.textSecondary
                     )
@@ -1191,19 +1198,22 @@ private fun AyahActionRow(
 fun GoToPageDialog(
     currentPage: Int,
     maxPage: Int = 604,
+    displayOffset: Int = 0,
     isNightMode: Boolean = false,
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val baseColors = LocalQuranColors.current
     val colors = baseColors.forReaderOverlay(isNightMode)
-    var text by remember { mutableStateOf(currentPage.toString()) }
+    val minDisplay = 1 + displayOffset
+    val maxDisplay = maxPage + displayOffset
+    var text by remember { mutableStateOf((currentPage + displayOffset).toString()) }
     var isError by remember { mutableStateOf(false) }
 
     fun submit() {
         val p = text.trim().toIntOrNull()
-        if (p != null && p in 1..maxPage) {
-            onConfirm(p)
+        if (p != null && p in minDisplay..maxDisplay) {
+            onConfirm((p - displayOffset).coerceIn(1, maxPage))
         } else {
             isError = true
         }
@@ -1221,13 +1231,23 @@ fun GoToPageDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val hintLabel = if (displayOffset > 0) {
+                    "Page ($minDisplay–$maxDisplay)"
+                } else {
+                    stringResource(R.string.go_to_page_hint_range, maxPage)
+                }
+                val invalidLabel = if (displayOffset > 0) {
+                    "Enter a page between $minDisplay and $maxDisplay"
+                } else {
+                    stringResource(R.string.go_to_page_invalid_range, maxPage)
+                }
                 OutlinedTextField(
                     value = text,
                     onValueChange = {
                         text = it.filter { ch -> ch.isDigit() }
                         isError = false
                     },
-                    label = { Text(stringResource(R.string.go_to_page_hint_range, maxPage), color = colors.textSecondary) },
+                    label = { Text(hintLabel, color = colors.textSecondary) },
                     singleLine = true,
                     isError = isError,
                     keyboardOptions = KeyboardOptions(
@@ -1251,7 +1271,7 @@ fun GoToPageDialog(
                 )
                 if (isError) {
                     Text(
-                        text = stringResource(R.string.go_to_page_invalid_range, maxPage),
+                        text = invalidLabel,
                         style = QuranTypographyTokens.Caption,
                         color = ErrorRed,
                         modifier = Modifier.testTag("dialog_go_to_page_error")

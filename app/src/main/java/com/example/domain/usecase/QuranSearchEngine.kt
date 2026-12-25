@@ -63,7 +63,8 @@ data class QueryAnalysis(
     val translationSynonyms: List<String>,
     val arabicFallbackTerms: List<String>,
     val didYouMeanSurah: SurahEntity?,
-    val suggestions: List<SearchSuggestion>
+    val suggestions: List<SearchSuggestion>,
+    val exactMatch: SearchSuggestion? = null
 )
 
 object QuranSearchEngine {
@@ -440,15 +441,14 @@ object QuranSearchEngine {
     )
 
     val POPULAR_STARTER_QUERIES: List<Pair<String, String>> = listOf(
-        "Ayatul Kursi" to "2:255",
+        "2:255" to "Verse 2:255",
         "Surah Al-Kahf" to "Surah 18",
         "Surah Ya-Sin" to "Surah 36",
         "Surah Ar-Rahman" to "Surah 55",
         "Surah Al-Mulk" to "Surah 67",
         "Page 1" to "Mushaf start",
-        "Juz Amma" to "Juz 30",
-        "Sajdah Verses" to "Prostration",
-        "Rabbana Duas" to "Supplications"
+        "Juz 30" to "Juz Amma",
+        "Sajdah Verses" to "Prostration"
     )
 
     val TOPIC_STARTER_CHIPS: List<String> = listOf(
@@ -549,34 +549,6 @@ object QuranSearchEngine {
             emptyList()
         }
 
-        val normQuery = normalizeLatin(cleaned)
-        val phoneticQ = phoneticKey(cleaned)
-        val normArabic = ArabicNormalizer.normalize(cleaned)
-
-        val curated = if (cleaned.length >= 2) {
-            CURATED_VERSES.filter { cv ->
-                cv.aliases.any { alias ->
-                    val aliasNorm = normalizeLatin(alias)
-                    val aliasAr = ArabicNormalizer.normalize(alias)
-                    (normQuery.isNotEmpty() && (aliasNorm.contains(normQuery) || normQuery.contains(aliasNorm) ||
-                        (phoneticQ.length >= 5 && phoneticKey(alias).contains(phoneticQ)))) ||
-                        (hasArabic && normArabic.length >= 3 && aliasAr.contains(normArabic))
-                }
-            }.distinctBy { it.surahId to it.ayahNumber }
-        } else {
-            emptyList()
-        }
-
-        // Topic matching & synonym expansion
-        val matchedTopics = TOPIC_ENTRIES.filter { topic ->
-            topic.triggers.any { trig ->
-                val trigLow = trig.lowercase()
-                lower == trigLow ||
-                    (lower.length >= 3 && (lower.contains(trigLow) || trigLow.startsWith(lower))) ||
-                    (hasArabic && normArabic.length >= 2 && ArabicNormalizer.normalize(trig).contains(normArabic))
-            }
-        }
-
         val rawWords = if (hasArabic) {
             emptyList()
         } else {
@@ -586,24 +558,12 @@ object QuranSearchEngine {
                 .distinct()
         }
 
-        val synonyms = matchedTopics.flatMap { it.translationTerms }.distinct()
-        val arabicFallbacks = matchedTopics.flatMap { it.arabicTerms }.distinct()
-
-        // Topic anchor curated verses appended after exact curated matches
-        val topicCurated = matchedTopics.flatMap { topic ->
-            topic.anchorVerses.mapNotNull { (sId, aNum) ->
-                val sName = surahs.firstOrNull { it.id == sId }?.nameTransliteration ?: "Surah $sId"
-                CuratedVerse(
-                    surahId = sId,
-                    ayahNumber = aNum,
-                    title = "${topic.label} ($sId:$aNum)",
-                    subtitle = "$sName • Ayah $aNum",
-                    aliases = emptyList()
-                )
-            }
-        }
-
-        val allCurated = (curated + topicCurated).distinctBy { it.surahId to it.ayahNumber }
+        // Smart search / predefined verse fallbacks (e.g. Ayatul Kursi on partial substrings) removed:
+        // only return real matches for what the user actually typed.
+        val allCurated: List<CuratedVerse> = emptyList()
+        val matchedTopics: List<TopicEntry> = emptyList()
+        val synonyms: List<String> = emptyList()
+        val arabicFallbacks: List<String> = emptyList()
         val didYouMeanSurah = surahMatches.firstOrNull { it.isFuzzy }?.surah
 
         val suggestions = buildSuggestions(
@@ -620,6 +580,29 @@ object QuranSearchEngine {
             maxPage = maxPage
         )
 
+        val isStandaloneNumber = cleaned.toIntOrNull() != null
+        val exactMatch: SearchSuggestion? = if (isStandaloneNumber) {
+            null
+        } else {
+            val topSurah = surahMatches.firstOrNull()
+            val secondSurah = surahMatches.getOrNull(1)
+            val isExactSurah = topSurah != null && !topSurah.isFuzzy && (
+                topSurah.score >= 92 ||
+                    (topSurah.score >= 88 && (secondSurah == null || topSurah.score - secondSurah.score >= 10))
+                )
+            when {
+                reference != null -> suggestions.firstOrNull { it.kind == SuggestionKind.AYAH_REF }
+                hadithIntent != null && hadithIntent.bookId != null && hadithIntent.hadithNumber != null ->
+                    suggestions.firstOrNull { it.kind == SuggestionKind.HADITH_REF }
+                pageJump != null -> suggestions.firstOrNull { it.kind == SuggestionKind.PAGE }
+                juzJump != null -> suggestions.firstOrNull { it.kind == SuggestionKind.JUZ }
+                isExactSurah -> suggestions.firstOrNull {
+                    it.kind == SuggestionKind.SURAH && it.directSurahId == topSurah!!.surah.id
+                }
+                else -> null
+            }
+        }
+
         return QueryAnalysis(
             normalizedRaw = cleaned,
             hasArabicScript = hasArabic,
@@ -635,7 +618,8 @@ object QuranSearchEngine {
             translationSynonyms = synonyms,
             arabicFallbackTerms = arabicFallbacks,
             didYouMeanSurah = didYouMeanSurah,
-            suggestions = suggestions
+            suggestions = suggestions,
+            exactMatch = exactMatch
         )
     }
 
@@ -1092,7 +1076,28 @@ object QuranSearchEngine {
             )
         }
 
-        return out.distinctBy { it.id }.take(8)
+        val ordered = out.distinctBy { it.id }
+        val isAmbiguous = standaloneInt != null || (reference == null && pageJump == null && juzJump == null)
+        return if (isAmbiguous) {
+            ordered.sortedBy { ambiguousSuggestionRank(it.kind) }.take(8)
+        } else {
+            ordered.take(8)
+        }
+    }
+
+    /**
+     * Explicit ranking order for ambiguous search suggestions (when no single exact match exists):
+     * Page number -> Surah -> Juz number -> Ayah ref -> Hadith ref -> Famous verse -> Topic -> Did you mean.
+     */
+    internal fun ambiguousSuggestionRank(kind: SuggestionKind): Int = when (kind) {
+        SuggestionKind.PAGE -> 0
+        SuggestionKind.SURAH -> 1
+        SuggestionKind.JUZ -> 2
+        SuggestionKind.AYAH_REF -> 3
+        SuggestionKind.HADITH_REF -> 4
+        SuggestionKind.FAMOUS_VERSE -> 5
+        SuggestionKind.TOPIC -> 6
+        SuggestionKind.DID_YOU_MEAN -> 7
     }
 
     private val NON_SURAH_KEYWORDS = setOf(

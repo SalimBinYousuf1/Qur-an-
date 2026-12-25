@@ -72,6 +72,24 @@ object IndoPakPageCatalog {
     fun totalPagesFor(script: ArabicScript): Int =
         if (script == ArabicScript.INDOPAK) TOTAL_PAGES else UTHMANI_TOTAL_PAGES
 
+    /** Printed Indo-Pak Mushaf omits preface page 1, so authentic pages are numbered 2..848. */
+    const val INDOPAK_DISPLAY_OFFSET = 1
+
+    fun displayOffsetFor(script: ArabicScript): Int =
+        if (script == ArabicScript.INDOPAK) INDOPAK_DISPLAY_OFFSET else 0
+
+    fun minDisplayPageFor(script: ArabicScript): Int =
+        1 + displayOffsetFor(script)
+
+    fun maxDisplayPageFor(script: ArabicScript): Int =
+        totalPagesFor(script) + displayOffsetFor(script)
+
+    fun displayPageNumber(internalPage: Int, script: ArabicScript): Int =
+        internalPage.coerceIn(1, totalPagesFor(script)) + displayOffsetFor(script)
+
+    fun internalPageFromDisplay(displayPage: Int, script: ArabicScript): Int =
+        (displayPage - displayOffsetFor(script)).coerceIn(1, totalPagesFor(script))
+
     fun juzPdfUrl(juz: Int): String =
         "https://islamicstudies.info/quran/juz/${juz.coerceIn(1, 30)}.pdf"
 

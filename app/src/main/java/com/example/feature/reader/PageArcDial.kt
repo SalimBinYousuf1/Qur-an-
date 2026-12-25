@@ -171,7 +171,8 @@ fun PageArcDial(
     isNight: Boolean,
     isArabic: Boolean,
     modifier: Modifier = Modifier,
-    maxPage: Int = PageDialMath.MAX_PAGE
+    maxPage: Int = PageDialMath.MAX_PAGE,
+    displayOffset: Int = 0
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -308,6 +309,7 @@ fun PageArcDial(
                     activeInt = displayedPage,
                     minPage = PageDialMath.MIN_PAGE,
                     maxPage = latestMaxPage,
+                    displayOffset = displayOffset,
                     isArabic = isArabic,
                     modifier = Modifier
                         .width(276.dp)
@@ -369,7 +371,7 @@ fun PageArcDial(
 
                 // Crisp floating readout at crown (zero boxy background, crisp text shadow)
                 Text(
-                    text = formatNumber(displayedPage, isArabic),
+                    text = formatNumber(displayedPage + displayOffset, isArabic),
                     style = TextStyle(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -415,7 +417,7 @@ fun PageArcDial(
             animationSpec = tween(durationMillis = 180, easing = DialEaseOut),
             label = "dial_trigger_border"
         )
-        val triggerContentDesc = if (arcOpen) "Close page dial" else "Page $displayedPage"
+        val triggerContentDesc = if (arcOpen) "Close page dial" else "Page ${displayedPage + displayOffset}"
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -531,7 +533,7 @@ fun PageArcDial(
                         )
                     } else {
                         Text(
-                            text = formatNumber(displayedPage, isArabic),
+                            text = formatNumber(displayedPage + displayOffset, isArabic),
                             style = TextStyle(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -553,6 +555,7 @@ private fun SpeedometerArcDome(
     activeInt: Int,
     minPage: Int,
     maxPage: Int,
+    displayOffset: Int = 0,
     isArabic: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -642,7 +645,7 @@ private fun SpeedometerArcDome(
                     cap = StrokeCap.Round
                 )
 
-                val label = formatNumber(page, isArabic)
+                val label = formatNumber(page + displayOffset, isArabic)
                 val textStyle = TextStyle(
                     fontSize = if (isSelected) 13.sp else 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,

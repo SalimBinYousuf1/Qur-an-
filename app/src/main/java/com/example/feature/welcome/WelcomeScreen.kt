@@ -23,10 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -66,24 +63,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-// Exact normalized hitboxes measured directly from bg_welcome_exact.png (852 x 1846)
-private val WelcomeSkipRect = ExactImageHotspotMath.RectF(
-    left = 0.785f, top = 0.062f, right = 0.946f, bottom = 0.110f
-)
-private val WelcomeLanguageRect = ExactImageHotspotMath.RectF(
-    left = 0.060f, top = 0.514f, right = 0.940f, bottom = 0.594f
-)
+// Exact normalized hitboxes measured directly from attached bg_welcome_exact.png (852 x 1846)
 private val WelcomeAllowLocationRect = ExactImageHotspotMath.RectF(
-    left = 0.098f, top = 0.730f, right = 0.902f, bottom = 0.784f
+    left = 0.100f, top = 0.728f, right = 0.900f, bottom = 0.781f
 )
 private val WelcomeLocationCardRect = ExactImageHotspotMath.RectF(
-    left = 0.060f, top = 0.610f, right = 0.940f, bottom = 0.796f
+    left = 0.062f, top = 0.599f, right = 0.938f, bottom = 0.796f
 )
 private val WelcomeChooseCityRect = ExactImageHotspotMath.RectF(
-    left = 0.340f, top = 0.804f, right = 0.660f, bottom = 0.840f
+    left = 0.340f, top = 0.802f, right = 0.660f, bottom = 0.838f
 )
 private val WelcomeContinueRect = ExactImageHotspotMath.RectF(
-    left = 0.128f, top = 0.869f, right = 0.872f, bottom = 0.933f
+    left = 0.130f, top = 0.882f, right = 0.870f, bottom = 0.945f
 )
 
 @Composable
@@ -98,7 +89,6 @@ fun WelcomeScreen(
     val settings by container.preferences.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
 
     var showCityPicker by remember { mutableStateOf(false) }
-    var languageMenuExpanded by remember { mutableStateOf(false) }
     var locationPermGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -200,99 +190,7 @@ fun WelcomeScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 1. Skip button hitbox
-        ExactImageHotspot(
-            normalizedRect = WelcomeSkipRect,
-            containerWidthPx = containerW,
-            containerHeightPx = containerH,
-            fitCenter = useFit,
-            contentDescription = stringResource(R.string.action_skip),
-            testTag = "welcome_skip_button",
-            shape = RoundedCornerShape(50),
-            onClick = { finishOnboarding() }
-        )
-
-        // 2. Language dropdown hitbox + anchored DropdownMenu
-        ExactImageHotspot(
-            normalizedRect = WelcomeLanguageRect,
-            containerWidthPx = containerW,
-            containerHeightPx = containerH,
-            fitCenter = useFit,
-            contentDescription = stringResource(R.string.welcome_language),
-            testTag = "welcome_language_selector",
-            shape = RoundedCornerShape(24.dp),
-            onClick = { languageMenuExpanded = true }
-        )
-
-        val mappedLang = ExactImageHotspotMath.mapNormalizedRect(
-            rect = WelcomeLanguageRect,
-            containerWidth = containerW,
-            containerHeight = containerH,
-            fitCenter = useFit
-        )
-        Box(
-            modifier = Modifier.offset {
-                IntOffset(
-                    x = mappedLang.left.roundToInt(),
-                    y = mappedLang.bottom.roundToInt()
-                )
-            }
-        ) {
-            DropdownMenu(
-                expanded = languageMenuExpanded,
-                onDismissRequest = { languageMenuExpanded = false },
-                containerColor = Color.White
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "English",
-                            fontFamily = InterFamily,
-                            fontWeight = if (settings.language == "en") FontWeight.SemiBold else FontWeight.Normal,
-                            color = Color(0xFF14181C)
-                        )
-                    },
-                    trailingIcon = {
-                        if (settings.language == "en") {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF176B4F))
-                        }
-                    },
-                    onClick = {
-                        languageMenuExpanded = false
-                        scope.launch {
-                            container.preferences.setLanguage("en")
-                            snackbarHostState.showSnackbar("Language set to English")
-                        }
-                    },
-                    modifier = Modifier.testTag("lang_en")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "العربية",
-                            fontFamily = InterFamily,
-                            fontWeight = if (settings.language == "ar") FontWeight.SemiBold else FontWeight.Normal,
-                            color = Color(0xFF14181C)
-                        )
-                    },
-                    trailingIcon = {
-                        if (settings.language == "ar") {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF176B4F))
-                        }
-                    },
-                    onClick = {
-                        languageMenuExpanded = false
-                        scope.launch {
-                            container.preferences.setLanguage("ar")
-                            snackbarHostState.showSnackbar("تم تعيين اللغة إلى العربية")
-                        }
-                    },
-                    modifier = Modifier.testTag("lang_ar")
-                )
-            }
-        }
-
-        // 3. Location permission card — completely replaced by a minimal Vercel-style liquid glass Done pill with tick icon
+        // Location permission card — completely replaced by a minimal frosted liquid glass Done pill with tick icon
         if (isLocationDone) {
             val mappedCard = ExactImageHotspotMath.mapNormalizedRect(
                 rect = WelcomeLocationCardRect,

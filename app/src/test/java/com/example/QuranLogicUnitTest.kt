@@ -505,22 +505,16 @@ class QuranLogicUnitTest {
         val ekhlasFuzzy = QuranSearchEngine.analyze("ekhlas", sampleSurahs)
         assertEquals(112, ekhlasFuzzy.surahMatches.firstOrNull()?.surah?.id)
 
-        // Famous verses & suggestions
+        // Predefined smart-search fallbacks (e.g., Ayatul Kursi on partial substrings) are disabled
         val kursi = QuranSearchEngine.analyze("ayatul kursi", sampleSurahs)
-        assertTrue(kursi.curatedVerses.any { it.surahId == 2 && it.ayahNumber == 255 })
-        assertTrue(kursi.suggestions.any { it.kind == SuggestionKind.FAMOUS_VERSE && it.directSurahId == 2 && it.directAyahNumber == 255 })
+        assertTrue(kursi.curatedVerses.isEmpty())
 
         val kun = QuranSearchEngine.analyze("kun fayakun", sampleSurahs)
-        assertTrue(kun.curatedVerses.any { it.surahId == 36 && it.ayahNumber == 82 })
+        assertTrue(kun.curatedVerses.isEmpty())
 
-        // Topical / phonetic expansion for Sabr & Prophet Musa
         val sabr = QuranSearchEngine.analyze("sabr", sampleSurahs)
-        assertTrue(sabr.translationSynonyms.contains("patience"))
-        assertTrue(sabr.arabicFallbackTerms.isNotEmpty())
-
-        val musa = QuranSearchEngine.analyze("moosa", sampleSurahs)
-        assertTrue(musa.translationSynonyms.contains("Moses"))
-        assertTrue(musa.arabicFallbackTerms.contains("موسي"))
+        assertTrue(sabr.translationSynonyms.isEmpty())
+        assertTrue(sabr.arabicFallbackTerms.isEmpty())
     }
 
     @Test
@@ -1159,6 +1153,59 @@ class QuranLogicUnitTest {
         assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes(validMp3Header, 64L))
         assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes("<html>404</html>".toByteArray(), 2048L))
         assertFalse(com.example.audio.NarrationAudioPlayer.isLikelyValidAudioBytes("{\"error\":1}".toByteArray(), 2048L))
+    }
+
+    @Test
+    fun `indopak display offset starts at 2, zoom reaches 400 percent, search detects exact vs ambiguous, and webp helpers validate`() {
+        // 1. Indo-Pak printed page numbering (2..848) while keeping internal indices (1..847)
+        assertEquals(2, IndoPakPageCatalog.minDisplayPageFor(ArabicScript.INDOPAK))
+        assertEquals(848, IndoPakPageCatalog.maxDisplayPageFor(ArabicScript.INDOPAK))
+        assertEquals(2, IndoPakPageCatalog.displayPageNumber(1, ArabicScript.INDOPAK))
+        assertEquals(848, IndoPakPageCatalog.displayPageNumber(847, ArabicScript.INDOPAK))
+        assertEquals(1, IndoPakPageCatalog.internalPageFromDisplay(2, ArabicScript.INDOPAK))
+        assertEquals(847, IndoPakPageCatalog.internalPageFromDisplay(848, ArabicScript.INDOPAK))
+        assertEquals(1, IndoPakPageCatalog.minDisplayPageFor(ArabicScript.UTHMANI))
+        assertEquals(604, IndoPakPageCatalog.maxDisplayPageFor(ArabicScript.UTHMANI))
+        assertEquals(1, IndoPakPageCatalog.displayPageNumber(1, ArabicScript.UTHMANI))
+
+        // 2. Double-tap zoom steps up to 4.0f (400%) from intermediate values before resetting to 1.0f
+        assertEquals(1.8f, com.example.feature.reader.nextStepUpThenResetZoom(1.7f), 0.001f)
+        assertEquals(4.0f, com.example.feature.reader.nextStepUpThenResetZoom(3.8f), 0.001f)
+        assertEquals(4.0f, com.example.feature.reader.nextStepUpThenResetZoom(3.95f), 0.001f)
+        assertEquals(1.0f, com.example.feature.reader.nextStepUpThenResetZoom(4.0f), 0.001f)
+
+        // 3. Exact match vs ambiguous suggestions
+        val sampleSurahs = listOf(
+            SurahEntity(18, "الكهف", "The Cave", "Al-Kahf", 110, "Meccan", 293, 15),
+            SurahEntity(21, "الأنبياء", "The Prophets", "Al-Anbiya", 112, "Meccan", 322, 17),
+            SurahEntity(2, "البقرة", "The Cow", "Al-Baqarah", 286, "Medinan", 2, 1)
+        )
+        val kahfAnalysis = QuranSearchEngine.analyze("kahf", sampleSurahs)
+        assertEquals(18, kahfAnalysis.exactMatch?.directSurahId)
+        assertEquals(com.example.domain.usecase.SuggestionKind.SURAH, kahfAnalysis.exactMatch?.kind)
+
+        val refAnalysis = QuranSearchEngine.analyze("2:255", sampleSurahs)
+        assertEquals(com.example.domain.usecase.SuggestionKind.AYAH_REF, refAnalysis.exactMatch?.kind)
+
+        val ambiguous21 = QuranSearchEngine.analyze("21", sampleSurahs)
+        assertEquals(null, ambiguous21.exactMatch)
+        assertTrue(ambiguous21.suggestions.size >= 4)
+        assertEquals(
+            listOf(
+                com.example.domain.usecase.SuggestionKind.PAGE,
+                com.example.domain.usecase.SuggestionKind.SURAH,
+                com.example.domain.usecase.SuggestionKind.JUZ,
+                com.example.domain.usecase.SuggestionKind.HADITH_REF
+            ),
+            ambiguous21.suggestions.take(4).map { it.kind }
+        )
+
+        // 4. WebP header & filename helpers
+        assertEquals("page001.webp", HdPageManager.hdCompressedPageFileName(1))
+        assertEquals("page847.webp", HdPageManager.hdCompressedPageFileName(847))
+        val webpHeader = "RIFF\u0024\u0000\u0000\u0000WEBPVP8 ".toByteArray(Charsets.US_ASCII)
+        assertTrue(HdPageManager.hasWebpMagicHeader(webpHeader))
+        assertFalse(HdPageManager.hasWebpMagicHeader(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)))
     }
 }
 
