@@ -179,14 +179,18 @@ class SearchViewModel(
                 suggestion.directSurahId != null -> {
                     val surahId = suggestion.directSurahId
                     val ayahNum = suggestion.directAyahNumber ?: 1
-                    val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNum)
-                    val page = ayah?.page ?: suggestion.directPage ?: 1
-                    onNavigate(surahId, ayahNum, page)
+                    if (settings.arabicScript == com.example.data.prefs.ArabicScript.INDOPAK && ayahNum <= 1) {
+                        onNavigate(surahId, 1, IndoPakPageCatalog.surahStartPage(surahId))
+                    } else {
+                        val ayah = container.quranRepository.getAyahBySurahAndNumber(surahId, ayahNum)
+                        val page = ayah?.page ?: suggestion.directPage ?: 1
+                        onNavigate(surahId, ayahNum, page)
+                    }
                 }
                 suggestion.directPage != null -> {
                     val script = settings.arabicScript
                     val internalPage = if (script == com.example.data.prefs.ArabicScript.INDOPAK &&
-                        suggestion.directPage in 2..IndoPakPageCatalog.maxDisplayPageFor(script)
+                        suggestion.directPage in IndoPakPageCatalog.minDisplayPageFor(script)..IndoPakPageCatalog.maxDisplayPageFor(script)
                     ) {
                         IndoPakPageCatalog.internalPageFromDisplay(suggestion.directPage, script)
                     } else {
@@ -226,7 +230,7 @@ class SearchViewModel(
         searchJob = viewModelScope.launch {
             val initialSettings = container.preferences.settings.first()
             val maxPage = IndoPakPageCatalog.maxDisplayPageFor(initialSettings.arabicScript)
-            val quickAnalysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
+            val quickAnalysis = container.quranRepository.analyzeSearchQuery(query, maxPage, initialSettings.arabicScript)
             val booksMap = container.hadithRepository.getBooks().associateBy { it.id }
             val exactSurahQuick = quickAnalysis.exactMatch?.directSurahId?.let { id ->
                 quickAnalysis.surahMatches.firstOrNull { it.surah.id == id }?.surah
@@ -250,7 +254,8 @@ class SearchViewModel(
                 translationId = settings.selectedTranslationId,
                 tafsirId = settings.selectedTafsirId,
                 offset = 0,
-                maxPage = activeMaxPage
+                maxPage = activeMaxPage,
+                script = settings.arabicScript
             )
             val exactSurahResolved = result.exactMatch?.directSurahId?.let { id ->
                 container.quranRepository.getSurah(id)
@@ -278,14 +283,15 @@ class SearchViewModel(
         viewModelScope.launch {
             _uiState.value = current.copy(isLoading = true)
             val settings = container.preferences.settings.first()
-            val activeMaxPage = IndoPakPageCatalog.totalPagesFor(settings.arabicScript)
+            val activeMaxPage = IndoPakPageCatalog.maxDisplayPageFor(settings.arabicScript)
             val more = executeQuery(
                 query = current.query,
                 target = current.target,
                 translationId = settings.selectedTranslationId,
                 tafsirId = settings.selectedTafsirId,
                 offset = current.results.size,
-                maxPage = activeMaxPage
+                maxPage = activeMaxPage,
+                script = settings.arabicScript
             )
             _uiState.value = _uiState.value.copy(
                 results = (current.results + more.hits).distinctBy { it.globalIndex },
@@ -310,11 +316,12 @@ class SearchViewModel(
         translationId: String,
         tafsirId: String,
         offset: Int,
-        maxPage: Int = 604
+        maxPage: Int = 604,
+        script: com.example.data.prefs.ArabicScript = com.example.data.prefs.ArabicScript.UTHMANI
     ): ExecutedSearch {
         return when (target) {
             SearchTarget.ARABIC -> {
-                val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset, maxPage)
+                val res = container.quranRepository.smartSearchArabic(query, translationId, pageSize, offset, maxPage, script)
                 val filtered = applySurahFilter(res.hits)
                 val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
                     container.hadithRepository.searchHadiths(query).take(6)
@@ -324,7 +331,7 @@ class SearchViewModel(
                 ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.exactMatch, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TRANSLATION -> {
-                val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset, maxPage)
+                val res = container.quranRepository.smartSearchTranslation(query, translationId, pageSize, offset, maxPage, script)
                 val filtered = applySurahFilter(res.hits)
                 val hadithHits = if (offset == 0 && (res.analysis.hadithIntent != null || query.trim().toIntOrNull() != null)) {
                     container.hadithRepository.searchHadiths(query).take(6)
@@ -334,12 +341,12 @@ class SearchViewModel(
                 ExecutedSearch(filtered, hadithHits, res.analysis.suggestions, res.analysis.exactMatch, res.analysis.didYouMeanSurah, res.usedSmartFallback)
             }
             SearchTarget.TAFSIR -> {
-                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
+                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage, script)
                 val raw = container.quranRepository.searchTafsir(query, tafsirId, pageSize, offset)
                 ExecutedSearch(applySurahFilter(raw), emptyList(), analysis.suggestions, analysis.exactMatch, analysis.didYouMeanSurah, false)
             }
             SearchTarget.HADITH -> {
-                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage)
+                val analysis = container.quranRepository.analyzeSearchQuery(query, maxPage, script)
                 val hadithHits = container.hadithRepository.searchHadiths(query)
                 ExecutedSearch(emptyList(), hadithHits, analysis.suggestions, analysis.exactMatch, analysis.didYouMeanSurah, analysis.hadithIntent != null)
             }

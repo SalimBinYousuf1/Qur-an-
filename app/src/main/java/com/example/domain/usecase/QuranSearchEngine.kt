@@ -527,12 +527,18 @@ object QuranSearchEngine {
         return prev[b.length]
     }
 
-    fun analyze(rawQuery: String, surahs: List<SurahEntity>, maxPage: Int = 604): QueryAnalysis {
+    fun analyze(
+        rawQuery: String,
+        surahs: List<SurahEntity>,
+        maxPage: Int = 604,
+        minPage: Int = 1,
+        surahPageProvider: ((Int) -> Int)? = null
+    ): QueryAnalysis {
         val cleaned = toLatinDigits(rawQuery).trim()
         val lower = cleaned.lowercase()
         val hasArabic = containsArabicScript(cleaned)
 
-        val pageJump = parsePageJump(lower, maxPage)
+        val pageJump = parsePageJump(lower, maxPage, minPage)
         val juzJump = parseJuzJump(lower)
         val referenceWithEnd = parseVerseReferenceWithRange(cleaned, surahs)
         val reference = referenceWithEnd?.let { it.first to it.second }
@@ -577,7 +583,9 @@ object QuranSearchEngine {
             surahMatches = surahMatches,
             curatedVerses = allCurated,
             matchedTopics = matchedTopics,
-            maxPage = maxPage
+            maxPage = maxPage,
+            minPage = minPage,
+            surahPageProvider = surahPageProvider
         )
 
         val isStandaloneNumber = cleaned.toIntOrNull() != null
@@ -623,7 +631,7 @@ object QuranSearchEngine {
         )
     }
 
-    private fun parsePageJump(lower: String, maxPage: Int = 604): Int? {
+    private fun parsePageJump(lower: String, maxPage: Int = 604, minPage: Int = 1): Int? {
         val stripped = lower
             .replace(Regex("^(?:go\\s+to|open|jump\\s+to|show|read|turn\\s+to|flip\\s+to|find|goto)\\s+"), "")
             .trim()
@@ -631,7 +639,7 @@ object QuranSearchEngine {
             .matchEntire(stripped)
         if (m != null) {
             val n = m.groupValues[1].toIntOrNull() ?: return null
-            if (n in 1..maxPage) return n
+            if (n in minPage..maxPage) return n
         }
         return null
     }
@@ -930,7 +938,9 @@ object QuranSearchEngine {
         surahMatches: List<SurahMatch>,
         curatedVerses: List<CuratedVerse>,
         matchedTopics: List<TopicEntry>,
-        maxPage: Int = 604
+        maxPage: Int = 604,
+        minPage: Int = 1,
+        surahPageProvider: ((Int) -> Int)? = null
     ): List<SearchSuggestion> {
         val out = mutableListOf<SearchSuggestion>()
 
@@ -982,20 +992,21 @@ object QuranSearchEngine {
         }
 
         val standaloneInt = cleaned.toIntOrNull()
+        val pageRangeLabel = if (minPage > 1) "$minPage–$maxPage" else "of $maxPage"
         if (pageJump != null) {
             out += SearchSuggestion(
                 id = "page_$pageJump",
                 title = "Open Page $pageJump",
-                subtitle = "Jump straight to Mushaf page $pageJump of $maxPage",
+                subtitle = "Jump straight to Mushaf page $pageJump $pageRangeLabel",
                 kind = SuggestionKind.PAGE,
                 directPage = pageJump
             )
         } else if (standaloneInt != null && standaloneInt > 0) {
-            if (standaloneInt in 1..maxPage) {
+            if (standaloneInt in minPage..maxPage) {
                 out += SearchSuggestion(
                     id = "page_$standaloneInt",
                     title = "Page $standaloneInt",
-                    subtitle = "Jump to Mushaf page $standaloneInt of $maxPage",
+                    subtitle = "Jump to Mushaf page $standaloneInt $pageRangeLabel",
                     kind = SuggestionKind.PAGE,
                     directPage = standaloneInt
                 )
@@ -1032,15 +1043,16 @@ object QuranSearchEngine {
 
         for (match in surahMatches.take(3)) {
             val s = match.surah
+            val displayPage = surahPageProvider?.invoke(s.id) ?: s.startPage
             out += SearchSuggestion(
                 id = "surah_${s.id}",
                 title = if (match.isFuzzy) "Did you mean Surah ${s.nameTransliteration}?" else "Surah ${s.nameTransliteration} (${s.id})",
-                subtitle = "${s.nameEnglish} • ${s.ayahCount} verses • Page ${s.startPage}",
+                subtitle = "${s.nameEnglish} • ${s.ayahCount} verses • Page $displayPage",
                 kind = if (match.isFuzzy) SuggestionKind.DID_YOU_MEAN else SuggestionKind.SURAH,
                 queryToApply = if (match.isFuzzy) s.nameTransliteration else null,
                 directSurahId = s.id,
                 directAyahNumber = 1,
-                directPage = s.startPage
+                directPage = displayPage
             )
         }
 

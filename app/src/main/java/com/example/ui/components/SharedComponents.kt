@@ -1970,25 +1970,16 @@ fun BottomTabBar(
                                     (tab.route == "quran" && quranIsScrollToTop)
                                 )
                             if (isScrollToTop) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (colors.isAtmospheric) colors.sheetSurface else colors.surface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (colors.isAtmospheric) colors.primary.copy(alpha = 0.65f) else colors.divider
-                                    ),
-                                    shadowElevation = if (isDark || colors.isRainGlass) 2.dp else 3.dp,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier.size(if (denseTabs) 32.dp else 34.dp)
+                                Box(
+                                    modifier = Modifier.size(if (denseTabs) 29.dp else 32.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.KeyboardArrowUp,
-                                            contentDescription = stringResource(R.string.scroll_to_top),
-                                            tint = colors.primary,
-                                            modifier = Modifier.size(if (denseTabs) 22.dp else 24.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = stringResource(R.string.scroll_to_top),
+                                        tint = tintColor,
+                                        modifier = Modifier.size(if (denseTabs) 26.dp else 28.dp)
+                                    )
                                 }
                             } else {
                                 BottomTab3DIcon(

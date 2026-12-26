@@ -46,6 +46,7 @@
     <string name="tile_listen">استماع</string>
     <string name="tile_bookmarks">العلامات</string>
     <string name="tile_notes">الملاحظات</string>
+    <string name="tile_downloads">التنزيلات</string>
     <string name="surah_list">فهرس السور</string>
 
     <string name="seg_surah">السور</string>

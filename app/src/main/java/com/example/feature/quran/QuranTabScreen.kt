@@ -284,7 +284,11 @@ fun QuranTabScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
+                                                if (activeScript == ArabicScript.INDOPAK) {
+                                                    onOpenReader(-1, 1, IndoPakPageCatalog.juzStartPage(juz.id))
+                                                } else {
+                                                    onOpenReader(juz.startSurahId, juz.startAyahNumber, juz.startPage)
+                                                }
                                             }
                                             .padding(horizontal = 16.dp, vertical = 13.dp)
                                             .testTag("juz_row_${juz.id}"),

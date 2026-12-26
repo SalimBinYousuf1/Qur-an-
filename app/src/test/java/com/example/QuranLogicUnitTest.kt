@@ -912,20 +912,33 @@ class QuranLogicUnitTest {
     }
 
     @Test
-    fun `double tap zooms by 20 percent steps up to max then resets to 100 percent`() {
+    fun `double tap zooms up to 160 percent then back down to 100 percent`() {
         var scale = 1.0f
         var zoomingOut = false
         val expectedSteps = listOf(
-            1.2f, 1.4f, 1.6f, 1.8f, 2.0f, 2.2f, 2.4f, 2.6f,
-            2.8f, 3.0f, 3.2f, 3.4f, 3.6f, 3.8f, 4.0f, 1.0f
+            1.2f to false,
+            1.4f to false,
+            1.6f to true,
+            1.4f to true,
+            1.2f to true,
+            1.0f to false,
+            1.2f to false
         )
-        for (expected in expectedSteps) {
+        for ((expectedScale, expectedDir) in expectedSteps) {
             val step = com.example.feature.reader.nextBidirectionalDoubleTapStep(scale, zoomingOut)
-            assertEquals(expected, step.first, 0.001f)
-            assertFalse(step.second)
+            assertEquals(expectedScale, step.first, 0.001f)
+            assertEquals(expectedDir, step.second)
             scale = step.first
             zoomingOut = step.second
         }
+        // Double-tapping from an arbitrary zoomed scale above 160% steps back down to 140%
+        val fromHigh = com.example.feature.reader.nextBidirectionalDoubleTapStep(2.4f, false)
+        assertEquals(1.4f, fromHigh.first, 0.001f)
+        assertTrue(fromHigh.second)
+        // Double-tapping from intermediate pinch scale while zooming in steps up to next 20% mark
+        val fromMid = com.example.feature.reader.nextBidirectionalDoubleTapStep(1.30f, false)
+        assertEquals(1.4f, fromMid.first, 0.001f)
+        assertFalse(fromMid.second)
 
         // Translation audio URLs for Urdu and English (and null for unsupported)
         assertEquals(
@@ -933,11 +946,18 @@ class QuranLogicUnitTest {
             DownloadRepository.translationAudioUrlForPack("ur.jalandhry", 2, 255)
         )
         assertEquals(
+            "https://everyayah.com/data/translations/urdu_farhat_hashmi/002255.mp3",
+            DownloadRepository.translationAudioUrlForPack("ur.farhat", 2, 255)
+        )
+        assertEquals(
             "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/001001.mp3",
             DownloadRepository.translationAudioUrlForPack("en.sahih", 1, 1)
         )
         assertEquals(null, DownloadRepository.translationAudioUrlForPack("fr.hamidullah", 1, 1))
-        assertTrue(DownloadRepository.hasTranslationAudio("ur.junagarhi"))
+        assertEquals(null, DownloadRepository.translationAudioUrlForPack("ur.junagarhi", 1, 1))
+        assertFalse(DownloadRepository.hasTranslationAudio("ur.junagarhi"))
+        assertTrue(DownloadRepository.hasTranslationAudio("ur.jalandhry"))
+        assertTrue(DownloadRepository.hasTranslationAudio("ur.farhat"))
         assertFalse(DownloadRepository.hasTranslationAudio("ar.jalalayn"))
 
         // Long tafsir narration chunking preserves full text within maxLen bounds
@@ -1156,23 +1176,91 @@ class QuranLogicUnitTest {
     }
 
     @Test
-    fun `indopak display offset starts at 2, zoom reaches 400 percent, search detects exact vs ambiguous, and webp helpers validate`() {
-        // 1. Indo-Pak printed page numbering (2..848) while keeping internal indices (1..847)
+    fun `indopak display offset starts at 1, zoom reaches 160 percent, search detects exact vs ambiguous, and webp helpers validate`() {
+        // 1. Indo-Pak page numbering synced to printed PDF page numbers 2..848 (internal 1..847 + offset 1)
         assertEquals(2, IndoPakPageCatalog.minDisplayPageFor(ArabicScript.INDOPAK))
         assertEquals(848, IndoPakPageCatalog.maxDisplayPageFor(ArabicScript.INDOPAK))
         assertEquals(2, IndoPakPageCatalog.displayPageNumber(1, ArabicScript.INDOPAK))
+        assertEquals(177, IndoPakPageCatalog.displayPageNumber(176, ArabicScript.INDOPAK))
         assertEquals(848, IndoPakPageCatalog.displayPageNumber(847, ArabicScript.INDOPAK))
         assertEquals(1, IndoPakPageCatalog.internalPageFromDisplay(2, ArabicScript.INDOPAK))
+        assertEquals(176, IndoPakPageCatalog.internalPageFromDisplay(177, ArabicScript.INDOPAK))
         assertEquals(847, IndoPakPageCatalog.internalPageFromDisplay(848, ArabicScript.INDOPAK))
         assertEquals(1, IndoPakPageCatalog.minDisplayPageFor(ArabicScript.UTHMANI))
         assertEquals(604, IndoPakPageCatalog.maxDisplayPageFor(ArabicScript.UTHMANI))
         assertEquals(1, IndoPakPageCatalog.displayPageNumber(1, ArabicScript.UTHMANI))
 
-        // 2. Double-tap zoom steps up to 4.0f (400%) from intermediate values before resetting to 1.0f
-        assertEquals(1.8f, com.example.feature.reader.nextStepUpThenResetZoom(1.7f), 0.001f)
-        assertEquals(4.0f, com.example.feature.reader.nextStepUpThenResetZoom(3.8f), 0.001f)
-        assertEquals(4.0f, com.example.feature.reader.nextStepUpThenResetZoom(3.95f), 0.001f)
-        assertEquals(1.0f, com.example.feature.reader.nextStepUpThenResetZoom(4.0f), 0.001f)
+        // 1b. Exact Indo-Pak search suggestion page numbers & bounds (2..848)
+        val ipSurahs = listOf(
+            SurahEntity(1, "الفاتحة", "The Opening", "Al-Fatihah", 7, "Meccan", 1, 1),
+            SurahEntity(6, "الأنعام", "The Cattle", "Al-An'am", 165, "Meccan", 128, 7),
+            SurahEntity(114, "الناس", "Mankind", "An-Nas", 6, "Meccan", 604, 30)
+        )
+        val ipPageProvider: (Int) -> Int = { sId ->
+            IndoPakPageCatalog.displayPageNumber(IndoPakPageCatalog.surahStartPage(sId), ArabicScript.INDOPAK)
+        }
+        val anamAnalysis = QuranSearchEngine.analyze(
+            rawQuery = "anam",
+            surahs = ipSurahs,
+            maxPage = 848,
+            minPage = 2,
+            surahPageProvider = ipPageProvider
+        )
+        val anamSug = anamAnalysis.suggestions.first { it.directSurahId == 6 }
+        assertEquals(177, anamSug.directPage)
+        assertTrue(anamSug.subtitle.contains("Page 177"))
+        val oneAnalysis = QuranSearchEngine.analyze("1", ipSurahs, maxPage = 848, minPage = 2, surahPageProvider = ipPageProvider)
+        assertFalse(oneAnalysis.suggestions.any { it.kind == com.example.domain.usecase.SuggestionKind.PAGE })
+        assertEquals(2, QuranSearchEngine.analyze("page 2", ipSurahs, maxPage = 848, minPage = 2, surahPageProvider = ipPageProvider).pageJump)
+        assertEquals(848, QuranSearchEngine.analyze("page 848", ipSurahs, maxPage = 848, minPage = 2, surahPageProvider = ipPageProvider).pageJump)
+        assertEquals(null, QuranSearchEngine.analyze("page 1", ipSurahs, maxPage = 848, minPage = 2, surahPageProvider = ipPageProvider).pageJump)
+        assertEquals(
+            IndoPakPageCatalog.surahStartPage(6),
+            IndoPakPageCatalog.internalPageFromDisplay(177, ArabicScript.INDOPAK)
+        )
+
+        // 1b. Exact PDF-verified 13-line Indo-Pak Surah start pages & anchor conversions
+        assertEquals(114, IndoPakPageCatalog.SURAH_START_PAGES.size)
+        for (i in 0 until 113) {
+            assertTrue(
+                "SURAH_START_PAGES must be non-decreasing at index $i",
+                IndoPakPageCatalog.SURAH_START_PAGES[i] <= IndoPakPageCatalog.SURAH_START_PAGES[i + 1]
+            )
+        }
+        val verifiedSpotChecks = mapOf(
+            1 to 1, 2 to 2, 3 to 67, 4 to 105, 5 to 146,
+            6 to 176, 7 to 208, 10 to 287, 13 to 345, 15 to 363,
+            16 to 371, 17 to 392, 24 to 486, 28 to 536, 29 to 551,
+            30 to 561, 36 to 610, 42 to 667, 44 to 685, 50 to 720,
+            51 to 724, 53 to 731, 54 to 735, 55 to 739, 60 to 765,
+            61 to 769, 64 to 776, 68 to 789, 78 to 818, 79 to 819,
+            80 to 821, 81 to 823, 82 to 824, 83 to 825, 84 to 827,
+            85 to 828, 90 to 834, 91 to 835, 94 to 837, 96 to 838,
+            97 to 839, 98 to 839, 99 to 840, 100 to 841, 102 to 842,
+            104 to 843, 105 to 843, 106 to 844, 107 to 844, 109 to 845,
+            110 to 845, 112 to 846, 113 to 846, 114 to 847
+        )
+        for ((surahId, expectedPage) in verifiedSpotChecks) {
+            assertEquals("Surah $surahId start page mismatch", expectedPage, IndoPakPageCatalog.surahStartPage(surahId))
+            val uStart = IndoPakPageCatalog.uthmaniSurahStartPage(surahId)
+            assertEquals(
+                "uthmaniToIndoPakPage exact anchor failed for Surah $surahId",
+                expectedPage,
+                IndoPakPageCatalog.uthmaniToIndoPakPage(uStart, surahIdHint = surahId)
+            )
+            val firstSurahOnPage = (1..114).first { IndoPakPageCatalog.surahStartPage(it) == expectedPage }
+            assertEquals(
+                "indoPakToUthmaniPage exact anchor failed for Surah $surahId (first on page: $firstSurahOnPage)",
+                IndoPakPageCatalog.uthmaniSurahStartPage(firstSurahOnPage),
+                IndoPakPageCatalog.indoPakToUthmaniPage(expectedPage)
+            )
+        }
+
+        // 2. Double-tap zoom steps up to 1.6f (160%) then resets to 1.0f
+        assertEquals(1.2f, com.example.feature.reader.nextStepUpThenResetZoom(1.0f), 0.001f)
+        assertEquals(1.4f, com.example.feature.reader.nextStepUpThenResetZoom(1.2f), 0.001f)
+        assertEquals(1.6f, com.example.feature.reader.nextStepUpThenResetZoom(1.4f), 0.001f)
+        assertEquals(1.0f, com.example.feature.reader.nextStepUpThenResetZoom(1.6f), 0.001f)
 
         // 3. Exact match vs ambiguous suggestions
         val sampleSurahs = listOf(

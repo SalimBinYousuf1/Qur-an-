@@ -1751,24 +1751,70 @@ class DownloadRepository(
         return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
+    data class TranslationAudioSpeaker(
+        val id: String,
+        val language: String,
+        val label: String,
+        val translatorNote: String,
+        val baseUrl: String
+    ) {
+        fun ayahUrl(surahId: Int, ayahNumber: Int): String {
+            val s = surahId.toString().padStart(3, '0')
+            val a = ayahNumber.toString().padStart(3, '0')
+            return "$baseUrl/$s$a.mp3"
+        }
+    }
+
     companion object {
-        fun translationAudioLangKey(packId: String): String? = when {
-            packId.startsWith("ur.") -> "ur"
-            packId.startsWith("en.") -> "en"
+        /**
+         * Verified, distinct verse-by-verse human translation audio editions hosted on EveryAyah.
+         * Never alias multiple unrelated scholars to a single voice recording.
+         */
+        val VERIFIED_TRANSLATION_SPEAKERS: List<TranslationAudioSpeaker> = listOf(
+            TranslationAudioSpeaker(
+                id = "ur.jalandhry",
+                language = "Urdu",
+                label = "Fateh M. Jalandhari",
+                translatorNote = "Voiced by Shamshad Ali Khan",
+                baseUrl = "https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps"
+            ),
+            TranslationAudioSpeaker(
+                id = "ur.farhat",
+                language = "Urdu",
+                label = "Dr. Farhat Hashmi",
+                translatorNote = "Word-by-word Urdu audio",
+                baseUrl = "https://everyayah.com/data/translations/urdu_farhat_hashmi"
+            ),
+            TranslationAudioSpeaker(
+                id = "en.sahih",
+                language = "English",
+                label = "Ibrahim Walk",
+                translatorNote = "Sahih International",
+                baseUrl = "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps"
+            )
+        )
+
+        fun verifiedSpeakersForPack(packId: String): List<TranslationAudioSpeaker> = when {
+            packId.startsWith("ur.") -> VERIFIED_TRANSLATION_SPEAKERS.filter { it.language == "Urdu" }
+            packId.startsWith("en.") -> VERIFIED_TRANSLATION_SPEAKERS.filter { it.language == "English" }
+            else -> emptyList()
+        }
+
+        fun speakerById(speakerId: String): TranslationAudioSpeaker? =
+            VERIFIED_TRANSLATION_SPEAKERS.firstOrNull { it.id == speakerId }
+
+        fun translationAudioLangKey(packId: String): String? = when (packId) {
+            "ur.jalandhry" -> "ur_jalandhry_khan"
+            "ur.farhat" -> "ur_farhat_hashmi"
+            "en.sahih" -> "en_sahih_walk"
             else -> null
         }
 
-        fun translationAudioUrlForPack(packId: String, surahId: Int, ayahNumber: Int): String? {
-            val s = surahId.toString().padStart(3, '0')
-            val a = ayahNumber.toString().padStart(3, '0')
-            return when {
-                packId.startsWith("ur.") ->
-                    "https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/$s$a.mp3"
-                packId.startsWith("en.") ->
-                    "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/$s$a.mp3"
-                else -> null
-            }
-        }
+        fun translationAudioSpeakerLabel(packId: String): String? =
+            speakerById(packId)?.let { "${it.label} (${it.translatorNote})" }
+
+        fun translationAudioUrlForPack(packId: String, surahId: Int, ayahNumber: Int): String? =
+            speakerById(packId)?.ayahUrl(surahId, ayahNumber)
 
         fun hasTranslationAudio(packId: String): Boolean = translationAudioLangKey(packId) != null
 

@@ -145,8 +145,9 @@ class ReaderViewModel(
                                 }
                                 initialSurahId in 1..114 -> {
                                     val surahStart = surahs.firstOrNull { it.id == initialSurahId }?.startPage
-                                    if (initialPage <= 0 || initialPage == surahStart) {
-                                        IndoPakPageCatalog.surahStartPage(initialSurahId)
+                                    val ipSurahStart = IndoPakPageCatalog.surahStartPage(initialSurahId)
+                                    if (initialPage <= 0 || initialPage == surahStart || initialPage == ipSurahStart) {
+                                        ipSurahStart
                                     } else {
                                         val uPage = initialPage.coerceIn(1, 604)
                                         val pageInfo = container.quranRepository.getPage(uPage)
@@ -467,6 +468,11 @@ class ReaderViewModel(
         _uiState.value = _uiState.value.copy(barsVisible = !_uiState.value.barsVisible)
     }
 
+    fun hideBars() {
+        if (!_uiState.value.barsVisible) return
+        _uiState.value = _uiState.value.copy(barsVisible = false)
+    }
+
     fun setFocusLocked(locked: Boolean) {
         _uiState.value = _uiState.value.copy(
             isFocusLocked = locked,
@@ -637,6 +643,17 @@ class ReaderViewModel(
         playFromAyah(ayah, onNeedsDownload)
     }
 
+    fun playSingleAyah(ayah: AyahEntity, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            landingHighlightJob?.cancel()
+            _uiState.value = _uiState.value.copy(landedAyahGlobalIndex = ayah.globalIndex)
+            val res = container.audioController.playSingleAyah(ayah.surahId, ayah.number)
+            res.onFailure { err ->
+                onError(err.message ?: "Could not play this ayah.")
+            }
+        }
+    }
+
     fun playFromAyah(ayah: AyahEntity, onNeedsDownload: (Int) -> Unit) {
         viewModelScope.launch {
             val reciterId = _uiState.value.settings.selectedReciterId
@@ -648,7 +665,11 @@ class ReaderViewModel(
             _uiState.value = _uiState.value.copy(landedAyahGlobalIndex = null)
             val played = container.audioController.playSurah(ayah.surahId, ayah.number)
             if (!played) {
-                onNeedsDownload(ayah.surahId)
+                // Play just this single ayah immediately without forcing a full Surah download
+                val singleRes = container.audioController.playSingleAyah(ayah.surahId, ayah.number)
+                singleRes.onFailure {
+                    onNeedsDownload(ayah.surahId)
+                }
             }
         }
     }

@@ -46,6 +46,7 @@
     <string name="tile_listen">Listen</string>
     <string name="tile_bookmarks">Bookmarks</string>
     <string name="tile_notes">Notes</string>
+    <string name="tile_downloads">Downloads</string>
     <string name="surah_list">Surah List</string>
 
     <string name="seg_surah">Surah</string>

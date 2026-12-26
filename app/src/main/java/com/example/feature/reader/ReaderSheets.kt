@@ -309,7 +309,10 @@ fun ReaderMoreBottomSheet(
             ReaderSheetListRow(
                 icon = Icons.Outlined.GridView,
                 label = stringResource(R.string.sheet_go_to_page),
-                value = formatNumber(state.currentPage, isArabic),
+                value = formatNumber(
+                    com.example.data.quran.IndoPakPageCatalog.displayPageNumber(state.currentPage, activeScript),
+                    isArabic
+                ),
                 onClick = onOpenGoToPage,
                 modifier = Modifier.testTag("sheet_row_go_to_page")
             )
@@ -527,10 +530,16 @@ fun AyahActionBottomSheet(
     isDownloadingAyah: Boolean = false,
     isSurahAudioDownloaded: Boolean = false,
     hasTranslationAudio: Boolean = false,
+    translationAudioSpeakerLabel: String? = null,
+    verifiedUrduSpeakers: List<com.example.data.download.DownloadRepository.TranslationAudioSpeaker> = emptyList(),
+    selectedSpeakerId: String? = null,
     isTranslationAudioPlaying: Boolean = false,
     isTranslationAudioLoading: Boolean = false,
+    isSingleAyahPlaying: Boolean = false,
     onDismiss: () -> Unit,
+    onListenSingleAyah: () -> Unit = {},
     onPlayFromHere: () -> Unit,
+    onSelectTranslationSpeaker: (String) -> Unit = {},
     onToggleTranslationAudio: () -> Unit = {},
     onDownloadAyah: () -> Unit = {},
     onDownloadSurah: () -> Unit = {},
@@ -586,12 +595,25 @@ fun AyahActionBottomSheet(
             HorizontalDivider(color = colors.divider)
 
             AyahActionRow(
+                icon = if (isSingleAyahPlaying) Icons.Outlined.Stop else Icons.Outlined.VolumeUp,
+                label = if (isSingleAyahPlaying) {
+                    "Stop this ayah"
+                } else if (isAyahAudioDownloaded) {
+                    "Listen to this ayah (offline)"
+                } else {
+                    "Listen to this ayah (no full download)"
+                },
+                onClick = onListenSingleAyah,
+                modifier = Modifier.testTag("ayah_action_listen_single")
+            )
+            HorizontalDivider(color = colors.divider)
+            AyahActionRow(
                 icon = Icons.Outlined.PlayArrow,
                 label = stringResource(R.string.ayah_play_from),
                 onClick = onPlayFromHere,
                 modifier = Modifier.testTag("ayah_action_play")
             )
-            if (hasTranslationAudio && !info.translation.isNullOrBlank()) {
+            if (!info.translation.isNullOrBlank()) {
                 HorizontalDivider(color = colors.divider)
                 AyahActionRow(
                     icon = when {
@@ -601,11 +623,42 @@ fun AyahActionBottomSheet(
                     label = when {
                         isTranslationAudioLoading -> "Loading translation audio..."
                         isTranslationAudioPlaying -> "Stop translation audio"
-                        else -> "Listen to translation audio"
+                        hasTranslationAudio && !translationAudioSpeakerLabel.isNullOrBlank() ->
+                            "Translation: $translationAudioSpeakerLabel"
+                        else -> "Read translation aloud (device voice)"
                     },
                     onClick = onToggleTranslationAudio,
                     modifier = Modifier.testTag("ayah_action_translation_audio")
                 )
+                if (verifiedUrduSpeakers.size > 1) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(verifiedUrduSpeakers, key = { it.id }) { sp ->
+                            val isSelected = sp.id == selectedSpeakerId
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectTranslationSpeaker(sp.id) },
+                                label = {
+                                    Text(
+                                        text = sp.label,
+                                        style = QuranTypographyTokens.Caption.copy(
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colors.primarySoft,
+                                    selectedLabelColor = colors.primary
+                                ),
+                                modifier = Modifier.testTag("tr_speaker_${sp.id}")
+                            )
+                        }
+                    }
+                }
             }
             HorizontalDivider(color = colors.divider)
             AyahActionRow(
@@ -1530,11 +1583,12 @@ fun LivePageTranslationPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val dispPage = com.example.data.quran.IndoPakPageCatalog.displayPageNumber(currentPage, activeScript)
                     Text(
                         text = if (surahName.isNotBlank()) {
-                            "$surahName • ${stringResource(R.string.translation_page_label, currentPage)}"
+                            "$surahName • ${stringResource(R.string.translation_page_label, dispPage)}"
                         } else {
-                            stringResource(R.string.translation_page_label, currentPage)
+                            stringResource(R.string.translation_page_label, dispPage)
                         },
                         style = QuranTypographyTokens.Caption,
                         color = colors.textSecondary,
@@ -1673,32 +1727,29 @@ fun LivePageTranslationPanel(
                                             style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Bold),
                                             color = colors.primary
                                         )
-                                        val effectivePackId = if (selectedTranslationId == "none") "en.sahih" else selectedTranslationId
-                                        if (com.example.data.download.DownloadRepository.hasTranslationAudio(effectivePackId)) {
-                                            val isThisPlaying = activeAudioAyahGlobal == item.globalIndex
-                                            androidx.compose.material3.IconButton(
-                                                onClick = { onToggleAyahTranslationAudio(item) },
-                                                modifier = Modifier.testTag("live_tr_audio_${item.surahId}_${item.number}")
-                                            ) {
-                                                when {
-                                                    isThisPlaying && isAudioLoading -> CircularProgressIndicator(
-                                                        strokeWidth = 2.dp,
-                                                        color = colors.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    isThisPlaying -> Icon(
-                                                        imageVector = Icons.Outlined.Stop,
-                                                        contentDescription = "Stop translation audio",
-                                                        tint = ErrorRed,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    else -> Icon(
-                                                        imageVector = Icons.Outlined.VolumeUp,
-                                                        contentDescription = "Play translation audio",
-                                                        tint = colors.primary,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
+                                        val isThisPlaying = activeAudioAyahGlobal == item.globalIndex
+                                        androidx.compose.material3.IconButton(
+                                            onClick = { onToggleAyahTranslationAudio(item) },
+                                            modifier = Modifier.testTag("live_tr_audio_${item.surahId}_${item.number}")
+                                        ) {
+                                            when {
+                                                isThisPlaying && isAudioLoading -> CircularProgressIndicator(
+                                                    strokeWidth = 2.dp,
+                                                    color = colors.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                isThisPlaying -> Icon(
+                                                    imageVector = Icons.Outlined.Stop,
+                                                    contentDescription = "Stop translation audio",
+                                                    tint = ErrorRed,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                else -> Icon(
+                                                    imageVector = Icons.Outlined.VolumeUp,
+                                                    contentDescription = "Play translation audio",
+                                                    tint = colors.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                             }
                                         }
                                     }

@@ -1,5 +1,7 @@
 package com.example.feature.splash
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -40,6 +43,7 @@ import com.example.R
 import com.example.ui.components.ExactImageHotspot
 import com.example.ui.components.ExactImageHotspotMath
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +54,8 @@ private val SplashStartReadingRect = ExactImageHotspotMath.RectF(
     right = 0.780f,
     bottom = 0.612f
 )
+
+private const val SPLASH_AUTO_ADVANCE_MS = 3000L
 
 @Composable
 fun SplashScreen(
@@ -66,6 +72,14 @@ fun SplashScreen(
     var onboardingCompleted by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var pendingProceed by remember { mutableStateOf(false) }
+    var hasNavigated by remember { mutableStateOf(false) }
+    val splashAlpha = remember { Animatable(1f) }
+
+    fun navigateOnce(toHome: Boolean) {
+        if (hasNavigated) return
+        hasNavigated = true
+        if (toHome) onNavigateToHome() else onNavigateToWelcome()
+    }
 
     LaunchedEffect(retryTick) {
         integrityError = false
@@ -82,7 +96,22 @@ fun SplashScreen(
         if (pendingProceed) {
             pendingProceed = false
             withContext(Dispatchers.Main) {
-                if (onboardingCompleted) onNavigateToHome() else onNavigateToWelcome()
+                navigateOnce(toHome = onboardingCompleted)
+            }
+        }
+    }
+
+    // On returning launches (after first-install setup), smoothly fade out to Home after 3 seconds
+    // while still allowing the user to tap "Start Reciting" at any time to skip immediately.
+    LaunchedEffect(isReady, onboardingCompleted, integrityError) {
+        if (isReady && onboardingCompleted && !integrityError && !hasNavigated) {
+            delay(SPLASH_AUTO_ADVANCE_MS)
+            if (!hasNavigated) {
+                splashAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 420)
+                )
+                navigateOnce(toHome = true)
             }
         }
     }
@@ -92,8 +121,9 @@ fun SplashScreen(
             retryTick++
             return
         }
+        if (hasNavigated) return
         if (isReady) {
-            if (onboardingCompleted) onNavigateToHome() else onNavigateToWelcome()
+            navigateOnce(toHome = onboardingCompleted)
         } else {
             pendingProceed = true
             scope.launch {
@@ -108,6 +138,7 @@ fun SplashScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF1A1714))
+            .alpha(splashAlpha.value)
             .testTag("splash_screen")
     ) {
         val containerW = with(density) { maxWidth.toPx() }

@@ -245,6 +245,7 @@ internal fun LandscapeOpenBookSpread(
     onSpreadZoomChanged: (Boolean) -> Unit = {},
     externalZoomCommand: Pair<Int, Float>? = null,
     onSpreadZoomScaleChanged: (Float) -> Unit = {},
+    onZoomStarted: () -> Unit = {},
     onToggleBars: () -> Unit = {},
     modifier: Modifier = Modifier,
     pageContent: @Composable (page: Int, isZoomedMode: Boolean, pageModifier: Modifier) -> Unit
@@ -349,6 +350,7 @@ internal fun LandscapeOpenBookSpread(
     val latestSpreadCount by rememberUpdatedState(spreadCount)
     val latestOnPageSelected by rememberUpdatedState(onPageSelected)
     val latestOnToggleBars by rememberUpdatedState(onToggleBars)
+    val latestOnZoomStarted by rememberUpdatedState(onZoomStarted)
     val latestZoomed by rememberUpdatedState(isAnyZoomed || isSpreadZoomed)
 
     val bitmapPaint = remember {
@@ -447,6 +449,9 @@ internal fun LandscapeOpenBookSpread(
                         val startOffset = spreadOffset
                         val (targetScale, nextZoomingOut) = nextBidirectionalDoubleTapStep(startScale, spreadZoomingOut)
                         spreadZoomingOut = nextZoomingOut
+                        if (targetScale > 1.02f) {
+                            latestOnZoomStarted()
+                        }
                         val targetOffset = if (targetScale <= 1.02f || spreadBoxSize.width <= 0 || spreadBoxSize.height <= 0) {
                             Offset.Zero
                         } else {
@@ -497,6 +502,9 @@ internal fun LandscapeOpenBookSpread(
                         val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
                         if (pointerCount >= 2) {
+                            if (!usedMultiTouch) {
+                                latestOnZoomStarted()
+                            }
                             usedMultiTouch = true
                             movedBeyondSlop = true
                             edgeOverscrollX = 0f
@@ -507,7 +515,9 @@ internal fun LandscapeOpenBookSpread(
                             if (pointerCount == 1) {
                                 totalDx += abs(panChange.x)
                                 totalDy += abs(panChange.y)
-                                if (totalDx > touchSlopPx || totalDy > touchSlopPx) {
+                                val primary = event.changes.firstOrNull { it.id == down.id }
+                                val radialDist = primary?.let { (it.position - down.position).getDistance() } ?: 0f
+                                if (radialDist > touchSlopPx) {
                                     movedBeyondSlop = true
                                 }
                             }

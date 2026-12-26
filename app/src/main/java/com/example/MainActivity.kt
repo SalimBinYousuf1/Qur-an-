@@ -304,7 +304,7 @@ fun QuranRootApp(container: AppContainer) {
                                 },
                                 onOpenAudio = { navController.navigate(Routes.audioHome()) },
                                 onOpenBookmarks = { navController.navigate(Routes.BOOKMARKS) },
-                                onOpenNotes = { navController.navigate(Routes.NOTES) },
+                                onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
                                 onOpenHadith = { bookId, num ->
                                     navController.navigate(Routes.hadith(bookId, num)) {
                                         popUpTo(Routes.HOME) { saveState = true }
@@ -486,7 +486,9 @@ fun QuranRootApp(container: AppContainer) {
                         composable(Routes.DOWNLOADS) {
                             DownloadsScreen(
                                 container = container,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onOpenReciters = { navController.navigate(Routes.RECITER) },
+                                onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) }
                             )
                         }
 

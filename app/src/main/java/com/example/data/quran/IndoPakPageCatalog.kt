@@ -46,21 +46,41 @@ object IndoPakPageCatalog {
     )
 
     /**
-     * Exact 114 Surah start pages in the 847-page 13-line Indo-Pak Mushaf.
+     * Exact 114 Surah start pages in the 847-page 13-line Indo-Pak Mushaf,
+     * verified directly against the 30 PDFs from https://islamicstudies.info/quran/juz/{1..30}.pdf
+     * (1-based global index == printed PDF page number - 1).
      */
     val SURAH_START_PAGES = intArrayOf(
-        1, 2, 67, 105, 146, 177, 208, 245, 259, 288,
-        307, 327, 346, 354, 364, 372, 393, 407, 424, 434,
-        448, 461, 476, 487, 500, 510, 524, 537, 553, 562,
-        570, 576, 580, 594, 602, 609, 617, 627, 634, 646,
-        658, 668, 676, 686, 690, 696, 703, 709, 715, 719,
-        723, 728, 732, 736, 740, 744, 749, 756, 761, 766,
-        770, 772, 774, 777, 779, 782, 786, 790, 793, 796,
-        799, 802, 805, 807, 810, 812, 815, 818, 820, 822,
-        824, 825, 826, 828, 829, 830, 831, 832, 833, 835,
-        836, 836, 837, 838, 838, 839, 840, 840, 841, 842,
-        842, 843, 843, 844, 844, 845, 845, 845, 846, 846,
-        846, 847, 847, 847
+        1, 2, 67, 105, 146, 176, 208, 245, 259, 287,
+        307, 327, 345, 354, 363, 371, 392, 407, 424, 434,
+        448, 461, 476, 486, 500, 510, 524, 536, 551, 561,
+        570, 576, 580, 594, 602, 610, 617, 627, 634, 646,
+        658, 667, 676, 685, 690, 696, 703, 709, 715, 720,
+        724, 728, 731, 735, 739, 744, 749, 756, 761, 765,
+        769, 772, 774, 776, 779, 782, 786, 789, 793, 796,
+        799, 802, 805, 807, 810, 812, 815, 818, 819, 821,
+        823, 824, 825, 827, 828, 830, 831, 832, 833, 834,
+        835, 836, 837, 837, 838, 838, 839, 839, 840, 841,
+        842, 842, 843, 843, 843, 844, 844, 845, 845, 845,
+        846, 846, 846, 847
+    )
+
+    /**
+     * Exact 114 Surah start pages in the 604-page Madani/Uthmani Mushaf (sourced from quran.db).
+     */
+    private val UTHMANI_SURAH_START_PAGES = intArrayOf(
+        1, 2, 50, 77, 106, 128, 151, 177, 187, 208,
+        221, 235, 249, 255, 262, 267, 282, 293, 305, 312,
+        322, 332, 342, 350, 359, 367, 377, 385, 396, 404,
+        411, 415, 418, 428, 434, 440, 446, 453, 458, 467,
+        477, 483, 489, 496, 499, 502, 507, 511, 515, 518,
+        520, 523, 526, 528, 531, 534, 537, 542, 545, 549,
+        551, 553, 554, 556, 558, 560, 562, 564, 566, 568,
+        570, 572, 574, 575, 577, 578, 580, 582, 583, 585,
+        586, 587, 587, 589, 590, 591, 591, 592, 593, 594,
+        595, 595, 596, 596, 597, 597, 598, 598, 599, 599,
+        600, 600, 601, 601, 601, 602, 602, 602, 603, 603,
+        603, 604, 604, 604
     )
 
     private val UTHMANI_JUZ_START_PAGES = intArrayOf(
@@ -72,7 +92,10 @@ object IndoPakPageCatalog {
     fun totalPagesFor(script: ArabicScript): Int =
         if (script == ArabicScript.INDOPAK) TOTAL_PAGES else UTHMANI_TOTAL_PAGES
 
-    /** Printed Indo-Pak Mushaf omits preface page 1, so authentic pages are numbered 2..848. */
+    /**
+     * Indo-Pak 13-line Mushaf printed page numbers run 2..848 across the 847 authentic Qur'an pages
+     * (internal PDF index 1..847 + offset 1 = exact printed number at top of every page).
+     */
     const val INDOPAK_DISPLAY_OFFSET = 1
 
     fun displayOffsetFor(script: ArabicScript): Int =
@@ -101,6 +124,9 @@ object IndoPakPageCatalog {
 
     fun surahStartPage(surahId: Int): Int =
         SURAH_START_PAGES[(surahId.coerceIn(1, 114) - 1)]
+
+    fun uthmaniSurahStartPage(surahId: Int): Int =
+        UTHMANI_SURAH_START_PAGES[(surahId.coerceIn(1, 114) - 1)]
 
     fun juzForPage(globalPage: Int): Int {
         val clamped = globalPage.coerceIn(MIN_PAGE, TOTAL_PAGES)
@@ -134,6 +160,7 @@ object IndoPakPageCatalog {
 
     /**
      * Maps a 1..604 Madani/Uthmani page number to the corresponding page in the 1..847 Indo-Pak 13-line Mushaf.
+     * Uses exact verified Surah and Juz anchor points so Surah openings never drift forward or backward.
      */
     fun uthmaniToIndoPakPage(
         uthmaniPage: Int,
@@ -141,6 +168,17 @@ object IndoPakPageCatalog {
         juzHint: Int? = null
     ): Int {
         val safeUthmani = uthmaniPage.coerceIn(1, UTHMANI_TOTAL_PAGES)
+        if (safeUthmani <= 1) return 1
+
+        // Exact Surah start match takes precedence so entering any Surah (including Surah 15 at Juz 13/14 border)
+        // lands on the exact page containing its ornamental Surah banner and opening ayah.
+        if (surahIdHint in 1..114) {
+            val idx = surahIdHint!! - 1
+            if (safeUthmani == UTHMANI_SURAH_START_PAGES[idx]) {
+                return SURAH_START_PAGES[idx]
+            }
+        }
+
         val juz = juzHint?.takeIf { it in 1..30 } ?: run {
             var found = 1
             for (i in 29 downTo 0) {
@@ -157,30 +195,67 @@ object IndoPakPageCatalog {
         val iEnd = iStart + JUZ_PAGE_COUNTS[juz - 1] - 1
 
         if (safeUthmani == uStart && juz > 1) return iStart
-        if (surahIdHint in 1..114) {
-            val sStart = surahStartPage(surahIdHint!!)
-            if (safeUthmani <= 1) return 1
-            if (sStart in iStart..iEnd && safeUthmani == UTHMANI_JUZ_START_PAGES.getOrNull(juz - 1)) {
-                return maxOf(iStart, sStart)
+
+        // Piecewise interpolation bounded by the nearest verified Surah anchors inside this Juz.
+        var lowU = uStart
+        var lowI = iStart
+        var highU = uEnd
+        var highI = iEnd
+        for (i in 0 until 114) {
+            val su = UTHMANI_SURAH_START_PAGES[i]
+            val si = SURAH_START_PAGES[i]
+            if (si !in iStart..iEnd) continue
+            if (su == safeUthmani && (surahIdHint == null || surahIdHint == i + 1)) {
+                return si
+            }
+            if (su < safeUthmani && su >= lowU) {
+                lowU = su
+                lowI = si
+            } else if (su > safeUthmani && su <= highU) {
+                highU = su
+                highI = si
             }
         }
 
-        val uSpan = (uEnd - uStart).coerceAtLeast(1)
-        val fraction = ((safeUthmani - uStart).toDouble() / uSpan.toDouble()).coerceIn(0.0, 1.0)
-        val mapped = iStart + (fraction * (iEnd - iStart)).roundToInt()
+        val uSpan = (highU - lowU).coerceAtLeast(1)
+        val fraction = ((safeUthmani - lowU).toDouble() / uSpan.toDouble()).coerceIn(0.0, 1.0)
+        val mapped = lowI + (fraction * (highI - lowI)).roundToInt()
         return mapped.coerceIn(MIN_PAGE, TOTAL_PAGES)
     }
 
     /**
      * Maps a 1..847 Indo-Pak 13-line page number back to the nearest equivalent 1..604 Madani/Uthmani page.
+     * Uses exact verified Surah and Juz anchors in reverse for tight round-trip alignment.
      */
     fun indoPakToUthmaniPage(indoPakPage: Int): Int {
-        val loc = locationForGlobalPage(indoPakPage)
+        val clamped = indoPakPage.coerceIn(MIN_PAGE, TOTAL_PAGES)
+        val loc = locationForGlobalPage(clamped)
         val uStart = UTHMANI_JUZ_START_PAGES[loc.juz - 1]
         val uEnd = if (loc.juz < 30) UTHMANI_JUZ_START_PAGES[loc.juz] - 1 else UTHMANI_TOTAL_PAGES
-        val iSpan = (loc.juzPageCount - 1).coerceAtLeast(1)
-        val fraction = (loc.pageIndexInJuz.toDouble() / iSpan.toDouble()).coerceIn(0.0, 1.0)
-        val mapped = uStart + (fraction * (uEnd - uStart)).roundToInt()
+        val iStart = JUZ_START_PAGES[loc.juz - 1]
+        val iEnd = iStart + loc.juzPageCount - 1
+
+        var lowI = iStart
+        var lowU = uStart
+        var highI = iEnd
+        var highU = uEnd
+        for (i in 0 until 114) {
+            val si = SURAH_START_PAGES[i]
+            val su = UTHMANI_SURAH_START_PAGES[i]
+            if (si !in iStart..iEnd) continue
+            if (si == clamped) return su
+            if (si < clamped && si >= lowI) {
+                lowI = si
+                lowU = su
+            } else if (si > clamped && si <= highI) {
+                highI = si
+                highU = su
+            }
+        }
+
+        val iSpan = (highI - lowI).coerceAtLeast(1)
+        val fraction = ((clamped - lowI).toDouble() / iSpan.toDouble()).coerceIn(0.0, 1.0)
+        val mapped = lowU + (fraction * (highU - lowU)).roundToInt()
         return mapped.coerceIn(1, UTHMANI_TOTAL_PAGES)
     }
 }

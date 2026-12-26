@@ -2,6 +2,7 @@ package com.example.data.quran
 
 import android.content.Context
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.example.data.prefs.ArabicScript
 import com.example.data.user.UserDatabase
 import com.example.domain.model.Reciter
 import com.example.domain.model.TranslationPack
@@ -227,8 +228,17 @@ class QuranRepository(
         val usedSmartFallback: Boolean
     )
 
-    suspend fun analyzeSearchQuery(query: String, maxPage: Int = 604): QueryAnalysis = withContext(Dispatchers.IO) {
-        QuranSearchEngine.analyze(query, getAllSurahs(), maxPage)
+    suspend fun analyzeSearchQuery(
+        query: String,
+        maxPage: Int = 604,
+        script: ArabicScript = ArabicScript.UTHMANI
+    ): QueryAnalysis = withContext(Dispatchers.IO) {
+        val minPage = IndoPakPageCatalog.minDisplayPageFor(script)
+        val effectiveMax = if (script == ArabicScript.INDOPAK) IndoPakPageCatalog.maxDisplayPageFor(script) else maxPage
+        val surahPageProvider: ((Int) -> Int)? = if (script == ArabicScript.INDOPAK) {
+            { sId -> IndoPakPageCatalog.displayPageNumber(IndoPakPageCatalog.surahStartPage(sId), script) }
+        } else null
+        QuranSearchEngine.analyze(query, getAllSurahs(), effectiveMax, minPage, surahPageProvider)
     }
 
     suspend fun findPageStartHit(page: Int, translationId: String): SearchHit? = withContext(Dispatchers.IO) {
@@ -248,13 +258,19 @@ class QuranRepository(
         translationId: String,
         limit: Int,
         offset: Int,
-        maxPage: Int = 604
+        maxPage: Int = 604,
+        script: ArabicScript = ArabicScript.UTHMANI
     ): SmartSearchResult = withContext(Dispatchers.IO) {
         val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
         val surahs = getAllSurahs()
-        val analysis = QuranSearchEngine.analyze(query, surahs, maxPage)
+        val minPage = IndoPakPageCatalog.minDisplayPageFor(script)
+        val effectiveMax = if (script == ArabicScript.INDOPAK) IndoPakPageCatalog.maxDisplayPageFor(script) else maxPage
+        val surahPageProvider: ((Int) -> Int)? = if (script == ArabicScript.INDOPAK) {
+            { sId -> IndoPakPageCatalog.displayPageNumber(IndoPakPageCatalog.surahStartPage(sId), script) }
+        } else null
+        val analysis = QuranSearchEngine.analyze(query, surahs, effectiveMax, minPage, surahPageProvider)
 
-        val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
+        val directHits = if (offset == 0) collectDirectIntentHits(analysis, script) else emptyList()
 
         val ftsHits = if (analysis.hasArabicScript) {
             runArabicFts(query, limit, offset)
@@ -274,12 +290,18 @@ class QuranRepository(
         translationId: String,
         limit: Int,
         offset: Int,
-        maxPage: Int = 604
+        maxPage: Int = 604,
+        script: ArabicScript = ArabicScript.UTHMANI
     ): SmartSearchResult = withContext(Dispatchers.IO) {
         val effectiveTrans = if (translationId == "none") "en.sahih" else translationId
         val surahs = getAllSurahs()
-        val analysis = QuranSearchEngine.analyze(query, surahs, maxPage)
-        val directHits = if (offset == 0) collectDirectIntentHits(analysis) else emptyList()
+        val minPage = IndoPakPageCatalog.minDisplayPageFor(script)
+        val effectiveMax = if (script == ArabicScript.INDOPAK) IndoPakPageCatalog.maxDisplayPageFor(script) else maxPage
+        val surahPageProvider: ((Int) -> Int)? = if (script == ArabicScript.INDOPAK) {
+            { sId -> IndoPakPageCatalog.displayPageNumber(IndoPakPageCatalog.surahStartPage(sId), script) }
+        } else null
+        val analysis = QuranSearchEngine.analyze(query, surahs, effectiveMax, minPage, surahPageProvider)
+        val directHits = if (offset == 0) collectDirectIntentHits(analysis, script) else emptyList()
         val textHits = queryTranslationHits(
             trimmed = analysis.normalizedRaw,
             analysis = analysis,
@@ -304,7 +326,10 @@ class QuranRepository(
     suspend fun searchTranslation(query: String, translationId: String, limit: Int, offset: Int): List<SearchHit> =
         smartSearchTranslation(query, translationId, limit, offset).hits
 
-    private suspend fun collectDirectIntentHits(analysis: QueryAnalysis): List<SearchHit> {
+    private suspend fun collectDirectIntentHits(
+        analysis: QueryAnalysis,
+        script: ArabicScript = ArabicScript.UTHMANI
+    ): List<SearchHit> {
         val hits = mutableListOf<SearchHit>()
         analysis.reference?.let { (s, a) ->
             val endA = (analysis.referenceRangeEnd ?: a).coerceIn(a, (a + 10).coerceAtMost(286))
@@ -313,7 +338,14 @@ class QuranRepository(
             }
         }
         analysis.pageJump?.let { pg ->
-            val lookupPage = if (pg > 604) IndoPakPageCatalog.indoPakToUthmaniPage(pg) else pg
+            val lookupPage = if (script == ArabicScript.INDOPAK) {
+                val internalPage = IndoPakPageCatalog.internalPageFromDisplay(pg, script)
+                IndoPakPageCatalog.indoPakToUthmaniPage(internalPage)
+            } else if (pg > 604) {
+                IndoPakPageCatalog.indoPakToUthmaniPage(pg)
+            } else {
+                pg
+            }
             db.searchDao().findFirstOnPage(lookupPage, "en.sahih")?.let { hits.add(it) }
         }
         analysis.juzJump?.let { juz ->

@@ -212,7 +212,11 @@ fun BookmarksScreen(
                                 surahName = surah?.nameTransliteration ?: "Surah ${bm.surahId}",
                                 ayahText = bm.ayahGlobalIndex?.let { ayahTexts[it] },
                                 onClick = {
-                                    onOpenReader(bm.surahId, bm.ayahNumber ?: 1, bm.page)
+                                    if (bm.ayahNumber == null) {
+                                        onOpenReader(-1, 1, bm.page)
+                                    } else {
+                                        onOpenReader(bm.surahId, bm.ayahNumber, bm.page)
+                                    }
                                 }
                             )
                         }
@@ -232,13 +236,15 @@ private fun BookmarkRowCard(
     onClick: () -> Unit
 ) {
     val colors = LocalQuranColors.current
+    val activeScript = com.example.ui.theme.LocalArabicScript.current
     val dateStr = remember(bookmark.createdAt) {
         DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(bookmark.createdAt))
     }
+    val dispPage = com.example.data.quran.IndoPakPageCatalog.displayPageNumber(bookmark.page, activeScript)
     val refTitle = if (bookmark.ayahNumber != null) {
         "$surahName ${bookmark.surahId}:${bookmark.ayahNumber}"
     } else {
-        "$surahName • Page ${bookmark.page}"
+        "$surahName • Page $dispPage"
     }
 
     QuranCard(

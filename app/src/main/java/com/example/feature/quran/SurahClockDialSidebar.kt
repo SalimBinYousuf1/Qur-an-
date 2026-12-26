@@ -297,7 +297,6 @@ fun SurahClockDialSidebar(
 
     val activeIdx = rawDialIndex.roundToInt().coerceIn(0, maxIdx)
     val activeNumber = 1 + activeIdx
-    val activeSurahName = surahNames.getOrNull(activeIdx).orEmpty()
 
     // Track ALWAYS glides cleanly to the exact integer tick mark so the red needle
     // sits dead-center on the displayed number (e.g., exactly on the 20 mark when showing 20)
@@ -328,15 +327,8 @@ fun SurahClockDialSidebar(
         label = "surah_dial_rail_alpha"
     )
 
-    val readoutText = remember(activeNumber, totalCount, isArabicUi) {
-        buildAnnotatedString {
-            withStyle(SpanStyle(color = DialReadoutRed, fontWeight = FontWeight.Bold)) {
-                append(formatNumber(activeNumber, isArabicUi))
-            }
-            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.72f), fontWeight = FontWeight.Medium)) {
-                append(" / ${formatNumber(totalCount, isArabicUi)}")
-            }
-        }
+    val readoutNumberText = remember(activeNumber, isArabicUi) {
+        formatNumber(activeNumber, isArabicUi)
     }
 
     Box(
@@ -347,7 +339,7 @@ fun SurahClockDialSidebar(
             },
         contentAlignment = Alignment.CenterEnd
     ) {
-        // Floating dark readout pill positioned dead-center beside the red needle
+        // Floating dark readout pill showing only the current number (1–114) beside the red needle
         if (readoutAlpha > 0.01f) {
             Row(
                 modifier = Modifier
@@ -368,40 +360,18 @@ fun SurahClockDialSidebar(
                     border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
                     shadowElevation = 8.dp
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = readoutText,
-                            style = TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
-                            ),
-                            maxLines = 1
-                        )
-                        if (activeSurahName.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 7.dp)
-                                    .size(3.dp)
-                                    .background(Color.White.copy(alpha = 0.35f), CircleShape)
-                            )
-                            Text(
-                                text = activeSurahName,
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    Text(
+                        text = readoutNumberText,
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                            color = DialReadoutRed,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
                 }
                 // Crisp subtle connector tick pointing toward the red needle
                 Box(

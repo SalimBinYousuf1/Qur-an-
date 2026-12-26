@@ -1,5 +1,9 @@
 package com.example.feature.home
 
+import android.Manifest
+import android.text.format.DateFormat as AndroidDateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
@@ -57,11 +62,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -88,6 +97,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -102,8 +112,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -119,8 +132,15 @@ import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.data.user.ProgressEntity
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.domain.usecase.AsrMethod
+import com.example.domain.usecase.CalculationMethod
+import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.VerseOfTheDay
 import com.example.feature.hadith.hadithBookCoverRes
+import com.example.feature.qibla.CityPickerDialog
+import com.example.feature.qibla.PrayerTimesCard
+import java.time.LocalDate
+import java.time.LocalTime
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.FormationIconKind
 import com.example.ui.components.FormationMotionIcon
@@ -227,7 +247,7 @@ fun HomeScreen(
     onOpenQuranTab: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenBookmarks: () -> Unit,
-    onOpenNotes: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onOpenHadith: (bookId: String?, hadithNumber: Int?) -> Unit = { _, _ -> },
     onOpenMore: () -> Unit,
     onScrollStateChanged: (Boolean) -> Unit = {},
@@ -237,6 +257,8 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val audioState by container.audioController.state.collectAsStateWithLifecycle()
     val colors = LocalQuranColors.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isArabic = state.settings.language == "ar"
     val systemDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -246,6 +268,91 @@ fun HomeScreen(
     val surahListState = rememberLazyListState()
 
     var showOpenTooltip by remember { mutableStateOf(false) }
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var showCityPicker by remember { mutableStateOf(false) }
+    var showSurahSearch by remember { mutableStateOf(false) }
+    var surahSearchQuery by remember { mutableStateOf("") }
+    val filteredSurahs by remember(state.surahs, surahSearchQuery) {
+        derivedStateOf {
+            val q = surahSearchQuery.trim()
+            if (q.isEmpty()) {
+                state.surahs
+            } else {
+                val lower = q.lowercase()
+                state.surahs.filter { s ->
+                    s.id.toString() == q ||
+                        s.id.toString().startsWith(q) ||
+                        s.nameTransliteration.lowercase().contains(lower) ||
+                        s.nameEnglish.lowercase().contains(lower) ||
+                        s.nameArabic.contains(q)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                today = LocalDate.now()
+                nowTime = LocalTime.now()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            today = LocalDate.now()
+            nowTime = LocalTime.now()
+        }
+    }
+
+    val homeLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            scope.launch {
+                val coords = container.locationSource.getCurrentCoordinates()
+                if (coords != null) {
+                    val nearest = container.quranRepository.findNearestCity(coords.latitude, coords.longitude)
+                    val label = nearest?.let { "Near ${it.name}" } ?: "Current Location"
+                    container.preferences.setCity(
+                        cityId = -1,
+                        cityName = label,
+                        lat = coords.latitude,
+                        lon = coords.longitude,
+                        timezone = coords.timezoneId,
+                        usingDeviceLocation = true
+                    )
+                }
+            }
+        }
+    }
+
+    val prayerTimes = remember(
+        today,
+        state.settings.selectedLat,
+        state.settings.selectedLon,
+        state.settings.selectedTimezone,
+        state.settings.calculationMethod,
+        state.settings.asrMethod
+    ) {
+        PrayerTimesCalculator.calculate(
+            date = today,
+            latitude = state.settings.selectedLat,
+            longitude = state.settings.selectedLon,
+            timezoneId = state.settings.selectedTimezone,
+            method = CalculationMethod.fromId(state.settings.calculationMethod),
+            asrMethod = AsrMethod.fromId(state.settings.asrMethod)
+        )
+    }
+    val nextPrayer = remember(prayerTimes, nowTime) {
+        PrayerTimesCalculator.currentOrNextPrayer(prayerTimes, nowTime)
+    }
+    val use24Hour = remember(context) { AndroidDateFormat.is24HourFormat(context) }
 
     // Automatic 12-hour rotation for Hadith reflection
     var reflectionBucket by remember { mutableLongStateOf(VerseOfTheDay.bucketFor12Hours()) }
@@ -500,10 +607,10 @@ fun HomeScreen(
                             .then(
                                 if (isNeu) {
                                     Modifier.neumorphicExtruded(
-                                        cornerRadius = 24.dp,
+                                        cornerRadius = 20.dp,
                                         isDark = colors.isDark,
-                                        offset = 5.dp,
-                                        blurRadius = 9.dp
+                                        offset = 4.dp,
+                                        blurRadius = 7.dp
                                     )
                                 } else {
                                     Modifier
@@ -513,13 +620,13 @@ fun HomeScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 94.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .heightIn(min = 74.dp)
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable {
                                     onOpenReader(savedSurah?.id ?: 1, 1, savedPage)
                                 }
                                 .testTag("continue_reading_card"),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = colors.surface,
                             contentColor = colors.textPrimary,
                             border = cardBorder,
@@ -536,7 +643,7 @@ fun HomeScreen(
                                             else -> Modifier
                                         }
                                     )
-                                    .padding(14.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val calligraphySurahName = remember(savedSurah?.nameArabic, activeScript) {
@@ -544,29 +651,29 @@ fun HomeScreen(
                                     ArabicDiacriticsHelper.formatForScript(raw, activeScript)
                                 }
                                 val calligraphyFontSize = when {
-                                    calligraphySurahName.length >= 12 -> 19.sp
-                                    calligraphySurahName.length >= 8 -> 21.sp
-                                    else -> 24.sp
+                                    calligraphySurahName.length >= 12 -> 16.sp
+                                    calligraphySurahName.length >= 8 -> 18.sp
+                                    else -> 20.sp
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
                                     border = BorderStroke(0.9.dp, colors.primary.copy(alpha = if (colors.isDark) 0.34f else 0.24f)),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
                                     modifier = Modifier
-                                        .widthIn(min = 78.dp, max = 112.dp)
-                                        .height(60.dp)
+                                        .widthIn(min = 66.dp, max = 94.dp)
+                                        .height(48.dp)
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = calligraphySurahName,
                                             style = QuranTypographyTokens.calligraphy(activeScript).copy(
                                                 fontSize = calligraphyFontSize,
-                                                lineHeight = (calligraphyFontSize.value * 1.45f).sp
+                                                lineHeight = (calligraphyFontSize.value * 1.4f).sp
                                             ),
                                             color = colors.primary,
                                             maxLines = 1,
@@ -576,7 +683,7 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(14.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = if (hasProgress) surahTitle else stringResource(R.string.start_reading),
@@ -635,18 +742,19 @@ fun HomeScreen(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(QuranDimens.PlayButtonSize)
+                                        .size(48.dp)
                                         .then(
                                             if (playEnabled && colors.isNeumorphic) {
-                                                Modifier.quranOuterShadow(cornerRadius = 28.dp, isDark = false, alpha = 0.12f)
+                                                Modifier.quranOuterShadow(cornerRadius = 24.dp, isDark = false, alpha = 0.12f)
                                             } else {
                                                 Modifier
                                             }
-                                        )
+                                        ),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Surface(
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .size(44.dp)
                                             .clip(CircleShape)
                                             .combinedClickable(
                                                 enabled = playEnabled,
@@ -681,7 +789,7 @@ fun HomeScreen(
                                                 imageVector = if (isAudioPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                                 contentDescription = cd,
                                                 tint = if (playEnabled) Color.White else colors.textTertiary,
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(23.dp)
                                             )
                                         }
                                     }
@@ -775,19 +883,42 @@ fun HomeScreen(
                             )
                             QuickAccessTile(
                                 tileIndex = 3,
-                                kind = FormationIconKind.NOTES,
-                                label = stringResource(R.string.tile_notes),
-                                onClick = onOpenNotes,
+                                kind = FormationIconKind.DOWNLOADS,
+                                label = stringResource(R.string.tile_downloads),
+                                onClick = onOpenDownloads,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("tile_notes")
+                                    .testTag("tile_downloads")
                             )
                         }
                     }
                 }
             }
 
-            // 12-Hour Auto-Rotating Hadith Reflection (Ayah of the Day card removed as requested)
+            // Prayer Times Card (placed above Hadith of the Day)
+            item(key = "prayer_times") {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PrayerTimesCard(
+                        today = today,
+                        prayerTimes = prayerTimes,
+                        nextPrayer = nextPrayer,
+                        cityName = state.settings.selectedCityName,
+                        use24Hour = use24Hour,
+                        isArabic = isArabic,
+                        onOpenCityPicker = { showCityPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 1040.dp)
+                            .padding(horizontal = horizontalPad)
+                            .padding(top = 18.dp)
+                    )
+                }
+            }
+
+            // 12-Hour Auto-Rotating Hadith Reflection
             if (reflectionHadith != null) {
                 item(key = "daily_reflections") {
                     val activeScript = LocalArabicScript.current
@@ -869,7 +1000,7 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 10.dp),
+                                .padding(bottom = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -879,20 +1010,89 @@ fun HomeScreen(
                                 color = colors.textPrimary
                             )
                             Surface(
+                                onClick = {
+                                    if (showSurahSearch) {
+                                        surahSearchQuery = ""
+                                    }
+                                    showSurahSearch = !showSurahSearch
+                                },
                                 shape = RoundedCornerShape(50),
-                                color = colors.primarySoft,
-                                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = 0.22f))
+                                color = if (showSurahSearch) colors.primary else colors.primarySoft,
+                                border = BorderStroke(0.9.dp, colors.primary.copy(alpha = if (showSurahSearch) 0.9f else 0.30f)),
+                                modifier = Modifier.testTag("home_surah_search_button")
                             ) {
-                                Text(
-                                    text = "${state.surahs.size}",
-                                    style = QuranTypographyTokens.Caption.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = colors.primary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showSurahSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                                        contentDescription = if (showSurahSearch) "Close Surah search" else "Search Surahs",
+                                        tint = if (showSurahSearch) Color.White else colors.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (showSurahSearch) "Close" else "Search",
+                                        style = QuranTypographyTokens.Caption.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (showSurahSearch) Color.White else colors.primary
+                                    )
+                                }
                             }
+                        }
+
+                        AnimatedVisibility(visible = showSurahSearch) {
+                            OutlinedTextField(
+                                value = surahSearchQuery,
+                                onValueChange = { surahSearchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Search by name or number (e.g. Yaseen, 36)...",
+                                        style = QuranTypographyTokens.Caption,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (surahSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { surahSearchQuery = "" }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = "Clear search",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.primary,
+                                    unfocusedBorderColor = colors.divider,
+                                    focusedContainerColor = colors.surface,
+                                    unfocusedContainerColor = colors.surface,
+                                    focusedTextColor = colors.textPrimary,
+                                    unfocusedTextColor = colors.textPrimary,
+                                    cursorColor = colors.primary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                                    .testTag("home_surah_search_input")
+                            )
                         }
 
                         QuranCard(
@@ -903,64 +1103,79 @@ fun HomeScreen(
                             shape = RoundedCornerShape(24.dp),
                             shadowElevation = 4.dp
                         ) {
-                            LazyColumn(
-                                state = surahListState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .nestedScroll(surahNestedScrollConnection)
-                                    .testTag("home_surah_inner_list"),
-                                contentPadding = PaddingValues(vertical = 6.dp)
-                            ) {
-                                if (columnCount > 1) {
-                                    val rows = state.surahs.chunked(columnCount)
-                                    itemsIndexed(rows, key = { idx, _ -> "grid_row_$idx" }) { rIdx, rowItems ->
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                rowItems.forEach { surah ->
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        SurahRow(
-                                                            surah = surah,
-                                                            isArabicUi = isArabic,
-                                                            onClick = { onOpenReader(surah.id, 1, surah.startPage) },
-                                                            startPadding = 10.dp,
-                                                            endPadding = 14.dp,
-                                                            modifier = Modifier.testTag("surah_row_${surah.id}")
-                                                        )
+                            if (filteredSurahs.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "No surah matches \"$surahSearchQuery\"",
+                                        style = QuranTypographyTokens.Body,
+                                        color = colors.textSecondary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(20.dp)
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    state = surahListState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .nestedScroll(surahNestedScrollConnection)
+                                        .testTag("home_surah_inner_list"),
+                                    contentPadding = PaddingValues(vertical = 6.dp)
+                                ) {
+                                    if (columnCount > 1) {
+                                        val rows = filteredSurahs.chunked(columnCount)
+                                        itemsIndexed(rows, key = { idx, _ -> "grid_row_$idx" }) { rIdx, rowItems ->
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    rowItems.forEach { surah ->
+                                                        Box(modifier = Modifier.weight(1f)) {
+                                                            SurahRow(
+                                                                surah = surah,
+                                                                isArabicUi = isArabic,
+                                                                onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                                                                startPadding = 10.dp,
+                                                                endPadding = 14.dp,
+                                                                modifier = Modifier.testTag("surah_row_${surah.id}")
+                                                            )
+                                                        }
+                                                    }
+                                                    repeat(columnCount - rowItems.size) {
+                                                        Spacer(modifier = Modifier.weight(1f))
                                                     }
                                                 }
-                                                repeat(columnCount - rowItems.size) {
-                                                    Spacer(modifier = Modifier.weight(1f))
+                                                if (rIdx < rows.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                                        color = colors.divider
+                                                    )
                                                 }
                                             }
-                                            if (rIdx < rows.lastIndex) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = colors.divider
-                                                )
-                                            }
                                         }
-                                    }
-                                } else {
-                                    itemsIndexed(state.surahs, key = { _, item -> item.id }) { idx, surah ->
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            SurahRow(
-                                                surah = surah,
-                                                isArabicUi = isArabic,
-                                                onClick = { onOpenReader(surah.id, 1, surah.startPage) },
-                                                startPadding = 10.dp,
-                                                endPadding = 14.dp,
-                                                modifier = Modifier.testTag("surah_row_${surah.id}")
-                                            )
-                                            if (idx < state.surahs.lastIndex) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(start = 62.dp, end = 14.dp),
-                                                    color = colors.divider
+                                    } else {
+                                        itemsIndexed(filteredSurahs, key = { _, item -> item.id }) { idx, surah ->
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                SurahRow(
+                                                    surah = surah,
+                                                    isArabicUi = isArabic,
+                                                    onClick = { onOpenReader(surah.id, 1, surah.startPage) },
+                                                    startPadding = 10.dp,
+                                                    endPadding = 14.dp,
+                                                    modifier = Modifier.testTag("surah_row_${surah.id}")
                                                 )
+                                                if (idx < filteredSurahs.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(start = 62.dp, end = 14.dp),
+                                                        color = colors.divider
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -971,6 +1186,32 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showCityPicker) {
+        CityPickerDialog(
+            quranRepository = container.quranRepository,
+            onUseDeviceLocation = {
+                showCityPicker = false
+                runCatching {
+                    homeLocationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            },
+            onSelectCity = { city ->
+                scope.launch {
+                    container.preferences.setCity(
+                        cityId = city.id,
+                        cityName = city.name,
+                        lat = city.latitude,
+                        lon = city.longitude,
+                        timezone = city.timezone,
+                        usingDeviceLocation = false
+                    )
+                }
+                showCityPicker = false
+            },
+            onDismiss = { showCityPicker = false }
+        )
     }
 }
 
@@ -1007,20 +1248,20 @@ private fun QuickAccessTile(
     }
     BoxWithConstraints(
         modifier = modifier
-            .heightIn(min = 90.dp)
+            .heightIn(min = 72.dp)
             .graphicsLayer {
                 val breathScale = (0.985f + 0.015f * frameLift) * pressScale
                 scaleX = breathScale
                 scaleY = breathScale
-                translationY = -frameLift * with(density) { 1.5.dp.toPx() }
+                translationY = -frameLift * with(density) { 1.2.dp.toPx() }
             }
             .then(
                 if (isNeu) {
                     Modifier.neumorphicExtruded(
-                        cornerRadius = 22.dp,
+                        cornerRadius = 18.dp,
                         isDark = colors.isDark,
-                        offset = 4.dp,
-                        blurRadius = 7.dp,
+                        offset = 3.dp,
+                        blurRadius = 6.dp,
                         strength = if (pressed) 0f else 1f
                     )
                 } else {
@@ -1029,16 +1270,16 @@ private fun QuickAccessTile(
             )
     ) {
         val isCompactTile = maxWidth < 80.dp
-        val iconFrameSize = if (isCompactTile) 42.dp else 50.dp
-        val labelFontSize = if (isCompactTile) 10.5.sp else 11.5.sp
+        val iconFrameSize = if (isCompactTile) 34.dp else 40.dp
+        val labelFontSize = if (isCompactTile) 10.sp else 10.5.sp
 
         Surface(
             onClick = onClick,
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 90.dp),
-            shape = RoundedCornerShape(22.dp),
+                .heightIn(min = 72.dp),
+            shape = RoundedCornerShape(18.dp),
             color = colors.surface,
             contentColor = colors.textPrimary,
             border = tileBorder,
@@ -1059,10 +1300,10 @@ private fun QuickAccessTile(
                     .then(
                         if (pressed && isNeu) {
                             Modifier.neumorphicInset(
-                                cornerRadius = 22.dp,
+                                cornerRadius = 18.dp,
                                 isDark = colors.isDark,
-                                offset = 3.dp,
-                                blurRadius = 5.5.dp
+                                offset = 2.5.dp,
+                                blurRadius = 5.dp
                             )
                         } else {
                             Modifier
@@ -1072,7 +1313,7 @@ private fun QuickAccessTile(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 10.dp),
+                        .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1087,7 +1328,7 @@ private fun QuickAccessTile(
                             semanticsContentDescription = label
                         }
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = label,
                         style = QuranTypographyTokens.Caption.copy(

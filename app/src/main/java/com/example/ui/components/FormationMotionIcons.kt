@@ -43,6 +43,7 @@ enum class FormationIconKind {
     LISTEN,
     BOOKMARKS,
     NOTES,
+    DOWNLOADS,
     SEARCH,
     SETTINGS,
     INFO
@@ -329,6 +330,7 @@ fun FormationMotionIcon(
         cycleT,
         restAngle = when (kind) {
             FormationIconKind.NOTES -> -10f
+            FormationIconKind.DOWNLOADS -> 7f
             FormationIconKind.READ_QURAN -> -6f
             FormationIconKind.BOOKMARKS -> -9f
             FormationIconKind.LISTEN -> 8f
@@ -341,6 +343,7 @@ fun FormationMotionIcon(
         cycleT,
         restAngle = when (kind) {
             FormationIconKind.NOTES -> 7f
+            FormationIconKind.DOWNLOADS -> 8f
             FormationIconKind.READ_QURAN -> 10f
             else -> 6f
         }
@@ -404,6 +407,7 @@ fun FormationMotionIcon(
                 FormationIconKind.LISTEN -> drawListen3D(cycleT, inkColor, accentColor)
                 FormationIconKind.BOOKMARKS -> drawBookmarks3D(cycleT, inkColor, accentColor)
                 FormationIconKind.NOTES -> drawNotes3D(cycleT, inkColor, accentColor)
+                FormationIconKind.DOWNLOADS -> drawDownloads3D(cycleT, inkColor, accentColor)
                 FormationIconKind.SEARCH -> drawSearch3D(cycleT, inkColor, accentColor)
                 FormationIconKind.SETTINGS -> drawSettings3D(cycleT, inkColor, accentColor)
                 FormationIconKind.INFO -> drawInfo3D(cycleT, inkColor, accentColor)
@@ -1356,3 +1360,84 @@ private fun DrawScope.drawInfo3D(
         }
     }
 }
+
+/**
+ * DOWNLOADS: Sculpted 3D rounded tray/dock base with a glossy floating download arrow
+ * arriving with damped spring bounce and subtle studio shadow.
+ */
+private fun DrawScope.drawDownloads3D(
+    t: Float,
+    ink: Color,
+    accent: Color
+) {
+    val liftY = -4.0f * FormationMotionMath.twoBeatLift(t)
+    val arrowDrop = FormationMotionMath.springSettle(
+        ((t - 0.10f) / 0.34f).coerceIn(0f, 1f),
+        damping = 4.9f,
+        freq = 10.2f
+    )
+    val arrowOffsetY = (-14f * (1f - arrowDrop)) + (2.4f * FormationMotionMath.twoBeatLift(t))
+
+    drawGroundContactShadow(cx = 64f, cy = 99f, rx = 38f, ry = 8.4f, alpha = 0.32f)
+
+    withTransform({ translate(top = liftY) }) {
+        // Sculpted 3D tray base slab
+        drawBeveledSlab(
+            rect = Rect(left = 26f, top = 74f, right = 102f, bottom = 94f),
+            cornerRadius = 9f,
+            depthX = 3.6f,
+            depthY = 4.8f,
+            baseColor = accent
+        )
+        // Recessed tray slot groove across the top lip
+        drawRoundRect(
+            color = shadeColor(accent, 0.48f).copy(alpha = 0.44f),
+            topLeft = Offset(38f, 77f),
+            size = Size(52f, 5.5f),
+            cornerRadius = CornerRadius(3f, 3f)
+        )
+        // Left & right raised tray side posts for crisp inbox silhouette
+        drawBeveledSlab(
+            rect = Rect(left = 26f, top = 62f, right = 38f, bottom = 84f),
+            cornerRadius = 5f,
+            depthX = 2.6f,
+            depthY = 2.8f,
+            baseColor = tintColor(accent, 0.08f)
+        )
+        drawBeveledSlab(
+            rect = Rect(left = 90f, top = 62f, right = 102f, bottom = 84f),
+            cornerRadius = 5f,
+            depthX = 2.6f,
+            depthY = 2.8f,
+            baseColor = tintColor(accent, 0.08f)
+        )
+
+        // Subtle glowing downward drop shaft + chevron arrowhead
+        withTransform({ translate(top = arrowOffsetY) }) {
+            val shaftPath = Path().apply {
+                moveTo(64f, 24f)
+                lineTo(64f, 64f)
+            }
+            val headPath = Path().apply {
+                moveTo(46f, 49f)
+                lineTo(64f, 67f)
+                lineTo(82f, 49f)
+            }
+            drawGlossyEmblemStroke(
+                path = shaftPath,
+                bodyColor = shadeColor(ink, 0.30f),
+                strokeWidth = 9.2f,
+                shadowOffset = Offset(3.4f, 4.6f),
+                shadowAlpha = 0.28f
+            )
+            drawGlossyEmblemStroke(
+                path = headPath,
+                bodyColor = shadeColor(ink, 0.30f),
+                strokeWidth = 9.2f,
+                shadowOffset = Offset(3.4f, 4.6f),
+                shadowAlpha = 0.28f
+            )
+        }
+    }
+}
+

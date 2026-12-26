@@ -62,7 +62,8 @@ data class AudioPlaybackState(
     val loopEndAyah: Int? = null,
     val ayahRepeatTarget: Int = 1,
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
-    val sleepTimerRemainingSec: Int = 0
+    val sleepTimerRemainingSec: Int = 0,
+    val isSingleAyahMode: Boolean = false
 )
 
 class AudioController(
@@ -176,7 +177,13 @@ class AudioController(
                     controller.pause()
                 }
                 _state.value = _state.value.copy(isPlaying = false)
-                _messages.tryEmit("Audio could not play cleanly. Please re-download this surah.")
+                _messages.tryEmit(
+                    if (_state.value.isSingleAyahMode) {
+                        "Could not play this ayah. Check your connection and try again."
+                    } else {
+                        "Audio could not play cleanly. Please re-download this surah."
+                    }
+                )
             }
         }
         playerListener = listener
@@ -311,6 +318,10 @@ class AudioController(
                     return
                 }
             }
+            if (current.isSingleAyahMode) {
+                stopAtEndCleanly()
+                return
+            }
             if (current.repeatMode == AudioRepeatMode.SURAH) {
                 isHandlingCompletion = false
                 scheduleLoopSeek(0, delayMs = 80L)
@@ -423,7 +434,8 @@ class AudioController(
             durationMs = 0L,
             speed = speed,
             loopStartAyah = if (keepLoop) _state.value.loopStartAyah else null,
-            loopEndAyah = if (keepLoop) _state.value.loopEndAyah else null
+            loopEndAyah = if (keepLoop) _state.value.loopEndAyah else null,
+            isSingleAyahMode = false
         )
 
         ensureController { controller ->
@@ -438,6 +450,112 @@ class AudioController(
             controller.play()
         }
         return true
+    }
+
+    /**
+     * Plays a single ayah immediately without requiring the full Surah to be downloaded.
+     * Uses the local cached MP3 if present; otherwise streams that single ayah's URL right away
+     * and caches only that single ayah MP3 in the background for offline replay.
+     */
+    suspend fun playSingleAyah(
+        surahId: Int,
+        ayahNumber: Int,
+        reciterIdOverride: String? = null
+    ): Result<Unit> {
+        val settings = prefs.settings.first()
+        val reciterId = reciterIdOverride ?: settings.selectedReciterId
+        val reciter = catalogRepo.getReciter(reciterId)
+        val surah = quranRepo.getSurah(surahId)
+            ?: return Result.failure(IllegalStateException("Surah not found."))
+        val ayah = quranRepo.getAyahBySurahAndNumber(surahId, ayahNumber)
+            ?: return Result.failure(IllegalStateException("Ayah not found."))
+
+        val localFile = downloadRepo.audioAyahFile(reciterId, surahId, ayahNumber)
+        val hasValidLocal = localFile.exists() && localFile.length() >= NarrationAudioPlayer.MIN_VALID_AUDIO_BYTES
+        val uri: Uri = if (hasValidLocal) {
+            Uri.fromFile(localFile)
+        } else {
+            when (downloadRepo.checkNetworkPermission()) {
+                com.example.data.download.NetworkCheckResult.OFFLINE ->
+                    return Result.failure(IllegalStateException("Connect to the internet to play this ayah."))
+                com.example.data.download.NetworkCheckResult.WIFI_REQUIRED ->
+                    return Result.failure(IllegalStateException("Connect to Wi-Fi or allow mobile data in Settings."))
+                com.example.data.download.NetworkCheckResult.OK -> Unit
+            }
+            Uri.parse(reciter.ayahAudioUrl(surahId, ayahNumber))
+        }
+
+        // Toggle pause/stop if the same single ayah is already playing
+        val cur = _state.value
+        if (cur.isActive && cur.isSingleAyahMode &&
+            cur.surahId == surahId && cur.currentAyahNumber == ayahNumber &&
+            cur.reciterId == reciterId && cur.isPlaying
+        ) {
+            pause()
+            return Result.success(Unit)
+        }
+
+        transitionActionJob?.cancel()
+        progressJob?.cancel()
+        val token = ++playbackSessionToken
+        isHandlingCompletion = false
+        isProgrammaticSeek = false
+        currentAyahPlayCount = 0
+
+        currentSurahAyahGlobals = listOf(ayah.globalIndex)
+        currentSurahAyahNumbers = listOf(ayah.number)
+        currentSurahAyahTexts = listOf(ayah.textUthmani)
+        currentSurahPages = listOf(ayah.page)
+        lastTrackedAyahIdx = 0
+
+        val item = MediaItem.Builder()
+            .setUri(uri)
+            .setMediaId("single:${surahId}:${ayah.number}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("${surah.nameTransliteration} • Ayah ${ayah.number}")
+                    .setArtist(reciter.nameEnglish)
+                    .build()
+            )
+            .build()
+
+        val speed = settings.playbackSpeed
+        _state.value = _state.value.copy(
+            isActive = true,
+            isPlaying = true,
+            reciterId = reciter.id,
+            reciterName = reciter.displayName(settings.language == "ar"),
+            surahId = surah.id,
+            surahName = if (settings.language == "ar") ArabicDiacriticsHelper.formatForScript(surah.nameArabic, settings.arabicScript) else surah.nameTransliteration,
+            currentAyahNumber = ayah.number,
+            currentAyahGlobalIndex = ayah.globalIndex,
+            currentAyahText = ayah.textUthmani,
+            totalAyahsInSurah = surah.ayahCount,
+            currentPositionMs = 0L,
+            durationMs = 0L,
+            speed = speed,
+            loopStartAyah = null,
+            loopEndAyah = null,
+            isSingleAyahMode = true
+        )
+
+        ensureController { controller ->
+            if (token != playbackSessionToken) return@ensureController
+            controller.repeatMode = Player.REPEAT_MODE_OFF
+            isProgrammaticSeek = true
+            controller.setMediaItems(listOf(item), 0, 0L)
+            controller.setPlaybackSpeed(speed)
+            controller.prepare()
+            controller.play()
+        }
+
+        // Cache only this single ayah silently in the background so future plays work offline
+        if (!hasValidLocal) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { downloadRepo.downloadSingleAyahAudio(reciter, surahId, ayahNumber) }
+            }
+        }
+        return Result.success(Unit)
     }
 
     fun pause() {
