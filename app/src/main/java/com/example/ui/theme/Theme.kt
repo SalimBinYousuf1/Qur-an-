@@ -43,6 +43,7 @@ data class QuranExtendedColors(
     val isRainGlass: Boolean = false,
     val isDayNight: Boolean = false,
     val isClassic: Boolean = false,
+    val isPureWhite: Boolean = false,
     val isPopup: Boolean = false
 ) {
     val isAtmospheric: Boolean get() = isRainGlass || isDayNight
@@ -125,6 +126,21 @@ data class QuranExtendedColors(
             isDark = true,
             isRainGlass = false,
             isClassic = true,
+            isPopup = true
+        )
+        isPureWhite -> copy(
+            background = BackgroundPureWhite,
+            surface = SurfacePureWhite,
+            sheetSurface = BackgroundPureWhite,
+            sheetBorder = DividerPureWhite,
+            paper = PaperPureWhite,
+            primarySoft = PrimarySoftPureWhite,
+            divider = DividerPureWhite,
+            chip = ChipPureWhite,
+            isDark = false,
+            isRainGlass = false,
+            isClassic = true,
+            isPureWhite = true,
             isPopup = true
         )
         isClassic -> copy(
@@ -272,6 +288,28 @@ internal val ClassicLightExtendedColors = QuranExtendedColors(
     isDark = false,
     isRainGlass = false,
     isClassic = true,
+    isPopup = false
+)
+
+internal val PureWhiteExtendedColors = QuranExtendedColors(
+    background = BackgroundPureWhite,
+    surface = SurfacePureWhite,
+    sheetSurface = BackgroundPureWhite,
+    sheetBorder = DividerPureWhite,
+    paper = PaperPureWhite,
+    primary = PrimaryPureWhite,
+    primaryDark = PrimaryDarkPureWhite,
+    primarySoft = PrimarySoftPureWhite,
+    gold = GoldPureWhite,
+    textPrimary = TextPrimaryPureWhite,
+    textSecondary = TextSecondaryPureWhite,
+    textTertiary = TextTertiaryPureWhite,
+    divider = DividerPureWhite,
+    chip = ChipPureWhite,
+    isDark = false,
+    isRainGlass = false,
+    isClassic = true,
+    isPureWhite = true,
     isPopup = false
 )
 
@@ -456,6 +494,33 @@ internal val AppClassicLightColorScheme = lightColorScheme(
     error = ErrorRed
 )
 
+internal val AppPureWhiteColorScheme = lightColorScheme(
+    primary = PrimaryPureWhite,
+    onPrimary = Color.White,
+    primaryContainer = PrimarySoftPureWhite,
+    onPrimaryContainer = PrimaryDarkPureWhite,
+    secondary = GoldPureWhite,
+    onSecondary = Color.White,
+    background = BackgroundPureWhite,
+    onBackground = TextPrimaryPureWhite,
+    surface = SurfacePureWhite,
+    onSurface = TextPrimaryPureWhite,
+    surfaceBright = BackgroundPureWhite,
+    surfaceDim = SurfacePureWhite,
+    surfaceContainerLowest = BackgroundPureWhite,
+    surfaceContainerLow = SurfacePureWhite,
+    surfaceContainer = SurfacePureWhite,
+    surfaceContainerHigh = ChipPureWhite,
+    surfaceContainerHighest = ChipPureWhite,
+    surfaceVariant = ChipPureWhite,
+    onSurfaceVariant = TextSecondaryPureWhite,
+    surfaceTint = Color.Transparent,
+    outline = DividerPureWhite,
+    outlineVariant = DividerPureWhite,
+    scrim = ScrimColor,
+    error = ErrorRed
+)
+
 internal val AppClassicDarkColorScheme = darkColorScheme(
     primary = PrimaryClassicDark,
     onPrimary = Color.White,
@@ -557,25 +622,26 @@ val AppShapes = Shapes(
 )
 
 object QuranDimens {
-    val ScreenHorizontalPadding = 20.dp
+    val ScreenHorizontalPadding = 16.dp
     val CardRadius = 16.dp
     val SheetTopRadius = 24.dp
-    val CardGap = 10.dp
-    val TopBarHeight = 56.dp
-    val BottomTabBarHeight = 64.dp
+    val CardGap = 8.dp
+    val TopBarHeight = 52.dp
+    val BottomTabBarHeight = 62.dp
     val IconCircleSize = 44.dp
-    val PrimaryButtonHeight = 52.dp
-    val PlayButtonSize = 56.dp
-    val RowHeight = 56.dp
-    val SettingsRowHeight = 52.dp
+    val PrimaryButtonHeight = 48.dp
+    val PlayButtonSize = 52.dp
+    val RowHeight = 52.dp
+    val SettingsRowHeight = 48.dp
 }
 
 /**
- * Unified 5-theme forward sequence on Swipe Left:
- * Off-White Minimalist -> Soft Neumorphic -> Rain Glass -> Day & Night -> Dark -> Off-White Minimalist.
+ * Unified 6-theme forward sequence on Swipe Left:
+ * Off-White -> Pure White -> Soft Neumorphic -> Rain Glass -> Day & Night -> Dark -> Off-White.
  */
 fun nextUnifiedThemeOnSwipeLeft(current: UnifiedTheme): UnifiedTheme = when (current) {
-    UnifiedTheme.OFF_WHITE -> UnifiedTheme.SOFT_NEUMORPHIC
+    UnifiedTheme.OFF_WHITE -> UnifiedTheme.PURE_WHITE
+    UnifiedTheme.PURE_WHITE -> UnifiedTheme.SOFT_NEUMORPHIC
     UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.RAIN_GLASS
     UnifiedTheme.RAIN_GLASS -> UnifiedTheme.DAY_NIGHT
     UnifiedTheme.DAY_NIGHT -> UnifiedTheme.DARK
@@ -583,15 +649,16 @@ fun nextUnifiedThemeOnSwipeLeft(current: UnifiedTheme): UnifiedTheme = when (cur
 }
 
 /**
- * Unified 5-theme reverse sequence on Swipe Right:
- * Off-White Minimalist -> Dark -> Day & Night -> Rain Glass -> Soft Neumorphic -> Off-White Minimalist.
+ * Unified 6-theme reverse sequence on Swipe Right:
+ * Off-White -> Dark -> Day & Night -> Rain Glass -> Soft Neumorphic -> Pure White -> Off-White.
  */
 fun prevUnifiedThemeOnSwipeRight(current: UnifiedTheme): UnifiedTheme = when (current) {
     UnifiedTheme.OFF_WHITE -> UnifiedTheme.DARK
     UnifiedTheme.DARK -> UnifiedTheme.DAY_NIGHT
     UnifiedTheme.DAY_NIGHT -> UnifiedTheme.RAIN_GLASS
     UnifiedTheme.RAIN_GLASS -> UnifiedTheme.SOFT_NEUMORPHIC
-    UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.OFF_WHITE
+    UnifiedTheme.SOFT_NEUMORPHIC -> UnifiedTheme.PURE_WHITE
+    UnifiedTheme.PURE_WHITE -> UnifiedTheme.OFF_WHITE
 }
 
 @Composable
@@ -604,13 +671,14 @@ fun QuranAppTheme(
     val systemDark = isSystemInDarkTheme()
     val isRainGlass = themeMode == ThemeMode.RAIN_GLASS
     val isDayNight = themeMode == ThemeMode.DAY_NIGHT
-    val isClassic = !isRainGlass && !isDayNight && uiStyle == UiStyle.CLASSIC
+    val isPureWhite = themeMode == ThemeMode.PURE_WHITE
+    val isClassic = !isRainGlass && !isDayNight && (uiStyle == UiStyle.CLASSIC || isPureWhite)
     val dayNightPhase = rememberDayNightPhase(enabled = isDayNight)
     val smoothDaylight = if (isDayNight) DayNightCycleMath.smoothDaylightMix(dayNightPhase) else 1f
     val isDayPhase = !isDayNight || smoothDaylight >= 0.45f
 
     val useDark = when (themeMode) {
-        ThemeMode.LIGHT -> false
+        ThemeMode.LIGHT, ThemeMode.PURE_WHITE -> false
         ThemeMode.DARK, ThemeMode.RAIN_GLASS -> true
         ThemeMode.DAY_NIGHT -> !isDayPhase
         ThemeMode.SYSTEM -> systemDark
@@ -639,6 +707,7 @@ fun QuranAppTheme(
     } else {
         when {
             isRainGlass -> RainGlassExtendedColors
+            isPureWhite -> PureWhiteExtendedColors
             isClassic && useDark -> ClassicDarkExtendedColors
             isClassic -> ClassicLightExtendedColors
             useDark -> DarkExtendedColors
@@ -671,6 +740,7 @@ fun QuranAppTheme(
                 outline = lerp(AppRainGlassColorScheme.outline, dayScheme.outline, t)
             )
         }
+        isPureWhite -> AppPureWhiteColorScheme
         isClassic && useDark -> AppClassicDarkColorScheme
         isClassic -> AppClassicLightColorScheme
         useDark -> AppDarkColorScheme

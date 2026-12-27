@@ -114,6 +114,7 @@ import com.example.domain.usecase.AsrMethod
 import com.example.domain.usecase.CalculationMethod
 import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.feature.audio.formatBytesReadable
+import com.example.feature.hub.AdhkarReminderScheduler
 import com.example.feature.qibla.CityPickerDialog
 import com.example.feature.qibla.PrayerScheduler
 import com.example.ui.components.ActiveDownloadsCard
@@ -167,6 +168,15 @@ fun SettingsScreen(
     var showBackupDialog by remember { mutableStateOf(false) }
     var showPrayerAlertPicker by remember { mutableStateOf(false) }
     var showResetHubConfirm by remember { mutableStateOf(false) }
+    var backupSummary by remember { mutableStateOf<com.example.data.user.BackupSummary?>(null) }
+
+    LaunchedEffect(showBackupDialog, settings) {
+        if (showBackupDialog) {
+            backupSummary = withContext(Dispatchers.IO) {
+                runCatching { container.userRepository.getBackupSummary(settings) }.getOrNull()
+            }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -241,6 +251,22 @@ fun SettingsScreen(
             } else {
                 container.preferences.setPrayerNotificationsEnabled(false)
                 snackbarHostState.showSnackbar("Notification permission is needed for prayer alerts.")
+            }
+        }
+    }
+
+    val adhkarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        scope.launch {
+            if (granted) {
+                container.preferences.setAdhkarReminderEnabled(true)
+                AdhkarReminderScheduler.sync(context, true)
+                snackbarHostState.showSnackbar("Optional Morning & Evening Adhkar reminders enabled.")
+            } else {
+                container.preferences.setAdhkarReminderEnabled(false)
+                AdhkarReminderScheduler.sync(context, false)
+                snackbarHostState.showSnackbar("Notification permission is needed for Adhkar reminders.")
             }
         }
     }
@@ -348,8 +374,8 @@ fun SettingsScreen(
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = QuranDimens.ScreenHorizontalPadding, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Profile card
             if (searchQuery.isBlank()) {
@@ -399,18 +425,29 @@ fun SettingsScreen(
                 val themeTitle = stringResource(R.string.setting_theme)
                 val themeValue = when (activeUnifiedTheme) {
                     UnifiedTheme.OFF_WHITE -> stringResource(R.string.theme_off_white)
+                    UnifiedTheme.PURE_WHITE -> stringResource(R.string.theme_pure_white)
                     UnifiedTheme.SOFT_NEUMORPHIC -> stringResource(R.string.theme_soft_neumorphic)
                     UnifiedTheme.RAIN_GLASS -> stringResource(R.string.theme_rain_glass)
                     UnifiedTheme.DAY_NIGHT -> stringResource(R.string.theme_day_night)
                     UnifiedTheme.DARK -> stringResource(R.string.theme_dark)
                 }
-                if (matchesFilter("Theme Off White Minimalist Soft Neumorphic Rain Glass Day Night Transition Dark", themeTitle)) {
+                if (matchesFilter("Theme Pure White Off White Minimalist Soft Neumorphic Rain Glass Day Night Transition Dark", themeTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Palette,
                         label = themeTitle,
                         value = themeValue,
                         onClick = { pickerDialog = "theme" },
                         modifier = Modifier.testTag("setting_theme")
+                    )
+                    SettingsDivider()
+                }
+                if (matchesFilter("Quick Access Icon Style 3D Simple Minimal Flat")) {
+                    SettingsNavRow(
+                        icon = Icons.Outlined.Palette,
+                        label = "Quick Access Icons",
+                        value = if (settings.useSimpleQuickIcons) "Simple" else "3D Sculpted",
+                        onClick = { pickerDialog = "icon_style" },
+                        modifier = Modifier.testTag("setting_icon_style")
                     )
                     SettingsDivider()
                 }
@@ -675,6 +712,38 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                 }
+                if (matchesFilter("Adhkar Reminder Morning Evening Optional Notification")) {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Notifications,
+                        label = "Adhkar Reminder (Optional)",
+                        checked = settings.adhkarReminderEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                if (enabled) {
+                                    val needsRuntimePerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    if (needsRuntimePerm) {
+                                        runCatching {
+                                            adhkarPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        return@launch
+                                    }
+                                    container.preferences.setAdhkarReminderEnabled(true)
+                                    AdhkarReminderScheduler.sync(context, true)
+                                    snackbarHostState.showSnackbar("Morning (7:30 AM) & Evening (6:00 PM) reminders on.")
+                                } else {
+                                    container.preferences.setAdhkarReminderEnabled(false)
+                                    AdhkarReminderScheduler.sync(context, false)
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("setting_adhkar_reminder")
+                    )
+                    SettingsDivider()
+                }
                 val locationTitle = stringResource(R.string.setting_location)
                 if (matchesFilter("Location", locationTitle)) {
                     SettingsNavRow(
@@ -710,12 +779,13 @@ fun SettingsScreen(
                     SettingsDivider()
                 }
                 val backupTitle = stringResource(R.string.setting_backup_restore)
-                if (matchesFilter("Backup & Restore", backupTitle)) {
+                if (matchesFilter("Backup & Restore Export Import JSON Local", backupTitle)) {
                     SettingsNavRow(
                         icon = Icons.Outlined.Backup,
                         label = backupTitle,
-                        value = null,
-                        onClick = { showBackupDialog = true }
+                        value = "Local JSON",
+                        onClick = { showBackupDialog = true },
+                        modifier = Modifier.testTag("setting_backup_restore")
                     )
                     SettingsDivider()
                 }
@@ -789,6 +859,7 @@ fun SettingsScreen(
             title = stringResource(R.string.setting_theme),
             options = listOf(
                 UnifiedTheme.OFF_WHITE to stringResource(R.string.theme_off_white),
+                UnifiedTheme.PURE_WHITE to stringResource(R.string.theme_pure_white),
                 UnifiedTheme.SOFT_NEUMORPHIC to stringResource(R.string.theme_soft_neumorphic),
                 UnifiedTheme.RAIN_GLASS to stringResource(R.string.theme_rain_glass),
                 UnifiedTheme.DAY_NIGHT to stringResource(R.string.theme_day_night),
@@ -796,6 +867,16 @@ fun SettingsScreen(
             ),
             selected = settings.resolveUnifiedTheme(androidx.compose.foundation.isSystemInDarkTheme()),
             onSelect = { t -> scope.launch { container.preferences.setUnifiedTheme(t) }; pickerDialog = null },
+            onDismiss = { pickerDialog = null }
+        )
+        "icon_style" -> OptionPickerDialog(
+            title = "Quick Access Icons",
+            options = listOf(
+                false to "3D Sculpted (animated clay style)",
+                true to "Simple Minimal (clean flat icons)"
+            ),
+            selected = settings.useSimpleQuickIcons,
+            onSelect = { simple -> scope.launch { container.preferences.setUseSimpleQuickIcons(simple) }; pickerDialog = null },
             onDismiss = { pickerDialog = null }
         )
         "font_size" -> OptionPickerDialog(
@@ -876,6 +957,7 @@ fun SettingsScreen(
 
     if (showBackupDialog) {
         val popupColors = colors.asPopup()
+        val summary = backupSummary
         QuranOpaqueDialog(
             onDismissRequest = { showBackupDialog = false },
             extendedColors = popupColors,
@@ -883,21 +965,60 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Export or import your bookmarks, notes, reading progress, and preferences as an offline JSON file.",
+                        text = "Save or restore bookmarks, notes, reading progress, streaks, Qada, Tasbih, favorite 4K wallpapers, and preferences as a local JSON file.",
                         style = QuranTypographyTokens.Body,
                         color = popupColors.textSecondary
                     )
-                    TextButton(onClick = {
-                        showBackupDialog = false
-                        runCatching { exportLauncher.launch("quran_app_backup.json") }
-                    }) {
-                        Text("Export backup JSON", color = popupColors.primary)
+                    if (summary != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = popupColors.primarySoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Ready to export:",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = popupColors.primary
+                                )
+                                Text(
+                                    text = "${summary.bookmarkCount} bookmarks • ${summary.noteCount} notes • ${summary.favoriteWallpapersCount} saved wallpapers",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = popupColors.textPrimary
+                                )
+                                Text(
+                                    text = "Streak: ${settings.readingStreakDays}d • Qada total: ${summary.qadaTotalCount} • Tasbih: ${settings.tasbihCount}",
+                                    style = QuranTypographyTokens.Caption,
+                                    color = popupColors.textSecondary
+                                )
+                            }
+                        }
                     }
-                    TextButton(onClick = {
-                        showBackupDialog = false
-                        runCatching { importLauncher.launch(arrayOf("application/json", "*/*")) }
-                    }) {
-                        Text("Import backup JSON", color = popupColors.primary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                showBackupDialog = false
+                                runCatching { exportLauncher.launch("quran_app_backup.json") }
+                            },
+                            modifier = Modifier.testTag("backup_export_button")
+                        ) {
+                            Text("Export JSON", color = popupColors.primary)
+                        }
+                        TextButton(
+                            onClick = {
+                                showBackupDialog = false
+                                runCatching { importLauncher.launch(arrayOf("application/json", "*/*")) }
+                            },
+                            modifier = Modifier.testTag("backup_import_button")
+                        ) {
+                            Text("Restore JSON", color = popupColors.primary)
+                        }
                     }
                 }
             },

@@ -16,10 +16,11 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "quran_prefs")
 
-enum class ThemeMode { LIGHT, DARK, RAIN_GLASS, DAY_NIGHT, SYSTEM }
+enum class ThemeMode { LIGHT, PURE_WHITE, DARK, RAIN_GLASS, DAY_NIGHT, SYSTEM }
 enum class UiStyle { CLASSIC, SOFT_NEUMORPHIC }
 enum class UnifiedTheme(val id: String) {
     OFF_WHITE("off_white"),
+    PURE_WHITE("pure_white"),
     SOFT_NEUMORPHIC("soft_neumorphic"),
     RAIN_GLASS("rain_glass"),
     DAY_NIGHT("day_night"),
@@ -84,9 +85,17 @@ data class UserSettings(
     val qadaMaghrib: Int = 0,
     val qadaIsha: Int = 0,
     val qadaWitr: Int = 0,
-    val qadaFasts: Int = 0
+    val qadaFasts: Int = 0,
+    val useSimpleQuickIcons: Boolean = false,
+    val duaShowTransliteration: Boolean = true,
+    val duaShowUrdu: Boolean = true,
+    val favoriteWallpaperIds: Set<String> = emptySet(),
+    val adhkarChecklistDate: String = "",
+    val adhkarProgressRaw: String = "",
+    val adhkarReminderEnabled: Boolean = false
 ) {
     fun resolveUnifiedTheme(isSystemDark: Boolean = false): UnifiedTheme = when (themeMode) {
+        ThemeMode.PURE_WHITE -> UnifiedTheme.PURE_WHITE
         ThemeMode.RAIN_GLASS -> UnifiedTheme.RAIN_GLASS
         ThemeMode.DAY_NIGHT -> UnifiedTheme.DAY_NIGHT
         ThemeMode.DARK -> UnifiedTheme.DARK
@@ -146,6 +155,13 @@ class AppPreferences(private val context: Context) {
         val QADA_ISHA = intPreferencesKey("qada_isha")
         val QADA_WITR = intPreferencesKey("qada_witr")
         val QADA_FASTS = intPreferencesKey("qada_fasts")
+        val USE_SIMPLE_QUICK_ICONS = booleanPreferencesKey("use_simple_quick_icons")
+        val DUA_SHOW_TRANSLIT = booleanPreferencesKey("dua_show_transliteration")
+        val DUA_SHOW_URDU = booleanPreferencesKey("dua_show_urdu")
+        val FAVORITE_WALLPAPERS = stringSetPreferencesKey("favorite_wallpaper_ids")
+        val ADHKAR_DATE = stringPreferencesKey("adhkar_checklist_date")
+        val ADHKAR_PROGRESS = stringPreferencesKey("adhkar_progress_raw")
+        val ADHKAR_REMINDER_ENABLED = booleanPreferencesKey("adhkar_reminder_enabled")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -208,7 +224,14 @@ class AppPreferences(private val context: Context) {
             qadaMaghrib = (prefs[Keys.QADA_MAGHRIB] ?: 0).coerceAtLeast(0),
             qadaIsha = (prefs[Keys.QADA_ISHA] ?: 0).coerceAtLeast(0),
             qadaWitr = (prefs[Keys.QADA_WITR] ?: 0).coerceAtLeast(0),
-            qadaFasts = (prefs[Keys.QADA_FASTS] ?: 0).coerceAtLeast(0)
+            qadaFasts = (prefs[Keys.QADA_FASTS] ?: 0).coerceAtLeast(0),
+            useSimpleQuickIcons = prefs[Keys.USE_SIMPLE_QUICK_ICONS] ?: false,
+            duaShowTransliteration = prefs[Keys.DUA_SHOW_TRANSLIT] ?: true,
+            duaShowUrdu = prefs[Keys.DUA_SHOW_URDU] ?: true,
+            favoriteWallpaperIds = prefs[Keys.FAVORITE_WALLPAPERS] ?: emptySet(),
+            adhkarChecklistDate = prefs[Keys.ADHKAR_DATE] ?: "",
+            adhkarProgressRaw = prefs[Keys.ADHKAR_PROGRESS] ?: "",
+            adhkarReminderEnabled = prefs[Keys.ADHKAR_REMINDER_ENABLED] ?: false
         )
     }
 
@@ -233,6 +256,10 @@ class AppPreferences(private val context: Context) {
             when (theme) {
                 UnifiedTheme.OFF_WHITE -> {
                     it[Keys.THEME_MODE] = ThemeMode.LIGHT.name
+                    it[Keys.UI_STYLE] = UiStyle.CLASSIC.name
+                }
+                UnifiedTheme.PURE_WHITE -> {
+                    it[Keys.THEME_MODE] = ThemeMode.PURE_WHITE.name
                     it[Keys.UI_STYLE] = UiStyle.CLASSIC.name
                 }
                 UnifiedTheme.SOFT_NEUMORPHIC -> {
@@ -463,6 +490,146 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.QADA_ISHA] = 0
             prefs[Keys.QADA_WITR] = 0
             prefs[Keys.QADA_FASTS] = 0
+        }
+    }
+
+    suspend fun setUseSimpleQuickIcons(simple: Boolean) {
+        context.dataStore.edit { it[Keys.USE_SIMPLE_QUICK_ICONS] = simple }
+    }
+
+    suspend fun setDuaShowTransliteration(show: Boolean) {
+        context.dataStore.edit { it[Keys.DUA_SHOW_TRANSLIT] = show }
+    }
+
+    suspend fun setDuaShowUrdu(show: Boolean) {
+        context.dataStore.edit { it[Keys.DUA_SHOW_URDU] = show }
+    }
+
+    suspend fun toggleFavoriteWallpaper(wallpaperId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_WALLPAPERS] ?: emptySet()
+            prefs[Keys.FAVORITE_WALLPAPERS] = if (wallpaperId in current) {
+                current - wallpaperId
+            } else {
+                current + wallpaperId
+            }
+        }
+    }
+
+    suspend fun setFavoriteWallpaperIds(ids: Set<String>) {
+        context.dataStore.edit { it[Keys.FAVORITE_WALLPAPERS] = ids }
+    }
+
+    suspend fun setAdhkarItemCount(dateKey: String, duaId: String, count: Int) {
+        context.dataStore.edit { prefs ->
+            val existingDate = prefs[Keys.ADHKAR_DATE] ?: ""
+            val map = if (existingDate == dateKey) {
+                parseAdhkarProgress(prefs[Keys.ADHKAR_PROGRESS] ?: "").toMutableMap()
+            } else {
+                mutableMapOf()
+            }
+            if (count <= 0) map.remove(duaId) else map[duaId] = count.coerceAtMost(999)
+            prefs[Keys.ADHKAR_DATE] = dateKey
+            prefs[Keys.ADHKAR_PROGRESS] = encodeAdhkarProgress(map)
+        }
+    }
+
+    suspend fun resetAdhkarForIds(dateKey: String, ids: Set<String>) {
+        context.dataStore.edit { prefs ->
+            val existingDate = prefs[Keys.ADHKAR_DATE] ?: ""
+            val map = if (existingDate == dateKey) {
+                parseAdhkarProgress(prefs[Keys.ADHKAR_PROGRESS] ?: "").toMutableMap()
+            } else {
+                mutableMapOf()
+            }
+            ids.forEach { map.remove(it) }
+            prefs[Keys.ADHKAR_DATE] = dateKey
+            prefs[Keys.ADHKAR_PROGRESS] = encodeAdhkarProgress(map)
+        }
+    }
+
+    suspend fun setAdhkarReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ADHKAR_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun restoreFromBackupSettings(restored: UserSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LANGUAGE] = restored.language
+            prefs[Keys.THEME_MODE] = restored.themeMode.name
+            prefs[Keys.UI_STYLE] = restored.uiStyle.name
+            prefs[Keys.FONT_SIZE] = restored.fontSize.name
+            prefs[Keys.READING_MODE] = restored.readingMode.name
+            prefs[Keys.ARABIC_SCRIPT] = restored.arabicScript.name
+            prefs[Keys.TWO_PAGE_LANDSCAPE] = restored.twoPageLandscape
+            prefs[Keys.NIGHT_MODE] = restored.nightMode
+            prefs[Keys.KEEP_SCREEN_ON] = restored.keepScreenOn
+            prefs[Keys.RECITER_ID] = restored.selectedReciterId
+            prefs[Keys.AUTO_PLAY] = restored.autoPlay
+            prefs[Keys.PLAYBACK_SPEED] = restored.playbackSpeed
+            prefs[Keys.FOLLOW_AUDIO] = restored.followAudioInReader
+            prefs[Keys.ALLOW_MOBILE_DATA] = restored.allowMobileDataDownloads
+            prefs[Keys.TRANSLATION_ID] = restored.selectedTranslationId
+            prefs[Keys.TAFSIR_ID] = restored.selectedTafsirId
+            prefs[Keys.SHOW_TRANSLATION] = restored.showTranslationInTextMode
+            prefs[Keys.CALC_METHOD] = restored.calculationMethod
+            prefs[Keys.ASR_METHOD] = restored.asrMethod
+            prefs[Keys.TIME_FORMAT] = restored.timeFormat.name
+            prefs[Keys.PRAYER_NOTIFS] = restored.prayerNotificationsEnabled
+            prefs[Keys.ENABLED_PRAYERS] = restored.enabledPrayerAlerts
+            prefs[Keys.NOTIFICATIONS] = restored.notificationsEnabled
+            prefs[Keys.CITY_ID] = restored.selectedCityId
+            prefs[Keys.CITY_NAME] = restored.selectedCityName
+            prefs[Keys.LAT] = restored.selectedLat
+            prefs[Keys.LON] = restored.selectedLon
+            prefs[Keys.TIMEZONE] = restored.selectedTimezone
+            prefs[Keys.USING_DEVICE_LOCATION] = restored.usingDeviceLocation
+            prefs[Keys.DAILY_PAGE_GOAL] = restored.dailyPageGoal.coerceIn(1, 50)
+            prefs[Keys.KHATAM_TARGET_DAYS] = restored.khatamTargetDays.coerceIn(7, 365)
+            prefs[Keys.PAGES_READ_TODAY] = restored.pagesReadToday.coerceAtLeast(0)
+            prefs[Keys.LAST_READ_DATE_KEY] = restored.lastReadDateKey
+            prefs[Keys.READING_STREAK_DAYS] = restored.readingStreakDays.coerceAtLeast(0)
+            prefs[Keys.HIFZ_HIDE_TEXT] = restored.hifzHideText
+            prefs[Keys.SHOW_TAJWEED_HINTS] = restored.showTajweedHints
+            prefs[Keys.TASBIH_COUNT] = restored.tasbihCount.coerceAtLeast(0)
+            prefs[Keys.TASBIH_TARGET] = restored.tasbihTarget.coerceIn(1, 10000)
+            prefs[Keys.TASBIH_PRESET_INDEX] = restored.tasbihPresetIndex.coerceAtLeast(0)
+            prefs[Keys.HAPTICS_ENABLED] = restored.hapticsEnabled
+            prefs[Keys.QADA_FAJR] = restored.qadaFajr.coerceAtLeast(0)
+            prefs[Keys.QADA_DHUHR] = restored.qadaDhuhr.coerceAtLeast(0)
+            prefs[Keys.QADA_ASR] = restored.qadaAsr.coerceAtLeast(0)
+            prefs[Keys.QADA_MAGHRIB] = restored.qadaMaghrib.coerceAtLeast(0)
+            prefs[Keys.QADA_ISHA] = restored.qadaIsha.coerceAtLeast(0)
+            prefs[Keys.QADA_WITR] = restored.qadaWitr.coerceAtLeast(0)
+            prefs[Keys.QADA_FASTS] = restored.qadaFasts.coerceAtLeast(0)
+            prefs[Keys.USE_SIMPLE_QUICK_ICONS] = restored.useSimpleQuickIcons
+            prefs[Keys.DUA_SHOW_TRANSLIT] = restored.duaShowTransliteration
+            prefs[Keys.DUA_SHOW_URDU] = restored.duaShowUrdu
+            prefs[Keys.FAVORITE_WALLPAPERS] = restored.favoriteWallpaperIds
+            prefs[Keys.ADHKAR_REMINDER_ENABLED] = restored.adhkarReminderEnabled
+        }
+    }
+
+    companion object {
+        fun parseAdhkarProgress(raw: String): Map<String, Int> {
+            if (raw.isBlank()) return emptyMap()
+            return buildMap {
+                raw.split(",").forEach { entry ->
+                    val parts = entry.split(":", limit = 2)
+                    if (parts.size == 2) {
+                        val key = parts[0].trim()
+                        val value = parts[1].trim().toIntOrNull()
+                        if (key.isNotEmpty() && value != null && value > 0) {
+                            put(key, value)
+                        }
+                    }
+                }
+            }
+        }
+
+        fun encodeAdhkarProgress(map: Map<String, Int>): String {
+            return map.entries
+                .filter { it.key.isNotBlank() && it.value > 0 }
+                .joinToString(",") { "${it.key}:${it.value}" }
         }
     }
 }

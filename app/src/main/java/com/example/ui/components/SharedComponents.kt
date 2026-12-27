@@ -155,6 +155,12 @@ fun appBackdropBrush(): Brush {
                 Color(0xFF0D0F12)
             )
         )
+        colors.isPureWhite -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF)
+            )
+        )
         colors.isClassic -> Brush.verticalGradient(
             colors = listOf(
                 Color(0xFFFAF9F7),
@@ -416,7 +422,7 @@ fun QuranCard(
         colors.isPopup || !colors.isAtmospheric -> Modifier.background(resolvedContainer)
         else -> Modifier
     }
-    val surfaceElev = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp
+    val surfaceElev = if (colors.isClassic && !colors.isPureWhite && !colors.isPopup) 1.dp else 0.dp
     Box(modifier = outerMod) {
         if (onClick != null) {
             Surface(
@@ -1196,13 +1202,14 @@ fun CardSection(
         isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
         else -> BorderStroke(0.95.dp, colors.divider)
     }
+    val cardRadius = if (colors.isPureWhite) 18.dp else 22.dp
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(
                 if (isNeu) {
                     Modifier.neumorphicExtruded(
-                        cornerRadius = 24.dp,
+                        cornerRadius = cardRadius,
                         isDark = colors.isDark,
                         offset = 5.dp,
                         blurRadius = 9.dp
@@ -1214,11 +1221,11 @@ fun CardSection(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(cardRadius),
             color = resolvedBg,
             contentColor = colors.textPrimary,
             border = rimBorder,
-            shadowElevation = if (colors.isClassic && !colors.isPopup) 1.dp else 0.dp,
+            shadowElevation = if (colors.isClassic && !colors.isPureWhite && !colors.isPopup) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
             Column(

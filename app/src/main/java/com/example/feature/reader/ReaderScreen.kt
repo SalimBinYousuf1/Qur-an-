@@ -149,6 +149,8 @@ import com.example.data.quran.SurahEntity
 import com.example.domain.model.formatNumber
 import com.example.domain.usecase.ArabicDiacriticsHelper
 import com.example.domain.usecase.ArabicNormalizer
+import com.example.feature.share.ShareChoiceAndImageSheet
+import com.example.feature.share.ShareContentData
 import com.example.ui.components.CircleIconButton
 import com.example.ui.components.QuranPrimaryButton
 import com.example.ui.components.QuranSnackbarHost
@@ -259,6 +261,7 @@ fun ReaderScreen(
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
     val narrationPlayer = remember(context) { NarrationAudioPlayer(context.applicationContext) }
     val narrationState by narrationPlayer.state.collectAsStateWithLifecycle()
+    var pendingShareData by remember { mutableStateOf<ShareContentData?>(null) }
 
     LaunchedEffect(narrationState.error) {
         val err = narrationState.error ?: return@LaunchedEffect
@@ -1103,15 +1106,8 @@ fun ReaderScreen(
             onToggleBookmark = { viewModel.togglePageBookmark() },
             onAddNote = { viewModel.openNoteEditorForSelectedOrPage() },
             onShare = {
-                val shareText = viewModel.buildShareTextForPageOrAyah()
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                val chooser = Intent.createChooser(intent, null).apply {
-                    if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { (activity ?: context).startActivity(chooser) }
+                pendingShareData = viewModel.buildShareContentDataForPageOrAyah()
+                viewModel.setShowReaderSheet(false)
             },
             onCopyText = {
                 val txt = viewModel.buildCopyTextForPageOrAyah()
@@ -1259,15 +1255,8 @@ fun ReaderScreen(
                 scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
             },
             onShare = {
-                val shareText = viewModel.buildShareTextForPageOrAyah()
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                val chooser = Intent.createChooser(intent, null).apply {
-                    if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { (activity ?: context).startActivity(chooser) }
+                pendingShareData = viewModel.buildShareContentDataForPageOrAyah()
+                viewModel.dismissSelectedAyah()
             }
         )
     }
@@ -1341,6 +1330,13 @@ fun ReaderScreen(
                 narrationPlayer.stop()
                 viewModel.dismissTafsir()
             }
+        )
+    }
+
+    pendingShareData?.let { shareData ->
+        ShareChoiceAndImageSheet(
+            data = shareData,
+            onDismiss = { pendingShareData = null }
         )
     }
 }

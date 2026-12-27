@@ -264,8 +264,8 @@ internal fun LandscapeOpenBookSpread(
         displayedSpread = targetSpread
     }
 
-    val soundPlayer = remember { PaperTurnSoundPlayer() }
-    DisposableEffect(Unit) {
+    val soundPlayer = remember(context) { PaperTurnSoundPlayer(context) }
+    DisposableEffect(soundPlayer) {
         onDispose { soundPlayer.release() }
     }
 

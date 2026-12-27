@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
@@ -123,7 +124,8 @@ fun AudioHomeScreen(
     onBack: () -> Unit,
     onOpenReciters: () -> Unit,
     onOpenPlayer: () -> Unit,
-    onOpenDownloads: () -> Unit
+    onOpenDownloads: () -> Unit,
+    onOpenWordByWord: () -> Unit = {}
 ) {
     val colors = LocalQuranColors.current
     val scope = rememberCoroutineScope()
@@ -216,6 +218,55 @@ fun AudioHomeScreen(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                 }
+            }
+
+            item(key = "wbw_recitation_entry") {
+                CardSection(
+                    modifier = Modifier
+                        .clickable(onClick = onOpenWordByWord)
+                        .testTag("audio_word_by_word_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.primarySoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.GraphicEq,
+                                contentDescription = "Live word-by-word recitation",
+                                tint = colors.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Live Word-by-Word Recitation",
+                                style = QuranTypographyTokens.SectionTitle,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Follow every word highlighted in sync with the reciter",
+                                style = QuranTypographyTokens.Caption,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
             item {

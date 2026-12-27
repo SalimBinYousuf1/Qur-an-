@@ -65,6 +65,7 @@ import com.example.ui.theme.QuranTypographyTokens
 @Composable
 fun MoreScreen(
     onOpenAudio: () -> Unit,
+    onOpenWordByWord: () -> Unit = {},
     onOpenBookmarks: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -123,6 +124,14 @@ fun MoreScreen(
                     subtitle = "Reciters, downloads & offline playback",
                     onClick = onOpenAudio,
                     modifier = Modifier.testTag("more_audio")
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 70.dp), color = colors.divider)
+                MoreThemedRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "Word-by-Word Recitation",
+                    subtitle = "Live word highlight synced to real reciters",
+                    onClick = onOpenWordByWord,
+                    modifier = Modifier.testTag("more_word_by_word")
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 70.dp), color = colors.divider)
                 MoreThemedRow(
@@ -207,8 +216,8 @@ fun MoreScreen(
                 HorizontalDivider(modifier = Modifier.padding(start = 70.dp), color = colors.divider)
                 MoreThemedRow(
                     icon = Icons.Outlined.VolunteerActivism,
-                    label = "Daily Duas & Ruqyah",
-                    subtitle = "Morning, evening, travel & healing duas",
+                    label = "Daily Duas & Adhkar (${com.example.feature.hub.DailyDuasData.duas.size})",
+                    subtitle = "Morning & evening checklist, healing & more",
                     onClick = onOpenDailyDuas,
                     modifier = Modifier.testTag("more_daily_duas")
                 )
@@ -231,8 +240,8 @@ fun MoreScreen(
                 HorizontalDivider(modifier = Modifier.padding(start = 70.dp), color = colors.divider)
                 MoreThemedRow(
                     icon = Icons.Outlined.Wallpaper,
-                    label = "Islamic Wallpapers (34)",
-                    subtitle = "Photos, calligraphy & geometric art",
+                    label = "4K Islamic Wallpapers (${com.example.feature.hub.IslamicWallpaperCatalog.all.size})",
+                    subtitle = "Real photos, favorites tab & 4K save",
                     onClick = onOpenWallpapers,
                     modifier = Modifier.testTag("more_wallpapers")
                 )
@@ -279,12 +288,12 @@ private fun MoreThemedRow(
                 indication = ripple(bounded = true, color = colors.primary.copy(alpha = 0.10f)),
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            modifier = Modifier.size(40.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(36.dp),
+            shape = RoundedCornerShape(10.dp),
             color = colors.primarySoft,
             border = BorderStroke(0.75.dp, colors.divider),
             tonalElevation = 0.dp,
@@ -295,7 +304,7 @@ private fun MoreThemedRow(
                     imageVector = icon,
                     contentDescription = label,
                     tint = colors.primary,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

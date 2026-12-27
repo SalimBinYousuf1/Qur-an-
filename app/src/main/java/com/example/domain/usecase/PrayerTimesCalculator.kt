@@ -205,7 +205,73 @@ object PrayerTimesCalculator {
             else -> PrayerName.FAJR
         }
     }
+
+    fun calculateDetailed(times: DailyPrayerTimes): DetailedSalahTimes {
+        val sehriEnds = times.fajr.minusMinutes(10)
+        val ishraqStart = times.sunrise.plusMinutes(15)
+        val ishraqEnd = times.sunrise.plusMinutes(30)
+        val chashtStart = times.sunrise.plusMinutes(20)
+        val zawalStart = times.dhuhr.minusMinutes(10)
+        val chashtEnd = zawalStart.minusMinutes(5)
+        val sunset = times.maghrib
+        val makruhSunsetStart = sunset.minusMinutes(15)
+        val awwabinStart = times.maghrib.plusMinutes(10)
+
+        // Night duration from sunset (Maghrib) to Fajr
+        val maghribMin = sunset.hour * 60 + sunset.minute
+        val fajrMin = times.fajr.hour * 60 + times.fajr.minute
+        val nightMinutes = ((fajrMin + 24 * 60) - maghribMin) % (24 * 60)
+        val safeNight = if (nightMinutes <= 0) 600 else nightMinutes
+        val islamicMidnight = sunset.plusMinutes((safeNight / 2).toLong())
+        val tahajjudStart = sunset.plusMinutes(((safeNight * 2) / 3).toLong())
+
+        return DetailedSalahTimes(
+            sehriEnds = sehriEnds,
+            fajr = times.fajr,
+            sunrise = times.sunrise,
+            makruhSunriseEnd = ishraqStart,
+            ishraqStart = ishraqStart,
+            ishraqEnd = ishraqEnd,
+            chashtStart = chashtStart,
+            chashtEnd = chashtEnd,
+            zawalStart = zawalStart,
+            zawalEnd = times.dhuhr,
+            dhuhr = times.dhuhr,
+            asr = times.asr,
+            makruhSunsetStart = makruhSunsetStart,
+            sunset = sunset,
+            maghribIftar = times.maghrib,
+            awwabinStart = awwabinStart,
+            isha = times.isha,
+            islamicMidnight = islamicMidnight,
+            tahajjudStart = tahajjudStart,
+            nightDurationMinutes = safeNight
+        )
+    }
 }
+
+data class DetailedSalahTimes(
+    val sehriEnds: LocalTime,
+    val fajr: LocalTime,
+    val sunrise: LocalTime,
+    val makruhSunriseEnd: LocalTime,
+    val ishraqStart: LocalTime,
+    val ishraqEnd: LocalTime,
+    val chashtStart: LocalTime,
+    val chashtEnd: LocalTime,
+    val zawalStart: LocalTime,
+    val zawalEnd: LocalTime,
+    val dhuhr: LocalTime,
+    val asr: LocalTime,
+    val makruhSunsetStart: LocalTime,
+    val sunset: LocalTime,
+    val maghribIftar: LocalTime,
+    val awwabinStart: LocalTime,
+    val isha: LocalTime,
+    val islamicMidnight: LocalTime,
+    val tahajjudStart: LocalTime,
+    val nightDurationMinutes: Int
+)
 
 object HijriDateFormatter {
     private val HIJRI_MONTHS_EN = arrayOf(

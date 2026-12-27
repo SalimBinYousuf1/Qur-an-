@@ -143,6 +143,7 @@ object Routes {
     const val RINGTONES = "ringtones"
     const val HIJRI_CALENDAR = "hijri_calendar"
     const val ZAKAT = "zakat"
+    const val WORD_BY_WORD = "word_by_word?surah={surah}"
 
     fun hadith(bookId: String? = null, num: Int? = null) =
         "hadith?bookId=${android.net.Uri.encode(bookId ?: "")}&num=${num ?: -1}"
@@ -151,6 +152,7 @@ object Routes {
     fun search(surah: Int? = null, query: String? = null) =
         "search?surah=${surah ?: -1}&query=${android.net.Uri.encode(query ?: "")}"
     fun audioHome(promptSurah: Int? = null) = "audio_home?promptSurah=${promptSurah ?: -1}"
+    fun wordByWord(surah: Int = 1) = "word_by_word?surah=$surah"
 }
 
 class MainActivity : ComponentActivity() {
@@ -368,6 +370,7 @@ fun QuranRootApp(container: AppContainer) {
                         composable(Routes.MORE) {
                             MoreScreen(
                                 onOpenAudio = { navController.navigate(Routes.audioHome()) },
+                                onOpenWordByWord = { navController.navigate(Routes.wordByWord(1)) },
                                 onOpenBookmarks = { navController.navigate(Routes.BOOKMARKS) },
                                 onOpenNotes = { navController.navigate(Routes.NOTES) },
                                 onOpenSearch = { navController.navigate(Routes.search()) },
@@ -472,7 +475,8 @@ fun QuranRootApp(container: AppContainer) {
                                 onBack = { navController.popBackStack() },
                                 onOpenReciters = { navController.navigate(Routes.RECITER) },
                                 onOpenPlayer = { navController.navigate(Routes.AUDIO_PLAYER) },
-                                onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) }
+                                onOpenDownloads = { navController.navigate(Routes.DOWNLOADS) },
+                                onOpenWordByWord = { navController.navigate(Routes.wordByWord(prompt ?: 1)) }
                             )
                         }
 
@@ -548,7 +552,10 @@ fun QuranRootApp(container: AppContainer) {
                         }
 
                         composable(Routes.DAILY_DUAS) {
-                            DailyDuasScreen(onBack = { navController.popBackStack() })
+                            DailyDuasScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
                         }
 
                         composable(Routes.TASBIH) {
@@ -566,7 +573,10 @@ fun QuranRootApp(container: AppContainer) {
                         }
 
                         composable(Routes.WALLPAPERS) {
-                            WallpapersScreen(onBack = { navController.popBackStack() })
+                            WallpapersScreen(
+                                container = container,
+                                onBack = { navController.popBackStack() }
+                            )
                         }
 
                         composable(Routes.RINGTONES) {
@@ -579,6 +589,20 @@ fun QuranRootApp(container: AppContainer) {
 
                         composable(Routes.ZAKAT) {
                             ZakatCalculatorScreen(onBack = { navController.popBackStack() })
+                        }
+
+                        composable(
+                            route = Routes.WORD_BY_WORD,
+                            arguments = listOf(
+                                navArgument("surah") { type = NavType.IntType; defaultValue = 1 }
+                            )
+                        ) { entry ->
+                            val surah = entry.arguments?.getInt("surah") ?: 1
+                            com.example.feature.recitation.WordByWordRecitationScreen(
+                                container = container,
+                                initialSurahId = surah,
+                                onBack = { navController.popBackStack() }
+                            )
                         }
                     }
                 }

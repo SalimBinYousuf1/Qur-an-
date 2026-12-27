@@ -133,6 +133,7 @@ fun HadithScreen(
     var bookSearchQuery by remember { mutableStateOf("") }
     var selectedChapter by remember(selectedBookId) { mutableIntStateOf(-1) }
     var showJumpDialog by remember { mutableStateOf(false) }
+    var pendingShareData by remember { mutableStateOf<com.example.feature.share.ShareContentData?>(null) }
 
     val selectedBook = remember(selectedBookId, books) {
         books.firstOrNull { it.id == selectedBookId }
@@ -378,11 +379,17 @@ fun HadithScreen(
                                         },
                                         onShare = {
                                             val text = formatShareText(parentBook?.titleEnglish, entry)
-                                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, text)
+                                            val ref = "${parentBook?.titleEnglish ?: entry.bookId} #${entry.hadithNumber}"
+                                            val engBody = buildString {
+                                                if (entry.narrator.isNotBlank()) append("Narrated by ${entry.narrator}: ")
+                                                append(entry.englishText)
                                             }
-                                            context.startActivity(Intent.createChooser(intent, parentBook?.titleEnglish ?: "Hadith"))
+                                            pendingShareData = com.example.feature.share.ShareContentData(
+                                                arabicText = entry.arabicText,
+                                                translationText = engBody,
+                                                reference = ref,
+                                                rawShareText = text
+                                            )
                                         },
                                         onOpenInBook = {
                                             highlightedHadithNumber = entry.hadithNumber
@@ -730,11 +737,17 @@ fun HadithScreen(
                                     },
                                     onShare = {
                                         val text = formatShareText(selectedBook.titleEnglish, entry)
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, text)
+                                        val ref = "${selectedBook.titleEnglish} #${entry.hadithNumber}"
+                                        val engBody = buildString {
+                                            if (entry.narrator.isNotBlank()) append("Narrated by ${entry.narrator}: ")
+                                            append(entry.englishText)
                                         }
-                                        context.startActivity(Intent.createChooser(intent, selectedBook.titleEnglish))
+                                        pendingShareData = com.example.feature.share.ShareContentData(
+                                            arabicText = entry.arabicText,
+                                            translationText = engBody,
+                                            reference = ref,
+                                            rawShareText = text
+                                        )
                                     }
                                 )
                             }
@@ -750,6 +763,13 @@ fun HadithScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = bottomChromePad + 8.dp)
+        )
+    }
+
+    pendingShareData?.let { shareData ->
+        com.example.feature.share.ShareChoiceAndImageSheet(
+            data = shareData,
+            onDismiss = { pendingShareData = null }
         )
     }
 

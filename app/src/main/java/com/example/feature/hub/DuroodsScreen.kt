@@ -36,8 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +49,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.feature.share.ShareChoiceAndImageSheet
+import com.example.feature.share.ShareContentData
 import com.example.ui.components.CardSection
 import com.example.ui.components.QuranSnackbarHost
 import com.example.ui.components.StandardTopBar
@@ -66,6 +70,7 @@ fun DuroodsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val counts = remember { mutableStateMapOf<String, Int>() }
+    var pendingShareData by remember { mutableStateOf<ShareContentData?>(null) }
 
     Box(
         modifier = Modifier
@@ -132,11 +137,13 @@ fun DuroodsScreen(onBack: () -> Unit) {
                                     IconButton(
                                         onClick = {
                                             val text = "${durood.title}\n\n${durood.arabic}\n\n${durood.english}\n\n${durood.urdu}"
-                                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, text)
-                                            }
-                                            runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+                                            pendingShareData = ShareContentData(
+                                                arabicText = durood.arabic,
+                                                translationText = durood.english,
+                                                urduText = durood.urdu,
+                                                reference = durood.title,
+                                                rawShareText = text
+                                            )
                                         }
                                     ) {
                                         Icon(
@@ -238,5 +245,12 @@ fun DuroodsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    pendingShareData?.let { shareData ->
+        ShareChoiceAndImageSheet(
+            data = shareData,
+            onDismiss = { pendingShareData = null }
+        )
     }
 }

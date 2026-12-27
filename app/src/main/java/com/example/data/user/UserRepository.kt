@@ -11,6 +11,14 @@ import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class BackupSummary(
+    val bookmarkCount: Int,
+    val noteCount: Int,
+    val hasReadingProgress: Boolean,
+    val favoriteWallpapersCount: Int,
+    val qadaTotalCount: Int
+)
+
 class UserRepository(private val db: UserDatabase) {
     fun observeBookmarks(): Flow<List<BookmarkEntity>> = db.bookmarkDao().observeAll()
     fun observeNotes(): Flow<List<NoteEntity>> = db.noteDao().observeAll()
@@ -109,6 +117,21 @@ class UserRepository(private val db: UserDatabase) {
         db.noteDao().deleteByAyah(ayahGlobalIndex)
     }
 
+    suspend fun getBackupSummary(settings: UserSettings): BackupSummary {
+        val bookmarks = db.bookmarkDao().getAll()
+        val notes = db.noteDao().getAll()
+        val progress = db.progressDao().get()
+        val qadaSum = settings.qadaFajr + settings.qadaDhuhr + settings.qadaAsr +
+            settings.qadaMaghrib + settings.qadaIsha + settings.qadaWitr + settings.qadaFasts
+        return BackupSummary(
+            bookmarkCount = bookmarks.size,
+            noteCount = notes.size,
+            hasReadingProgress = progress != null,
+            favoriteWallpapersCount = settings.favoriteWallpaperIds.size,
+            qadaTotalCount = qadaSum
+        )
+    }
+
     suspend fun exportBackupJson(settings: UserSettings? = null): String {
         val bookmarks = db.bookmarkDao().getAll()
         val notes = db.noteDao().getAll()
@@ -188,37 +211,7 @@ class UserRepository(private val db: UserDatabase) {
         val settingsObj = root.optJSONObject("settings")
         if (settingsObj != null && preferences != null) {
             val restored = parseSettingsFromJson(settingsObj)
-            preferences.setLanguage(restored.language)
-            preferences.setThemeMode(restored.themeMode)
-            preferences.setUiStyle(restored.uiStyle)
-            preferences.setFontSize(restored.fontSize)
-            preferences.setReadingMode(restored.readingMode)
-            preferences.setArabicScript(restored.arabicScript)
-            preferences.setTwoPageLandscape(restored.twoPageLandscape)
-            preferences.setNightMode(restored.nightMode)
-            preferences.setKeepScreenOn(restored.keepScreenOn)
-            preferences.setReciterId(restored.selectedReciterId)
-            preferences.setAutoPlay(restored.autoPlay)
-            preferences.setPlaybackSpeed(restored.playbackSpeed)
-            preferences.setFollowAudioInReader(restored.followAudioInReader)
-            preferences.setAllowMobileDataDownloads(restored.allowMobileDataDownloads)
-            preferences.setSelectedTranslationId(restored.selectedTranslationId)
-            preferences.setSelectedTafsirId(restored.selectedTafsirId)
-            preferences.setShowTranslationInTextMode(restored.showTranslationInTextMode)
-            preferences.setCalculationMethod(restored.calculationMethod)
-            preferences.setAsrMethod(restored.asrMethod)
-            preferences.setTimeFormat(restored.timeFormat)
-            preferences.setPrayerNotificationsEnabled(restored.prayerNotificationsEnabled)
-            preferences.setEnabledPrayerAlerts(restored.enabledPrayerAlerts)
-            preferences.setNotificationsEnabled(restored.notificationsEnabled)
-            preferences.setCity(
-                cityId = restored.selectedCityId,
-                cityName = restored.selectedCityName,
-                lat = restored.selectedLat,
-                lon = restored.selectedLon,
-                timezone = restored.selectedTimezone,
-                usingDeviceLocation = restored.usingDeviceLocation
-            )
+            preferences.restoreFromBackupSettings(restored)
             importedCount++
         }
         return importedCount
@@ -232,7 +225,7 @@ class UserRepository(private val db: UserDatabase) {
             settings: UserSettings?
         ): String {
             val root = JSONObject()
-            root.put("schemaVersion", 2)
+            root.put("schemaVersion", 3)
             root.put("exportedAt", System.currentTimeMillis())
 
             val bmArray = JSONArray()
@@ -300,6 +293,29 @@ class UserRepository(private val db: UserDatabase) {
                     put("selectedLon", settings.selectedLon)
                     put("selectedTimezone", settings.selectedTimezone)
                     put("usingDeviceLocation", settings.usingDeviceLocation)
+                    put("dailyPageGoal", settings.dailyPageGoal)
+                    put("khatamTargetDays", settings.khatamTargetDays)
+                    put("pagesReadToday", settings.pagesReadToday)
+                    put("lastReadDateKey", settings.lastReadDateKey)
+                    put("readingStreakDays", settings.readingStreakDays)
+                    put("hifzHideText", settings.hifzHideText)
+                    put("showTajweedHints", settings.showTajweedHints)
+                    put("tasbihCount", settings.tasbihCount)
+                    put("tasbihTarget", settings.tasbihTarget)
+                    put("tasbihPresetIndex", settings.tasbihPresetIndex)
+                    put("hapticsEnabled", settings.hapticsEnabled)
+                    put("qadaFajr", settings.qadaFajr)
+                    put("qadaDhuhr", settings.qadaDhuhr)
+                    put("qadaAsr", settings.qadaAsr)
+                    put("qadaMaghrib", settings.qadaMaghrib)
+                    put("qadaIsha", settings.qadaIsha)
+                    put("qadaWitr", settings.qadaWitr)
+                    put("qadaFasts", settings.qadaFasts)
+                    put("useSimpleQuickIcons", settings.useSimpleQuickIcons)
+                    put("duaShowTransliteration", settings.duaShowTransliteration)
+                    put("duaShowUrdu", settings.duaShowUrdu)
+                    put("favoriteWallpaperIds", JSONArray(settings.favoriteWallpaperIds.toList()))
+                    put("adhkarReminderEnabled", settings.adhkarReminderEnabled)
                 })
             }
             return root.toString(2)
@@ -316,6 +332,17 @@ class UserRepository(private val db: UserDatabase) {
                 }
             } else {
                 defaults.enabledPrayerAlerts
+            }
+            val favWallsArr = obj.optJSONArray("favoriteWallpaperIds")
+            val favWallsSet = if (favWallsArr != null) {
+                buildSet {
+                    for (i in 0 until favWallsArr.length()) {
+                        val id = favWallsArr.optString(i, "")
+                        if (id.isNotBlank()) add(id)
+                    }
+                }
+            } else {
+                defaults.favoriteWallpaperIds
             }
             return defaults.copy(
                 language = obj.optString("language", defaults.language),
@@ -346,7 +373,30 @@ class UserRepository(private val db: UserDatabase) {
                 selectedLat = obj.optDouble("selectedLat", defaults.selectedLat),
                 selectedLon = obj.optDouble("selectedLon", defaults.selectedLon),
                 selectedTimezone = obj.optString("selectedTimezone", defaults.selectedTimezone),
-                usingDeviceLocation = obj.optBoolean("usingDeviceLocation", defaults.usingDeviceLocation)
+                usingDeviceLocation = obj.optBoolean("usingDeviceLocation", defaults.usingDeviceLocation),
+                dailyPageGoal = obj.optInt("dailyPageGoal", defaults.dailyPageGoal).coerceIn(1, 50),
+                khatamTargetDays = obj.optInt("khatamTargetDays", defaults.khatamTargetDays).coerceIn(7, 365),
+                pagesReadToday = obj.optInt("pagesReadToday", defaults.pagesReadToday).coerceAtLeast(0),
+                lastReadDateKey = obj.optString("lastReadDateKey", defaults.lastReadDateKey),
+                readingStreakDays = obj.optInt("readingStreakDays", defaults.readingStreakDays).coerceAtLeast(0),
+                hifzHideText = obj.optBoolean("hifzHideText", defaults.hifzHideText),
+                showTajweedHints = obj.optBoolean("showTajweedHints", defaults.showTajweedHints),
+                tasbihCount = obj.optInt("tasbihCount", defaults.tasbihCount).coerceAtLeast(0),
+                tasbihTarget = obj.optInt("tasbihTarget", defaults.tasbihTarget).coerceIn(1, 10000),
+                tasbihPresetIndex = obj.optInt("tasbihPresetIndex", defaults.tasbihPresetIndex).coerceAtLeast(0),
+                hapticsEnabled = obj.optBoolean("hapticsEnabled", defaults.hapticsEnabled),
+                qadaFajr = obj.optInt("qadaFajr", defaults.qadaFajr).coerceAtLeast(0),
+                qadaDhuhr = obj.optInt("qadaDhuhr", defaults.qadaDhuhr).coerceAtLeast(0),
+                qadaAsr = obj.optInt("qadaAsr", defaults.qadaAsr).coerceAtLeast(0),
+                qadaMaghrib = obj.optInt("qadaMaghrib", defaults.qadaMaghrib).coerceAtLeast(0),
+                qadaIsha = obj.optInt("qadaIsha", defaults.qadaIsha).coerceAtLeast(0),
+                qadaWitr = obj.optInt("qadaWitr", defaults.qadaWitr).coerceAtLeast(0),
+                qadaFasts = obj.optInt("qadaFasts", defaults.qadaFasts).coerceAtLeast(0),
+                useSimpleQuickIcons = obj.optBoolean("useSimpleQuickIcons", defaults.useSimpleQuickIcons),
+                duaShowTransliteration = obj.optBoolean("duaShowTransliteration", defaults.duaShowTransliteration),
+                duaShowUrdu = obj.optBoolean("duaShowUrdu", defaults.duaShowUrdu),
+                favoriteWallpaperIds = favWallsSet,
+                adhkarReminderEnabled = obj.optBoolean("adhkarReminderEnabled", defaults.adhkarReminderEnabled)
             )
         }
     }

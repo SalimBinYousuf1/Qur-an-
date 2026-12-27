@@ -15,6 +15,7 @@ import com.example.data.quran.IndoPakPageCatalog
 import com.example.data.quran.SurahEntity
 import com.example.domain.model.TranslationPack
 import com.example.domain.usecase.ArabicDiacriticsHelper
+import com.example.feature.share.ShareContentData
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1077,6 +1078,37 @@ class ReaderViewModel(
             if (first != null) append(", starting ${first.surahId}:${first.number}")
             append(")")
         }
+    }
+
+    fun buildShareContentDataForPageOrAyah(): ShareContentData {
+        val raw = buildShareTextForPageOrAyah()
+        val state = _uiState.value
+        val displayPage = IndoPakPageCatalog.displayPageNumber(state.currentPage, state.settings.arabicScript)
+        val sel = state.selectedAyah
+        if (sel != null) {
+            return ShareContentData(
+                arabicText = displayTextForAyah(sel.ayah),
+                translationText = sel.translation.orEmpty(),
+                reference = "${sel.surahName} ${sel.ayah.surahId}:${sel.ayah.number}",
+                pageLabel = "Page $displayPage",
+                rawShareText = raw
+            )
+        }
+        val first = state.pageAyahs.firstOrNull()
+        val surahName = state.currentSurah?.nameTransliteration.orEmpty()
+        val ref = buildString {
+            if (surahName.isNotBlank()) append(surahName)
+            if (first != null) {
+                if (isNotEmpty()) append(" • ")
+                append("${first.surahId}:${first.number}")
+            }
+        }
+        return ShareContentData(
+            arabicText = state.pageAyahs.take(4).joinToString(" ") { displayTextForAyah(it) },
+            reference = ref,
+            pageLabel = "Page $displayPage",
+            rawShareText = raw
+        )
     }
 
     class Factory(

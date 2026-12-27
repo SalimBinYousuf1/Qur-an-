@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
@@ -74,6 +75,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,6 +140,7 @@ import com.example.domain.usecase.PrayerTimesCalculator
 import com.example.domain.usecase.VerseOfTheDay
 import com.example.feature.hadith.hadithBookCoverRes
 import com.example.feature.qibla.CityPickerDialog
+import com.example.feature.qibla.DetailedSalahTimesSheet
 import com.example.feature.qibla.PrayerTimesCard
 import java.time.LocalDate
 import java.time.LocalTime
@@ -271,6 +274,7 @@ fun HomeScreen(
     var today by remember { mutableStateOf(LocalDate.now()) }
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var showCityPicker by remember { mutableStateOf(false) }
+    var showDetailedPrayerTimes by remember { mutableStateOf(false) }
     var showSurahSearch by remember { mutableStateOf(false) }
     var surahSearchQuery by remember { mutableStateOf("") }
     val filteredSurahs by remember(state.surahs, surahSearchQuery) {
@@ -386,16 +390,30 @@ fun HomeScreen(
             listState.firstVisibleItemIndex > 0 ||
                 listState.firstVisibleItemScrollOffset > 80 ||
                 surahListState.firstVisibleItemIndex > 0 ||
-                surahListState.firstVisibleItemScrollOffset > 80
+                surahListState.firstVisibleItemScrollOffset > 20
         }
     }
     LaunchedEffect(showScrollToTop) {
         onScrollStateChanged(showScrollToTop)
     }
+    var lastScrollSignal by remember { mutableIntStateOf(scrollToTopSignal) }
     LaunchedEffect(scrollToTopSignal) {
-        if (scrollToTopSignal > 0) {
-            launch { surahListState.animateScrollToItem(0) }
-            launch { listState.animateScrollToItem(0) }
+        if (scrollToTopSignal > lastScrollSignal) {
+            lastScrollSignal = scrollToTopSignal
+            // Reset the inner Surah list back to Surah Al-Fatihah (index 0, offset 0) reliably
+            // before scrolling the outer Home screen to top (which can uncompose the inner list).
+            if (surahListState.firstVisibleItemIndex > 0 || surahListState.firstVisibleItemScrollOffset > 0) {
+                surahListState.scrollToItem(0, 0)
+            }
+            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                listState.animateScrollToItem(0, 0)
+            }
+            // Extra safeguard: ensure inner Surah list sits strictly at Surah Al-Fatihah.
+            if (surahListState.firstVisibleItemIndex > 0 || surahListState.firstVisibleItemScrollOffset > 0) {
+                surahListState.scrollToItem(0, 0)
+            }
+        } else {
+            lastScrollSignal = scrollToTopSignal
         }
     }
     val swipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
@@ -536,7 +554,7 @@ fun HomeScreen(
                                         icon = Icons.Outlined.Search,
                                         contentDescription = stringResource(R.string.reader_search),
                                         onClick = onOpenSearch,
-                                        formationKind = FormationIconKind.SEARCH,
+                                        formationKind = if (state.settings.useSimpleQuickIcons) null else FormationIconKind.SEARCH,
                                         phaseOffsetMs = 0,
                                         modifier = Modifier.testTag("home_search_button")
                                     )
@@ -544,7 +562,7 @@ fun HomeScreen(
                                         icon = Icons.Outlined.Settings,
                                         contentDescription = stringResource(R.string.settings_title),
                                         onClick = onOpenSettings,
-                                        formationKind = FormationIconKind.SETTINGS,
+                                        formationKind = if (state.settings.useSimpleQuickIcons) null else FormationIconKind.SETTINGS,
                                         phaseOffsetMs = 360,
                                         modifier = Modifier.testTag("home_settings_button")
                                     )
@@ -857,6 +875,8 @@ fun HomeScreen(
                             QuickAccessTile(
                                 tileIndex = 0,
                                 kind = FormationIconKind.READ_QURAN,
+                                simpleIcon = Icons.Outlined.AutoStories,
+                                useSimpleIcons = state.settings.useSimpleQuickIcons,
                                 label = stringResource(R.string.tile_read_quran),
                                 onClick = onOpenQuranTab,
                                 modifier = Modifier
@@ -866,6 +886,8 @@ fun HomeScreen(
                             QuickAccessTile(
                                 tileIndex = 1,
                                 kind = FormationIconKind.LISTEN,
+                                simpleIcon = Icons.Outlined.Headphones,
+                                useSimpleIcons = state.settings.useSimpleQuickIcons,
                                 label = stringResource(R.string.tile_listen),
                                 onClick = onOpenAudio,
                                 modifier = Modifier
@@ -875,6 +897,8 @@ fun HomeScreen(
                             QuickAccessTile(
                                 tileIndex = 2,
                                 kind = FormationIconKind.BOOKMARKS,
+                                simpleIcon = Icons.Outlined.BookmarkBorder,
+                                useSimpleIcons = state.settings.useSimpleQuickIcons,
                                 label = stringResource(R.string.tile_bookmarks),
                                 onClick = onOpenBookmarks,
                                 modifier = Modifier
@@ -884,6 +908,8 @@ fun HomeScreen(
                             QuickAccessTile(
                                 tileIndex = 3,
                                 kind = FormationIconKind.DOWNLOADS,
+                                simpleIcon = Icons.Outlined.CloudDownload,
+                                useSimpleIcons = state.settings.useSimpleQuickIcons,
                                 label = stringResource(R.string.tile_downloads),
                                 onClick = onOpenDownloads,
                                 modifier = Modifier
@@ -909,6 +935,7 @@ fun HomeScreen(
                         use24Hour = use24Hour,
                         isArabic = isArabic,
                         onOpenCityPicker = { showCityPicker = true },
+                        onOpenDetails = { showDetailedPrayerTimes = true },
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 1040.dp)
@@ -1213,12 +1240,33 @@ fun HomeScreen(
             onDismiss = { showCityPicker = false }
         )
     }
+
+    if (showDetailedPrayerTimes) {
+        DetailedSalahTimesSheet(
+            today = today,
+            prayerTimes = prayerTimes,
+            nextPrayer = nextPrayer,
+            nowTime = nowTime,
+            cityName = state.settings.selectedCityName,
+            calculationMethodId = state.settings.calculationMethod,
+            asrMethodId = state.settings.asrMethod,
+            use24Hour = use24Hour,
+            isArabic = isArabic,
+            onOpenCityPicker = {
+                showDetailedPrayerTimes = false
+                showCityPicker = true
+            },
+            onDismiss = { showDetailedPrayerTimes = false }
+        )
+    }
 }
 
 @Composable
 private fun QuickAccessTile(
     tileIndex: Int,
     kind: FormationIconKind,
+    simpleIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    useSimpleIcons: Boolean,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1238,19 +1286,19 @@ private fun QuickAccessTile(
         phaseOffsetMs = tileIndex * 340,
         sessionKey = "home_tile_${kind.name}"
     )
-    val frameLift = FormationMotionMath.frameEntranceAmount(cycleT)
+    val frameLift = if (useSimpleIcons) 0f else FormationMotionMath.frameEntranceAmount(cycleT)
 
     val tileBorder = when {
         colors.isRainGlass -> BorderStroke(0.95.dp, Color(0x528BB8F0))
         colors.isDayNight -> BorderStroke(0.95.dp, colors.divider)
         isNeu -> neumorphicBevelBorder(isDark = colors.isDark, width = 1.dp)
-        else -> BorderStroke(0.95.dp, colors.divider)
+        else -> BorderStroke(0.9.dp, colors.divider)
     }
     BoxWithConstraints(
         modifier = modifier
-            .heightIn(min = 72.dp)
+            .heightIn(min = 64.dp)
             .graphicsLayer {
-                val breathScale = (0.985f + 0.015f * frameLift) * pressScale
+                val breathScale = if (useSimpleIcons) pressScale else (0.985f + 0.015f * frameLift) * pressScale
                 scaleX = breathScale
                 scaleY = breathScale
                 translationY = -frameLift * with(density) { 1.2.dp.toPx() }
@@ -1258,7 +1306,7 @@ private fun QuickAccessTile(
             .then(
                 if (isNeu) {
                     Modifier.neumorphicExtruded(
-                        cornerRadius = 18.dp,
+                        cornerRadius = 16.dp,
                         isDark = colors.isDark,
                         offset = 3.dp,
                         blurRadius = 6.dp,
@@ -1270,7 +1318,7 @@ private fun QuickAccessTile(
             )
     ) {
         val isCompactTile = maxWidth < 80.dp
-        val iconFrameSize = if (isCompactTile) 34.dp else 40.dp
+        val iconFrameSize = if (isCompactTile) 32.dp else 36.dp
         val labelFontSize = if (isCompactTile) 10.sp else 10.5.sp
 
         Surface(
@@ -1278,12 +1326,12 @@ private fun QuickAccessTile(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 72.dp),
-            shape = RoundedCornerShape(18.dp),
+                .heightIn(min = 64.dp),
+            shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             contentColor = colors.textPrimary,
             border = tileBorder,
-            shadowElevation = if (colors.isClassic) 1.dp else 0.dp,
+            shadowElevation = if (colors.isClassic && !colors.isPureWhite) 1.dp else 0.dp,
             tonalElevation = 0.dp
         ) {
             Box(
@@ -1300,7 +1348,7 @@ private fun QuickAccessTile(
                     .then(
                         if (pressed && isNeu) {
                             Modifier.neumorphicInset(
-                                cornerRadius = 18.dp,
+                                cornerRadius = 16.dp,
                                 isDark = colors.isDark,
                                 offset = 2.5.dp,
                                 blurRadius = 5.dp
@@ -1313,21 +1361,38 @@ private fun QuickAccessTile(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 7.dp),
+                        .padding(horizontal = if (isCompactTile) 2.dp else 4.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    FormationMotionIcon(
-                        kind = kind,
-                        inkColor = colors.textPrimary,
-                        accentColor = colors.primary,
-                        size = iconFrameSize,
-                        showBoundaryRing = true,
-                        progressOverride = cycleT,
-                        modifier = Modifier.semantics {
-                            semanticsContentDescription = label
+                    if (useSimpleIcons) {
+                        Box(
+                            modifier = Modifier
+                                .size(iconFrameSize)
+                                .clip(CircleShape)
+                                .background(colors.primarySoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = simpleIcon,
+                                contentDescription = label,
+                                tint = colors.primary,
+                                modifier = Modifier.size(if (isCompactTile) 18.dp else 20.dp)
+                            )
                         }
-                    )
+                    } else {
+                        FormationMotionIcon(
+                            kind = kind,
+                            inkColor = colors.textPrimary,
+                            accentColor = colors.primary,
+                            size = iconFrameSize,
+                            showBoundaryRing = true,
+                            progressOverride = cycleT,
+                            modifier = Modifier.semantics {
+                                semanticsContentDescription = label
+                            }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = label,

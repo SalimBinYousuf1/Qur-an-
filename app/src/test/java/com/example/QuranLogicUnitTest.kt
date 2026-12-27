@@ -43,6 +43,7 @@ import com.example.ui.theme.DarkExtendedColors
 import com.example.ui.theme.DayGlassExtendedColors
 import com.example.ui.theme.LightExtendedColors
 import com.example.ui.theme.NightGlassExtendedColors
+import com.example.ui.theme.PureWhiteExtendedColors
 import com.example.ui.theme.QuranTypographyTokens
 import com.example.ui.theme.RainGlassExtendedColors
 import com.example.ui.theme.nextUnifiedThemeOnSwipeLeft
@@ -379,6 +380,7 @@ class QuranLogicUnitTest {
         assertEquals(
             listOf(
                 UnifiedTheme.OFF_WHITE,
+                UnifiedTheme.PURE_WHITE,
                 UnifiedTheme.SOFT_NEUMORPHIC,
                 UnifiedTheme.RAIN_GLASS,
                 UnifiedTheme.DAY_NIGHT,
@@ -387,8 +389,9 @@ class QuranLogicUnitTest {
             UnifiedTheme.entries
         )
 
-        // Swipe left cycles forward: OFF_WHITE -> SOFT_NEUMORPHIC -> RAIN_GLASS -> DAY_NIGHT -> DARK -> OFF_WHITE
-        assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.OFF_WHITE))
+        // Swipe left cycles forward: OFF_WHITE -> PURE_WHITE -> SOFT_NEUMORPHIC -> RAIN_GLASS -> DAY_NIGHT -> DARK -> OFF_WHITE
+        assertEquals(UnifiedTheme.PURE_WHITE, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.OFF_WHITE))
+        assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.PURE_WHITE))
         assertEquals(UnifiedTheme.RAIN_GLASS, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.SOFT_NEUMORPHIC))
         assertEquals(UnifiedTheme.DAY_NIGHT, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.RAIN_GLASS))
         assertEquals(UnifiedTheme.DARK, nextUnifiedThemeOnSwipeLeft(UnifiedTheme.DAY_NIGHT))
@@ -399,7 +402,14 @@ class QuranLogicUnitTest {
         assertEquals(UnifiedTheme.DAY_NIGHT, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DARK))
         assertEquals(UnifiedTheme.RAIN_GLASS, prevUnifiedThemeOnSwipeRight(UnifiedTheme.DAY_NIGHT))
         assertEquals(UnifiedTheme.SOFT_NEUMORPHIC, prevUnifiedThemeOnSwipeRight(UnifiedTheme.RAIN_GLASS))
-        assertEquals(UnifiedTheme.OFF_WHITE, prevUnifiedThemeOnSwipeRight(UnifiedTheme.SOFT_NEUMORPHIC))
+        assertEquals(UnifiedTheme.PURE_WHITE, prevUnifiedThemeOnSwipeRight(UnifiedTheme.SOFT_NEUMORPHIC))
+        assertEquals(UnifiedTheme.OFF_WHITE, prevUnifiedThemeOnSwipeRight(UnifiedTheme.PURE_WHITE))
+
+        // Pure White palette stays pure white background with light grey cards and opaque popups
+        assertTrue(PureWhiteExtendedColors.isPureWhite)
+        assertFalse(PureWhiteExtendedColors.isDark)
+        assertEquals(androidx.compose.ui.graphics.Color.White, PureWhiteExtendedColors.background)
+        assertEquals(1f, PureWhiteExtendedColors.asPopup().surface.alpha, 0.001f)
     }
 
     @Test
@@ -832,15 +842,14 @@ class QuranLogicUnitTest {
             0.001f
         )
 
-        // Synthesized paper rustle sound PCM stays bounded and non-silent
-        val pcm = com.example.feature.reader.PaperTurnSoundPlayer.generatePaperRustlePcm(
-            durationSec = 0.25f,
-            intensity = 0.55f,
-            sampleRate = 22_050,
-            seed = 42L
-        )
-        assertTrue(pcm.size > 4000)
-        assertTrue(pcm.any { it.toInt() != 0 })
+        // Real recorded page-turn resource is bundled and SoundPool player handles null context safely
+        assertTrue(com.example.R.raw.page_turn_real != 0)
+        val soundPlayer = com.example.feature.reader.PaperTurnSoundPlayer(null)
+        soundPlayer.playFullTurn()
+        soundPlayer.playQuickSettle()
+        soundPlayer.playDragRelease(completingTurn = true)
+        soundPlayer.playDragRelease(completingTurn = false)
+        soundPlayer.release()
 
         // Progressive double-tap zoom steps up to max (4.0f) then resets to fit (1.0f)
         val z1 = com.example.feature.reader.nextProgressiveDoubleTapScale(1.0f)
@@ -1083,7 +1092,20 @@ class QuranLogicUnitTest {
 
         assertTrue(com.example.feature.hub.IslamicHubData.duroods.size >= 6)
         assertTrue(com.example.feature.hub.IslamicHubData.tasbihPresets.size >= 6)
-        assertEquals(4, com.example.feature.hub.IslamicHubData.wallpapers.size)
+        val wallpapers = com.example.feature.hub.IslamicWallpaperCatalog.all
+        assertTrue("Expected 50+ real 4K wallpapers", wallpapers.size >= 50)
+        assertEquals(wallpapers.size, wallpapers.map { it.id }.toSet().size)
+        assertTrue(wallpapers.all {
+            it.thumbUrl.startsWith("https://") &&
+                it.previewUrl.startsWith("https://") &&
+                it.ultraHdUrl.startsWith("https://")
+        })
+
+        val duas = com.example.feature.hub.DailyDuasData.duas
+        assertTrue("Expected 50+ daily duas", duas.size >= 50)
+        assertEquals(duas.size, duas.map { it.id }.toSet().size)
+        assertTrue(duas.all { it.arabic.isNotBlank() && it.english.isNotBlank() && it.urdu.isNotBlank() })
+
         assertEquals(5, com.example.feature.hub.IslamicHubData.ringtones.size)
 
         val upcoming = com.example.feature.hub.IslamicHubData.computeUpcomingEvents(LocalDate.of(2026, 5, 15))
@@ -1295,5 +1317,75 @@ class QuranLogicUnitTest {
         assertTrue(HdPageManager.hasWebpMagicHeader(webpHeader))
         assertFalse(HdPageManager.hasWebpMagicHeader(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)))
     }
-}
 
+    @Test
+    fun `adhkar progress codec encodes and decodes daily checklist counts cleanly`() {
+        val originalProgress = mapOf("morning_ayat_kursi" to 1, "morning_subhanallah" to 33)
+        val encoded = com.example.data.prefs.AppPreferences.encodeAdhkarProgress(originalProgress)
+        val decoded = com.example.data.prefs.AppPreferences.parseAdhkarProgress(encoded)
+        assertEquals(originalProgress, decoded)
+        assertTrue(com.example.data.prefs.AppPreferences.parseAdhkarProgress("").isEmpty())
+        assertTrue(com.example.data.prefs.AppPreferences.parseAdhkarProgress("bad_entry,foo:0").isEmpty())
+    }
+
+    @Test
+    fun `word by word active pointer tracks boundaries clamps out of range and handles empty data`() {
+        val emptyData = com.example.feature.recitation.RecitationSurahData(1, 7, "Alafasy", "", 0L, emptyList())
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(0, 0), com.example.feature.recitation.WordByWordCatalog.findActiveWord(emptyData, 500L))
+
+        val data = com.example.feature.recitation.RecitationSurahData(
+            surahId = 1,
+            recitationId = 7,
+            reciterName = "Alafasy",
+            audioUrl = "https://example.com/1.mp3",
+            totalDurationMs = 8000L,
+            ayahs = listOf(
+                com.example.feature.recitation.RecitationAyah(
+                    verseNumber = 1,
+                    verseKey = "1:1",
+                    startMs = 0L,
+                    endMs = 4000L,
+                    words = listOf(
+                        com.example.feature.recitation.RecitationWord(1, "بِسْمِ", "In the name", "bismi", 0L, 1200L),
+                        com.example.feature.recitation.RecitationWord(2, "ٱللَّهِ", "of Allah", "allahi", 1201L, 4000L)
+                    )
+                ),
+                com.example.feature.recitation.RecitationAyah(
+                    verseNumber = 2,
+                    verseKey = "1:2",
+                    startMs = 4001L,
+                    endMs = 8000L,
+                    words = listOf(
+                        com.example.feature.recitation.RecitationWord(1, "ٱلْحَمْدُ", "All praise", "alhamdu", 4001L, 6000L),
+                        com.example.feature.recitation.RecitationWord(2, "لِلَّهِ", "be to Allah", "lillahi", 6001L, 8000L)
+                    )
+                )
+            )
+        )
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(0, 0), com.example.feature.recitation.WordByWordCatalog.findActiveWord(data, -100L))
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(0, 0), com.example.feature.recitation.WordByWordCatalog.findActiveWord(data, 600L))
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(0, 1), com.example.feature.recitation.WordByWordCatalog.findActiveWord(data, 2000L))
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(1, 0), com.example.feature.recitation.WordByWordCatalog.findActiveWord(data, 4500L))
+        assertEquals(com.example.feature.recitation.ActiveWordPointer(1, 1), com.example.feature.recitation.WordByWordCatalog.findActiveWord(data, 99999L))
+    }
+
+    @Test
+    fun `expanded duas and verified 4k wallpaper catalogs have unique valid entries`() {
+        val duas = com.example.feature.hub.DailyDuasData.duas
+        assertTrue("Expected >= 86 duas, got ${duas.size}", duas.size >= 86)
+        assertEquals(duas.size, duas.map { it.id }.toSet().size)
+        val categories = com.example.feature.hub.DailyDuasData.categories.toSet()
+        duas.forEach { d ->
+            assertTrue("Unknown category ${d.category} on ${d.id}", d.category in categories)
+            assertTrue(d.arabic.isNotBlank() && d.english.isNotBlank() && d.urdu.isNotBlank() && d.transliteration.isNotBlank())
+        }
+
+        val wallpapers = com.example.feature.hub.IslamicWallpaperCatalog.all
+        assertTrue("Expected >= 92 wallpapers, got ${wallpapers.size}", wallpapers.size >= 92)
+        assertEquals(wallpapers.size, wallpapers.map { it.id }.toSet().size)
+        assertEquals(wallpapers.size, wallpapers.map { it.ultraHdUrl }.toSet().size)
+        wallpapers.forEach { wp ->
+            assertTrue("Expected https ultraHdUrl on ${wp.id}", wp.ultraHdUrl.startsWith("https://"))
+        }
+    }
+}

@@ -55,7 +55,7 @@ private val SplashStartReadingRect = ExactImageHotspotMath.RectF(
     bottom = 0.612f
 )
 
-private const val SPLASH_AUTO_ADVANCE_MS = 3000L
+private const val SPLASH_AUTO_ADVANCE_MS = 1500L
 
 @Composable
 fun SplashScreen(
@@ -101,7 +101,7 @@ fun SplashScreen(
         }
     }
 
-    // On returning launches (after first-install setup), smoothly fade out to Home after 3 seconds
+    // On returning launches (after first-install setup), smoothly fade out to Home after 1.5 seconds
     // while still allowing the user to tap "Start Reciting" at any time to skip immediately.
     LaunchedEffect(isReady, onboardingCompleted, integrityError) {
         if (isReady && onboardingCompleted && !integrityError && !hasNavigated) {

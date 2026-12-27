@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,11 +73,16 @@ fun PrayerTimesCard(
     use24Hour: Boolean,
     isArabic: Boolean,
     onOpenCityPicker: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalQuranColors.current
 
-    CardSection(modifier = modifier.testTag("prayer_times_card")) {
+    CardSection(
+        modifier = modifier
+            .then(if (onOpenDetails != null) Modifier.clickable(onClick = onOpenDetails) else Modifier)
+            .testTag("prayer_times_card")
+    ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -240,11 +246,24 @@ fun PrayerTimesCard(
             val sunriseFormatted = formatPrayerClock(prayerTimes.sunrise, use24Hour).let { (t, amPm) ->
                 if (amPm.isNotEmpty()) "$t $amPm" else t
             }
-            Text(
-                text = stringResource(R.string.sunrise, sunriseFormatted),
-                style = QuranTypographyTokens.Caption,
-                color = colors.textSecondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.sunrise, sunriseFormatted),
+                    style = QuranTypographyTokens.Caption,
+                    color = colors.textSecondary
+                )
+                if (onOpenDetails != null) {
+                    Text(
+                        text = "Sehri, Iftar & all times ›",
+                        style = QuranTypographyTokens.Caption.copy(fontWeight = FontWeight.Medium),
+                        color = colors.primary
+                    )
+                }
+            }
         }
     }
 }

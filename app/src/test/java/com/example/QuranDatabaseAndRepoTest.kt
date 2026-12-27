@@ -150,8 +150,24 @@ class QuranDatabaseAndRepoTest {
             selectedCityName = "Makkah",
             selectedLat = 21.3891,
             selectedLon = 39.8579,
-            selectedTimezone = "Asia/Riyadh"
+            selectedTimezone = "Asia/Riyadh",
+            readingStreakDays = 14,
+            tasbihCount = 33,
+            qadaFajr = 3,
+            qadaFasts = 2,
+            useSimpleQuickIcons = true,
+            duaShowTransliteration = false,
+            duaShowUrdu = false,
+            favoriteWallpaperIds = setOf("kaaba_dawn", "madinah_dome"),
+            adhkarReminderEnabled = true
         )
+        val summary = userRepo.getBackupSummary(settings)
+        assertEquals(1, summary.bookmarkCount)
+        assertEquals(1, summary.noteCount)
+        assertEquals(2, summary.favoriteWallpapersCount)
+        assertEquals(5, summary.qadaTotalCount)
+        assertTrue(summary.hasReadingProgress)
+
         val backupJson = userRepo.exportBackupJson(settings)
 
         val restoredDb = Room.inMemoryDatabaseBuilder(context, UserDatabase::class.java)
@@ -173,6 +189,15 @@ class QuranDatabaseAndRepoTest {
             assertEquals("HANAFI", restoredSettings.asrMethod)
             assertEquals(setOf("FAJR", "MAGHRIB"), restoredSettings.enabledPrayerAlerts)
             assertEquals("Makkah", restoredSettings.selectedCityName)
+            assertEquals(14, restoredSettings.readingStreakDays)
+            assertEquals(33, restoredSettings.tasbihCount)
+            assertEquals(3, restoredSettings.qadaFajr)
+            assertEquals(2, restoredSettings.qadaFasts)
+            assertTrue(restoredSettings.useSimpleQuickIcons)
+            assertFalse(restoredSettings.duaShowTransliteration)
+            assertFalse(restoredSettings.duaShowUrdu)
+            assertEquals(setOf("kaaba_dawn", "madinah_dome"), restoredSettings.favoriteWallpaperIds)
+            assertTrue(restoredSettings.adhkarReminderEnabled)
         } finally {
             restoredDb.close()
         }
@@ -211,5 +236,63 @@ class QuranDatabaseAndRepoTest {
 
         val nearestSrinagar = quranRepo.findNearestCity(34.09, 74.80)
         assertNotNull(nearestSrinagar)
+    }
+
+    @Test
+    fun `word by word parser aligns millisecond segments skips pause markers and filters end glyphs`() {
+        val timingsJson = """
+            {
+              "audio_file": {
+                "audio_url": "https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/1.mp3",
+                "timestamps": [
+                  {
+                    "verse_key": "1:1",
+                    "timestamp_from": 0,
+                    "timestamp_to": 4200,
+                    "segments": [
+                      [1, 0, 900],
+                      [2, 900, 1800],
+                      [3],
+                      [3, 1800, 2900],
+                      [4, 2900, 4200]
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val versesJson = """
+            {
+              "verses": [
+                {
+                  "verse_number": 1,
+                  "verse_key": "1:1",
+                  "words": [
+                    {"position": 1, "char_type_name": "word", "text_uthmani": "بِسْمِ", "translation": {"text": "In the name"}, "transliteration": {"text": "bis'mi"}},
+                    {"position": 2, "char_type_name": "word", "text_uthmani": "ٱللَّهِ", "translation": {"text": "of Allah"}, "transliteration": {"text": "l-lahi"}},
+                    {"position": 3, "char_type_name": "word", "text_uthmani": "ٱلرَّحْمَٰنِ", "translation": {"text": "the Most Gracious"}, "transliteration": {"text": "l-rahmani"}},
+                    {"position": 4, "char_type_name": "word", "text_uthmani": "ٱلرَّحِيمِ", "translation": {"text": "the Most Merciful"}, "transliteration": {"text": "l-rahimi"}},
+                    {"position": 5, "char_type_name": "end", "text_uthmani": "١"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = com.example.feature.recitation.WordByWordCatalog.parseAlignedData(
+            surahId = 1,
+            recitationId = 7,
+            reciterName = "Mishary Rashid Alafasy",
+            timingsJson = timingsJson,
+            versesJson = versesJson
+        )
+        assertEquals(1, parsed.ayahs.size)
+        val ayah = parsed.ayahs.first()
+        assertEquals(4, ayah.words.size)
+        assertEquals("بِسْمِ", ayah.words[0].arabic)
+        assertEquals(1800L, ayah.words[2].startMs)
+        assertEquals(2900L, ayah.words[2].endMs)
+        assertEquals("the Most Merciful", ayah.words[3].translation)
+        assertEquals(4200L, parsed.totalDurationMs)
     }
 }

@@ -1,6 +1,5 @@
 package com.example.feature.hub
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
 import com.example.R
 import java.time.LocalDate
@@ -40,13 +39,6 @@ data class FastingDua(
     val transliteration: String,
     val english: String,
     val urdu: String
-)
-
-data class WallpaperItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    @DrawableRes val drawableRes: Int
 )
 
 data class RingtoneItem(
@@ -305,33 +297,6 @@ object IslamicHubData {
         transliteration = "Dhahabadh-dhama'u wabtallatil-'uruqu wa thabatal-ajru in sha Allah",
         english = "The thirst is gone, the veins are moistened, and the reward is assured, if Allah wills.",
         urdu = "پیاس جاتی رہی، رگیں تر ہو گئیں اور ان شاء اللہ اجر ثابت ہو گیا۔"
-    )
-
-    val wallpapers: List<WallpaperItem> = listOf(
-        WallpaperItem(
-            id = "golden_arch",
-            title = "Golden Archway",
-            subtitle = "Morning sunrise serenity",
-            drawableRes = R.drawable.img_wallpaper_golden_arch
-        ),
-        WallpaperItem(
-            id = "emerald_gold",
-            title = "Emerald Arabesque",
-            subtitle = "Velvet jade & matte gold",
-            drawableRes = R.drawable.img_wallpaper_emerald_gold
-        ),
-        WallpaperItem(
-            id = "desert_crescent",
-            title = "Desert Crescent",
-            subtitle = "Twilight dunes & moon",
-            drawableRes = R.drawable.img_wallpaper_desert_crescent
-        ),
-        WallpaperItem(
-            id = "lantern_calm",
-            title = "Quiet Lantern",
-            subtitle = "Warm brass on marble",
-            drawableRes = R.drawable.img_wallpaper_lantern_calm
-        )
     )
 
     val ringtones: List<RingtoneItem> = listOf(

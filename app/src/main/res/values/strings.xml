@@ -205,6 +205,7 @@
     <string name="setting_theme">Theme</string>
     <string name="theme_light">Light</string>
     <string name="theme_off_white">Off-White Minimalist</string>
+    <string name="theme_pure_white">Pure White</string>
     <string name="theme_soft_neumorphic">Soft Neumorphic</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_rain_glass">Rain Glass</string>
